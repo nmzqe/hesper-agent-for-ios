@@ -447,7 +447,8 @@ struct PresentationStabilityHarness {
         expect(messageBubble.contains("maximumDisplayedReplacementUTF16 = 64_000"), "production bounds long live replacements")
         expect(messageBubble.contains("completionRequestIsCurrent"), "production rejects stale completion parses")
         expect(messageBubble.contains("matchingIncrementalPrefix"), "production compares incremental AST before completion splice")
-        expect(messageBubble.contains("pendingSourceCharacterCount == expectedPendingCharacterCount"), "production checks pending Character cursor before tail replacement")
+        // 第 181 条（11-18）：10-09 第 37 条起核对的是"正在写的这一段恰好是已提交到已收到之间的字"，写法跟着改。
+        expect(messageBubble.contains("pendingSourceCharacterCount == receivedCharacterCount - committedCharacterCount"), "production checks pending Character cursor before tail replacement")
         expect(messageBubble.contains("handledSourceMutationRevision"), "production acknowledges handled mutation revisions")
         expect(messageBubble.contains("pendingReplacementMutationRevision"), "production tracks in-flight replacement revision")
         expect(messageBubble.contains("deferredReplacementMutationRevision"), "production tracks deferred replacement revision")
@@ -519,12 +520,14 @@ struct PresentationStabilityHarness {
             renderer.contains("case highlight([RichMarkdownInline])"),
             "rich inline has a highlight node"
         )
+        // 第 207 条第二轮（2026-11-18）：语法树转换从 RichMarkdownRenderer.swift 原样搬到了 RichMarkdownASTConverter.swift，这两条跟着去那里找。
+        let astConverter = try readProjectFile("Wenxia/Views/RichMarkdownASTConverter.swift")
         expect(
-            renderer.contains("case \"mark\": style = .highlight"),
+            astConverter.contains("case \"mark\": style = .highlight"),
             "mark open/close tags are recognized (2026-10-07: matched by tag name, attributes ignored)"
         )
         expect(
-            renderer.contains(".highlight(nestedContent)"),
+            astConverter.contains(".highlight(nestedContent)"),
             "mark pair folds into a highlight node"
         )
         // 第 207 条第 1 步（2026-11-16）：行内渲染从 MessageBubble.swift 原样搬到了 MarkdownInlineRenderer.swift，这两条跟着去那里找。
@@ -538,8 +541,11 @@ struct PresentationStabilityHarness {
             "highlight renders a soft yellow background"
         )
         // Streaming tail must not re-parse Markdown on every delta.
+        // 第 181 条（11-18）：正在写的尾巴后来交给 StreamingMarkdownTailView，按段分：普通文字仍是不解析的
+        // PendingMarkdownText，代码、列表、表格那几段走各自的轻量显示。检查跟着改成这两处。
         expect(
-            messageBubble.contains("PendingMarkdownText(\n                        text: presentation.pendingText"),
+            messageBubble.contains("StreamingMarkdownTailView(text: presentation.pendingText")
+                && messageBubble.contains("PendingMarkdownText(text: value, usesStreamingThreshold: true)"),
             "active tail uses a plain preview surface while streaming"
         )
 

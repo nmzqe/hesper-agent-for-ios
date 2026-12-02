@@ -429,6 +429,15 @@ extension ChatStore {
         }
     }
 
+    /// 第 225 条：配置页的"测试模型"。草稿也能测（用草稿里的 Key），结果不写进探测记录。
+    func testModel(_ configuration: APIConfiguration) async -> ModelTestOutcome {
+        let normalized = configuration.providerCompatibleConfiguration
+        return await parameterProbeEngine.testModel(
+            configuration: normalized,
+            apiKey: apiKey(for: normalized)
+        )
+    }
+
     func ensureParameterProbe(for configuration: APIConfiguration) {
         guard !isConfigurationDraft(configuration.id) else { return }
         scheduleParameterProbeIfNeeded(for: configuration, model: configuration.model)

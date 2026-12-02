@@ -53,7 +53,8 @@ struct ContentView: View {
         .fullScreenCover(
             isPresented: $showingSettings,
             onDismiss: {
-                store.discardAllConfigurationDrafts()
+                // 第 225 条：动过的草稿留着（存在本机），只丢没动过的。
+                store.discardUntouchedConfigurationDrafts()
             }
         ) {
             SettingsView(store: store)

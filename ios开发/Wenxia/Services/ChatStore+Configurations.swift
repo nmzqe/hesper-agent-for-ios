@@ -2,11 +2,19 @@ import Foundation
 
 /// 尚未提交到供应商设置仓库的新配置。
 ///
-/// 草稿故意把 API Key 与 APIConfiguration 放在同一个瞬态容器里，避免
+/// 草稿故意把 API Key 与 APIConfiguration 放在同一个容器里，避免
 /// 编辑新配置时复用正式配置的即时保存路径。
+///
+/// 第 225 条（2026-11-18 用户："如果没有编辑完就变成保存草稿"）：用户动过的草稿
+/// （`isKept`）存在本机，重开 App 还在：配置本身存 UserDefaults，API Key 存
+/// Keychain（和正式配置同一个 ID，提交时不用搬）。刚点开、什么都没填的草稿不存，
+/// 离开就丢掉。
 struct ConfigurationDraft: Sendable {
     var configuration: APIConfiguration
     var apiKey: String
+    var isKept = false
+    /// 草稿组里的先后（只在本机排顺序用）。
+    var createdAt = Date()
 }
 
 enum ConfigurationDraftCommitResult: Equatable, Sendable {
@@ -593,17 +601,74 @@ extension ChatStore {
         configurationDrafts[id]?.configuration
     }
 
-    func discardConfigurationDraft(_ id: UUID) {
-        configurationDrafts.removeValue(forKey: id)
+    /// Drafts the user kept, oldest first (the list page's “草稿” group).
+    var keptConfigurationDrafts: [ConfigurationDraft] {
+        configurationDrafts.values
+            .filter(\.isKept)
+            .sorted { $0.createdAt < $1.createdAt }
     }
 
-    func discardAllConfigurationDrafts() {
-        configurationDrafts.removeAll()
+    /// Deletes a draft: memory, the stored draft list and its Keychain key.
+    func discardConfigurationDraft(_ id: UUID) {
+        guard let draft = configurationDrafts.removeValue(forKey: id) else {
+            return
+        }
+        if draft.isKept {
+            keychain.deleteAPIKey(for: id)
+            persistConfigurationDrafts()
+        }
+    }
+
+    /// Keeps a draft across launches even if nothing has been typed yet
+    /// (the detail page's “保存草稿” button).
+    func keepConfigurationDraft(_ id: UUID) {
+        guard var draft = configurationDrafts[id], !draft.isKept else {
+            return
+        }
+        draft.isKept = true
+        configurationDrafts[id] = draft
+        persistConfigurationDrafts()
+    }
+
+    /// Drops the drafts nobody touched (opened “添加模型配置”, then left).
+    /// Kept drafts stay in memory and on disk for the list page.
+    func discardUntouchedConfigurationDrafts() {
+        for (id, draft) in configurationDrafts where !draft.isKept {
+            configurationDrafts.removeValue(forKey: id)
+        }
+    }
+
+    /// Loads the drafts kept by an earlier launch.  A draft whose ID is
+    /// already a saved configuration (the app stopped between the two
+    /// writes of a commit) is dropped instead of shown twice.
+    func loadPersistedConfigurationDrafts() {
+        let savedIDs = Set(settings.configurations.map(\.id))
+        var dropped = false
+        for (index, configuration) in persistence.loadConfigurationDrafts().enumerated() {
+            guard !savedIDs.contains(configuration.id) else {
+                dropped = true
+                continue
+            }
+            configurationDrafts[configuration.id] = ConfigurationDraft(
+                configuration: configuration,
+                apiKey: keychain.readAPIKey(for: configuration.id),
+                isKept: true,
+                createdAt: Date(timeIntervalSinceReferenceDate: Double(index))
+            )
+        }
+        if dropped {
+            persistConfigurationDrafts()
+        }
+    }
+
+    private func persistConfigurationDrafts() {
+        persistence.saveConfigurationDrafts(keptConfigurationDrafts.map(\.configuration))
     }
 
     /// Finalizes drafts when the whole settings presentation is dismissed.
     /// A complete draft is committed using the same all-or-nothing path as
-    /// the detail-page Save button; an incomplete draft is simply forgotten.
+    /// the detail-page Save button; an incomplete one stays a draft if the
+    /// user touched it, otherwise it is forgotten.
     /// This covers the parent navigation bar's “完成” action, which can
     /// dismiss the full-screen settings stack without giving the child page a
     /// chance to present its own save button first.
@@ -616,12 +681,12 @@ extension ChatStore {
             case .saved:
                 break
             case .incomplete:
-                discardConfigurationDraft(id)
+                if configurationDrafts[id]?.isKept != true {
+                    discardConfigurationDraft(id)
+                }
             case .failed:
-                // Keep a failed complete draft in memory so a still-visible
-                // detail page can report the failure or retry.  The enclosing
-                // full-screen dismissal will clear it without persisting a
-                // partial configuration.
+                // A complete draft that could not be written stays a draft
+                // (kept on disk if the user touched it) so it can be retried.
                 succeeded = false
             }
         }
@@ -643,17 +708,30 @@ extension ChatStore {
         )
             .providerCompatibleConfiguration
             .normalizedContextWindowConfiguration()
+        let changed = updated != draft.configuration
         draft.configuration = updated
+        if changed {
+            draft.isKept = true
+        }
         configurationDrafts[configuration.id] = draft
+        if changed {
+            persistConfigurationDrafts()
+        }
         return true
     }
 
     func updateConfigurationDraftAPIKey(_ newValue: String, for id: UUID) {
-        guard var draft = configurationDrafts[id] else {
+        guard var draft = configurationDrafts[id], draft.apiKey != newValue else {
             return
         }
         draft.apiKey = newValue
+        let wasKept = draft.isKept
+        draft.isKept = true
         configurationDrafts[id] = draft
+        keychain.saveAPIKey(newValue, for: id)
+        if !wasKept {
+            persistConfigurationDrafts()
+        }
     }
 
     func configurationDraftAPIKey(for id: UUID) -> String {
@@ -710,8 +788,9 @@ extension ChatStore {
         let trimmedAPIKey = draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         var missing: [String] = []
 
+        // 第 225 条：和设计稿一样用短名字（"还差：名称、Base URL、请求格式、模型、API Key"）。
         if trimmedName.isEmpty {
-            missing.append("配置名称")
+            missing.append("名称")
         }
         if trimmedBaseURL.isEmpty {
             missing.append("Base URL")
@@ -722,7 +801,7 @@ extension ChatStore {
             missing.append("请求格式")
         }
         if trimmedModel.isEmpty {
-            missing.append("模型名称")
+            missing.append("模型")
         }
         if trimmedAPIKey.isEmpty {
             missing.append("API Key")
@@ -779,6 +858,9 @@ extension ChatStore {
         keychain.saveAPIKey(normalizedAPIKey, for: id)
         apiKey = normalizedAPIKey
         configurationDrafts.removeValue(forKey: id)
+        if draft.isKept {
+            persistConfigurationDrafts()
+        }
         return .saved
     }
 

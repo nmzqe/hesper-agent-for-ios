@@ -25,7 +25,6 @@ This page is in Chinese first, followed by a complete English translation with t
 | --- | --- |
 | [简介](#简介) | [Overview](#overview) |
 | [App Store 版](#app-store-版) | [App Store edition](#app-store-edition) |
-| [协议网站](#协议网站) | [Legal website](#legal-website) |
 | [功能](#功能) | [Features](#features) |
 | [技术要点](#技术要点) | [Technical highlights](#technical-highlights) |
 | [编译](#编译) | [Building](#building) |
@@ -51,18 +50,9 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 - 基础对话、长期记忆、图片生成免费；Agent 模式为一次性内购。
 - 需要自备 API Key，模型调用费用由所选服务商收取。
-- 开源版放出的是已经稳定的版本，目前到 1.3（1）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
+- 开源版放出的是已经稳定的版本，目前到 1.4（1）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
 
 [App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)（备案完成后可下载）
-
-### 协议网站
-
-为依照国家规定办理 App 备案，App Store 版设立了网站 [example.com](https://example.com/)，仅用于发布《用户协议》和《隐私政策》的网页版本。App 的各项功能都不经过这个网站，只有用户在「设置」中主动打开「网页版协议」时，设备才会访问它。
-
-- 网站只记录必要的访问日志，共四项：访问时间、IP 地址、访问的页面路径（不含查询参数）和状态码；不记录 Cookie、浏览器标识（User-Agent）和来源页面。
-- 访问日志仅用于保障网站安全运行和依法留存，按《网络安全法》关于网络日志留存不少于六个月的要求保存 184 天，期满自动删除。
-- 除这个网站外，项目没有任何后端服务。App 不收集用户的个人信息，对话内容只发送给用户自己设置的模型服务商。
-- 开源版代码中的网站地址已替换为 `example.com`，自行发布时请换成你自己的网址（`ios开发/Wenxia/Models/AppLegal.swift` 中的 `LegalWebsite`）。
 
 ## 功能
 
@@ -71,29 +61,57 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 - 支持 10 种请求格式：OpenAI Responses、OpenAI Chat Completions、Anthropic Messages、Gemini GenerateContent、百炼（DashScope）文本与多模态，以及 OpenAI、Gemini、百炼千问、百炼万相的图片生成接口。
 - 可接入官方接口、中转服务、自建服务和本地模型（如 LM Studio、Ollama）。
 - 自动探测模型是否支持图片输入、深度思考、联网搜索等能力。
+- 配置模型时可以先测试能不能用；没填完的配置会留成草稿。
 - 多个对话可以同时生成。
 
 ### Agent 工具
 
 - **代码执行**：模型编写的 JavaScript 在隔离、断网的沙箱中运行，内置 math.js、simple-statistics 等库，用于精确计算和数据分析。
+
+  <img src="文档/截图/code-regression.png" width="260" alt="运行代码做线性回归">
+
 - **图表与交互内容**：SVG 矢量图、Chart.js 图表，以及可拖动、可点击的交互组件和小游戏，直接显示在对话中。
+
+  <img src="文档/截图/widget-island.png" width="260" alt="SVG 3D 浮空小岛"> <img src="文档/截图/widget-gomoku.png" width="260" alt="五子棋小游戏"> <img src="文档/截图/svg-pelican.png" width="260" alt="SVG 鹈鹕骑自行车">
+
 - **文件处理**：读取、修改和生成 Excel、Word、PowerPoint、PDF、CSV 等十余种格式的文件，支持预览和导出。
-- **内置浏览器**：模型可以打开网页、点击、填写表单、翻页；每一步对用户可见，用户可随时接手。登录、支付和验证码由用户自己完成。
+
+  <img src="文档/截图/file-excel-chat.png" width="260" alt="在对话里整理 Excel"> <img src="文档/截图/file-folder.png" width="260" alt="对话文件夹">
+
+- **内置浏览器**：模型可以打开网页、点击、填写表单、翻页；每一步对用户可见，用户可随时接手。登录、支付和验证码由用户自己完成；发送邮件、打开邮件里的链接、访问局域网地址前会先询问用户。
+
+  <img src="文档/截图/browser-takeover.png" width="260" alt="内置浏览器，输密码时交给用户">
+
 - **提醒与闹钟**：写入系统「提醒事项」；设置系统闹钟（需要 iOS 26 及以上）。
+
+  <img src="文档/截图/reminders-alarm.png" width="260" alt="创建提醒和闹钟">
+
 - **对话管理**：对话文件夹、跨对话搜索。
+
+  <img src="文档/截图/search-history.png" width="260" alt="跨对话搜索">
 
 ### 对话与记忆
 
 - 长期记忆保存在本机，可以查看、修改和删除。
+
+  <img src="文档/截图/memory.png" width="260" alt="长期记忆">
+
 - 长对话自动压缩上下文，原始消息完整保留。
+
+  <img src="文档/截图/context-compression.png" width="260" alt="长对话压缩后接着聊">
+
 - 消息可以编辑后重新发送，回答可以重新生成，并保留多个版本。
+- 拍照使用系统相机，拍完可以裁剪和标注。
 - Markdown、LaTeX 公式、代码高亮和表格在流式输出过程中实时排版。
 
 ### 安全与隐私
 
 - 工具权限可以按类别设置为「询问」或「始终允许」；设为始终允许的工具，第一次使用时仍会确认。
+
+  <img src="文档/截图/tool-permissions.png" width="260" alt="工具权限"> <img src="文档/截图/ask-before-upload.png" width="260" alt="上传文件前先问用户">
+
 - API Key 保存在系统钥匙串。
-- 没有后端服务。除[协议网站](#协议网站)的访问日志外，开发者不收集任何数据。
+- 没有后端服务，开发者不收集任何数据。
 - AI 生成的内容可能有误，重要信息请自行核实。
 
 ## 技术要点
@@ -148,7 +166,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 ## 参与
 
 - 欢迎通过 Issues 提问、报告问题或提出建议。
-- 目前不合并外部代码（Pull Request）：App Store 版也使用这份代码，接收外部代码需要另行取得授权。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 目前不合并外部代码（Pull Request）。这个项目是我按自己心里理想的样子做的，很多细节都带着我自己的想法和风格，我想让它一直保持这样；而且我一个人开发，也没有精力看 PR。有想法欢迎在 Issues 里提。
 
 ## 许可证
 
@@ -197,18 +215,9 @@ The app does not go through any server run by the developer: messages are sent o
 
 - Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
 - You need your own API key; model usage is billed by the provider you choose.
-- Open-source releases are stable versions; the latest is 1.3 (build 1). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
+- Open-source releases are stable versions; the latest is 1.4 (build 1). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
 
 [App Store: Hesper Agent](https://apps.apple.com/cn/app/id6830583336) (available for download once the filing is complete)
-
-### Legal website
-
-To complete the app filing required by Chinese regulations, the App Store edition has a website, [example.com](https://example.com/), used only to publish web versions of the User Agreement and the Privacy Policy. None of the app's features go through this website; a device visits it only when the user opens the web version of the agreements (「网页版协议」) in Settings.
-
-- The website keeps only the necessary access logs, with four fields: access time, IP address, requested page path (without query parameters) and status code. Cookies, the browser identifier (User-Agent) and the referring page are not logged.
-- The access logs are used only to keep the website running securely and to meet legal retention requirements. Under the Cybersecurity Law of the PRC, which requires network logs to be kept for no less than six months, they are kept for 184 days and then deleted automatically.
-- Apart from this website, the project has no backend service of any kind. The app does not collect users' personal information; conversation content is sent only to the model provider the user sets up.
-- In the open-source code, the website address is replaced with `example.com`. If you publish your own build, replace it with your own address (`LegalWebsite` in `ios开发/Wenxia/Models/AppLegal.swift`).
 
 ## Features
 
@@ -217,29 +226,57 @@ To complete the app filing required by Chinese regulations, the App Store editio
 - 10 request formats: OpenAI Responses, OpenAI Chat Completions, Anthropic Messages, Gemini GenerateContent, DashScope (Alibaba Cloud Model Studio) text and multimodal chat, plus the image generation APIs of OpenAI, Gemini, DashScope Qwen Image and DashScope Wan.
 - Works with official APIs, relay services, self-hosted servers and local models (such as LM Studio and Ollama).
 - Automatically detects whether a model supports image input, extended thinking, web search and other capabilities.
+- You can test a model while setting it up; unfinished configurations are kept as drafts.
 - Several conversations can generate at the same time.
 
 ### Agent tools
 
 - **Code execution**: JavaScript written by the model runs in an isolated, offline sandbox with bundled libraries such as math.js and simple-statistics, for exact calculation and data analysis.
+
+  <img src="文档/截图/code-regression.png" width="260" alt="Running code for a linear regression">
+
 - **Charts and interactive content**: SVG vector graphics, Chart.js charts, and draggable, tappable interactive widgets and mini-games, shown directly in the conversation.
+
+  <img src="文档/截图/widget-island.png" width="260" alt="SVG 3D floating island"> <img src="文档/截图/widget-gomoku.png" width="260" alt="Gomoku mini-game"> <img src="文档/截图/svg-pelican.png" width="260" alt="SVG pelican riding a bicycle">
+
 - **Files**: reads, edits and creates files in more than ten formats, including Excel, Word, PowerPoint, PDF and CSV, with preview and export.
-- **Built-in browser**: the model can open web pages, click, fill in forms and turn pages. Every step is visible, and you can take over at any time. Sign-ins, payments and verification codes are left to you.
+
+  <img src="文档/截图/file-excel-chat.png" width="260" alt="Organizing an Excel file in a conversation"> <img src="文档/截图/file-folder.png" width="260" alt="Conversation folder">
+
+- **Built-in browser**: the model can open web pages, click, fill in forms and turn pages. Every step is visible, and you can take over at any time. Sign-ins, payments and verification codes are left to you; the app asks before sending email, opening links found in email, or visiting local-network addresses.
+
+  <img src="文档/截图/browser-takeover.png" width="260" alt="Built-in browser handing the password step to the user">
+
 - **Reminders and alarms**: adds items to the system Reminders app and sets system alarms (alarms require iOS 26 or later).
+
+  <img src="文档/截图/reminders-alarm.png" width="260" alt="Creating a reminder and an alarm">
+
 - **Conversation management**: conversation folders and search across conversations.
+
+  <img src="文档/截图/search-history.png" width="260" alt="Searching across conversations">
 
 ### Conversations and memory
 
 - Long-term memory is stored on the device and can be viewed, edited and deleted.
+
+  <img src="文档/截图/memory.png" width="260" alt="Long-term memory">
+
 - Long conversations are compacted automatically, while the original messages are kept in full.
+
+  <img src="文档/截图/context-compression.png" width="260" alt="Continuing after context compaction">
+
 - Messages can be edited and resent, and answers can be regenerated, with multiple versions kept.
+- Photos are taken with the system camera and can be cropped and marked up afterwards.
 - Markdown, LaTeX formulas, code highlighting and tables are laid out live while the answer streams.
 
 ### Security and privacy
 
 - Tool permissions can be set per category to "Ask" or "Always allow"; a tool set to always allow still asks for confirmation the first time it is used.
+
+  <img src="文档/截图/tool-permissions.png" width="260" alt="Tool permissions"> <img src="文档/截图/ask-before-upload.png" width="260" alt="Asking before uploading a file">
+
 - API keys are stored in the iOS Keychain.
-- There is no backend service. Apart from the access logs of the [legal website](#legal-website), the developer collects no data.
+- There is no backend service, and the developer collects no data.
 - AI-generated content may contain errors; please verify important information yourself.
 
 ## Technical highlights
@@ -294,7 +331,7 @@ Links in the documents that point to test records, backups and App Store submiss
 ## Contributing
 
 - Questions, bug reports and suggestions are welcome in Issues.
-- Outside code (pull requests) is not merged for now: the App Store edition uses this same code, and accepting outside code would require separate permission. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+- Pull requests are not merged. This project is built the way I picture it, and many details reflect my own ideas and taste, which I'd like to keep. I also work on it alone and don't have time to review pull requests. Ideas and suggestions are welcome in Issues.
 
 ## License
 

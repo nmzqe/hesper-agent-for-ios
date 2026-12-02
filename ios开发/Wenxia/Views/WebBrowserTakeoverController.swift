@@ -495,25 +495,24 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
 
     // MARK: 网页要问用户的（弹窗、认证、唤起别的 App）
 
-    func showAlert(_ message: String, completion: @escaping @MainActor () -> Void) {
-        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "好", style: .default) { _ in completion() })
-        presentOnTop(alert)
+    // 第 237 条第 7 条（11-19 用户定："应该单独放到外面 外面一个框""应该说请谨慎判断"）：网页弹的框原样（网页的字、按钮），
+    // 上面单独一个 App 的提醒框写是哪个网站弹的。系统自带的弹框外面加不了东西，所以整块自己画（WebPageDialogController），样子照系统的。
+    func showAlert(_ message: String, source: WebPageDialogSource, completion: @escaping @MainActor () -> Void) {
+        presentPageDialog(WebPageDialogController(kind: .alert, message: message, defaultText: nil, source: source) { _ in completion() })
     }
 
-    func showConfirm(_ message: String, completion: @escaping @MainActor (Bool) -> Void) {
-        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completion(false) })
-        alert.addAction(UIAlertAction(title: "确定", style: .default) { _ in completion(true) })
-        presentOnTop(alert)
+    func showConfirm(_ message: String, source: WebPageDialogSource, completion: @escaping @MainActor (Bool) -> Void) {
+        presentPageDialog(WebPageDialogController(kind: .confirm, message: message, defaultText: nil, source: source) { result in completion(result != nil) })
     }
 
-    func showPrompt(_ prompt: String, defaultText: String?, completion: @escaping @MainActor (String?) -> Void) {
-        let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
-        alert.addTextField { $0.text = defaultText }
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in completion(nil) })
-        alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak alert] _ in completion(alert?.textFields?.first?.text ?? "") })
-        presentOnTop(alert)
+    func showPrompt(_ prompt: String, defaultText: String?, source: WebPageDialogSource, completion: @escaping @MainActor (String?) -> Void) {
+        presentPageDialog(WebPageDialogController(kind: .prompt, message: prompt, defaultText: defaultText, source: source, completion: completion))
+    }
+
+    /// 第 237 条（11-19 红队查出）：没弹出来（界面正在关、不在窗口里）就按"取消"回一次，WebKit 的回调一定要叫到，不然网页卡住。
+    private func presentPageDialog(_ dialog: WebPageDialogController) {
+        presentOnTop(dialog)
+        if dialog.presentingViewController == nil { dialog.cancelWithoutShowing() }
     }
 
     /// HTTP 认证：用户自己填账号密码，直接交给系统，App 不记、模型拿不到。
@@ -558,7 +557,7 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
         presentOnTop(alert)
     }
 
-    private func presentOnTop(_ alert: UIAlertController) {
+    private func presentOnTop(_ alert: UIViewController) {
         var presenter: UIViewController = self
         while let next = presenter.presentedViewController, !next.isBeingDismissed { presenter = next }
         presenter.present(alert, animated: true)
@@ -638,3 +637,220 @@ private extension UIFont {
         return UIFont(descriptor: descriptor, size: pointSize)
     }
 }
+
+/// 第 237 条第 7 条：接手时网页弹的框。上面一个 App 的提醒框（"下面的弹框是网页 X 弹的，不是 App 的。请谨慎判断。"），
+/// 下面是网页的弹框原样：网页的字、要输入时的输入框、按钮（提示框"好"，确认框和输入框"取消 / 确定"）。样子照系统弹框，不另外设计。
+/// 结果：提示框和确认框按"确定 / 好"给空串、"取消"给 nil；输入框给输入的字或 nil。关掉界面没点按钮按"取消"算，WebKit 的回调一定会被叫一次。
+@MainActor
+final class WebPageDialogController: UIViewController {
+    enum Kind { case alert, confirm, prompt }
+
+    private let kind: Kind
+    private let message: String
+    private let defaultText: String?
+    private let source: WebPageDialogSource
+    private var completion: (@MainActor (String?) -> Void)?
+    private let textField = UITextField()
+
+    init(kind: Kind, message: String, defaultText: String?, source: WebPageDialogSource, completion: @escaping @MainActor (String?) -> Void) {
+        self.kind = kind
+        // 第 237 条（11-19 红队查出）：网页给的字太长（几千万个字）会把界面卡死，只显示前面一段。
+        self.message = message.count > Self.maxMessageLength ? String(message.prefix(Self.maxMessageLength)) + "……" : message
+        self.defaultText = defaultText.map { String($0.prefix(Self.maxMessageLength)) }
+        self.source = source
+        self.completion = completion
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor.black.withAlphaComponent(0.4)
+
+        let stack = UIStackView(arrangedSubviews: [makeBanner(), makeDialog()])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            // 平时居中；键盘出来（输入框那种）时整块往上让开键盘。
+            stack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor).withPriority(.defaultHigh - 1),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor, constant: -12),
+            stack.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            stack.widthAnchor.constraint(equalToConstant: 290)
+        ])
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 弹不出来时已经按"取消"回掉了（cancelWithoutShowing）；万一系统稍后又把它显示出来，一出来就自己关掉。
+        if completion == nil {
+            if !isBeingDismissed { dismiss(animated: false) }
+            return
+        }
+        if kind == .prompt { textField.becomeFirstResponder() }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        finish(nil)
+    }
+
+    /// App 的提醒框：单独一块，在网页弹框上面。
+    private func makeBanner() -> UIView {
+        let icon = UIImageView(image: UIImage(systemName: "exclamationmark.triangle.fill"))
+        icon.tintColor = .systemOrange
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let title = UILabel()
+        title.text = source.bannerTitle
+        title.font = .preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
+        title.adjustsFontForContentSizeCategory = true
+        title.numberOfLines = 0
+        let detail = UILabel()
+        detail.text = WebPageDialogSource.bannerDetail
+        detail.font = .preferredFont(forTextStyle: .subheadline)
+        detail.adjustsFontForContentSizeCategory = true
+        detail.numberOfLines = 0
+        let texts = UIStackView(arrangedSubviews: [title, detail])
+        texts.axis = .vertical
+        texts.spacing = 2
+        let row = UIStackView(arrangedSubviews: [icon, texts])
+        row.alignment = .top
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let banner = UIView()
+        banner.backgroundColor = .secondarySystemBackground
+        banner.layer.cornerRadius = 12
+        banner.layer.cornerCurve = .continuous
+        banner.layer.borderWidth = 1
+        banner.layer.borderColor = UIColor.systemOrange.cgColor
+        banner.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: banner.topAnchor, constant: 10),
+            row.bottomAnchor.constraint(equalTo: banner.bottomAnchor, constant: -10),
+            row.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 12),
+            row.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -12)
+        ])
+        banner.isAccessibilityElement = true
+        banner.accessibilityLabel = source.bannerTitle + WebPageDialogSource.bannerDetail
+        return banner
+    }
+
+    /// 网页的弹框：照系统弹框的样子，字是网页写的。
+    private func makeDialog() -> UIView {
+        let label = UILabel()
+        label.text = message
+        label.font = .preferredFont(forTextStyle: .body)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.textAlignment = .center
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(label)
+        let fitHeight = scroll.heightAnchor.constraint(equalTo: label.heightAnchor)
+        fitHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            label.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            label.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            label.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            fitHeight,
+            scroll.heightAnchor.constraint(lessThanOrEqualToConstant: 260)
+        ])
+        let body = UIStackView(arrangedSubviews: [scroll])
+        body.axis = .vertical
+        body.spacing = 12
+        body.isLayoutMarginsRelativeArrangement = true
+        body.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 18, leading: 16, bottom: 16, trailing: 16)
+        if kind == .prompt {
+            textField.text = defaultText
+            textField.borderStyle = .roundedRect
+            textField.autocapitalizationType = .none
+            textField.autocorrectionType = .no
+            textField.returnKeyType = .done
+            textField.addAction(UIAction { [weak self] _ in self?.finish(self?.textField.text ?? "") }, for: .editingDidEndOnExit)
+            textField.accessibilityLabel = "网页要你输入的内容"
+            body.addArrangedSubview(textField)
+        }
+
+        let buttons = UIStackView()
+        buttons.axis = .horizontal
+        buttons.distribution = .fillEqually
+        if kind == .alert {
+            buttons.addArrangedSubview(makeButton("好", bold: true) { [weak self] in self?.finish("") })
+        } else {
+            buttons.addArrangedSubview(makeButton("取消", bold: false) { [weak self] in self?.finish(nil) })
+            buttons.addArrangedSubview(makeButton("确定", bold: true) { [weak self] in
+                guard let self else { return }
+                self.finish(self.kind == .prompt ? (self.textField.text ?? "") : "")
+            })
+        }
+        let topLine = UIView()
+        topLine.backgroundColor = .separator
+        topLine.heightAnchor.constraint(equalToConstant: hairline).isActive = true
+
+        let card = UIStackView(arrangedSubviews: [body, topLine, buttons])
+        card.axis = .vertical
+        card.backgroundColor = .systemBackground
+        card.layer.cornerRadius = 14
+        card.layer.cornerCurve = .continuous
+        card.clipsToBounds = true
+        if kind != .alert, buttons.arrangedSubviews.count == 2 {
+            let divider = UIView()
+            divider.backgroundColor = .separator
+            divider.translatesAutoresizingMaskIntoConstraints = false
+            buttons.addSubview(divider)
+            NSLayoutConstraint.activate([
+                divider.widthAnchor.constraint(equalToConstant: hairline),
+                divider.topAnchor.constraint(equalTo: buttons.topAnchor),
+                divider.bottomAnchor.constraint(equalTo: buttons.bottomAnchor),
+                divider.centerXAnchor.constraint(equalTo: buttons.centerXAnchor)
+            ])
+        }
+        return card
+    }
+
+    private var hairline: CGFloat { 1 / max(view.traitCollection.displayScale, 1) }
+
+    private func makeButton(_ title: String, bold: Bool, action: @escaping @MainActor () -> Void) -> UIButton {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = title
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var updated = attributes
+            updated.font = UIFont.preferredFont(forTextStyle: .body).withWeight(bold ? .semibold : .regular)
+            return updated
+        }
+        let button = UIButton(configuration: configuration, primaryAction: UIAction { _ in action() })
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        return button
+    }
+
+    static let maxMessageLength = 2_000
+
+    /// 弹不出来时由上面按"取消"回掉。
+    func cancelWithoutShowing() { finish(nil) }
+
+    /// 只回一次：点了按钮、按了键盘上的完成，或者界面被关掉。
+    private func finish(_ result: String?) {
+        if let completion {
+            self.completion = nil
+            completion(result)
+        }
+        if presentingViewController != nil, !isBeingDismissed { dismiss(animated: true) }
+    }
+}
+
+private extension NSLayoutConstraint {
+    func withPriority(_ priority: UILayoutPriority) -> NSLayoutConstraint {
+        self.priority = priority
+        return self
+    }
+}
+

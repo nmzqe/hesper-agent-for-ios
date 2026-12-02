@@ -37,73 +37,26 @@ struct SettingsPlainRow: View {
     }
 }
 
-struct RequestFormatSummaryRow: View {
-    let mode: APIProtocolMode
-    let isSelectionSet: Bool
-
-    init(mode: APIProtocolMode, isSelectionSet: Bool = true) {
-        self.mode = mode
-        self.isSelectionSet = isSelectionSet
-    }
+/// 设置首页的一行（第 213 条，11-17 用户选的样子）：主题色图标、一行标题，现在的状态写在右边；没有第二行小字。
+struct SettingsValueRow: View {
+    let title: String
+    var value: String = ""
+    let systemImage: String
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: isSelectionSet ? mode.systemImage : "questionmark")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(
-                    isSelectionSet
-                        ? (mode.category == .chat ? Color.blue : Color.purple)
-                        : Color.secondary
-                )
+            Image(systemName: systemImage)
+                .font(.body)
+                .foregroundStyle(.tint)
                 .frame(width: 26)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(isSelectionSet ? mode.officialTitle : "未选择")
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(.primary)
-                Text(
-                    isSelectionSet
-                        ? mode.formatDescription
-                        : "选择接口使用的兼容请求格式"
-                )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .layoutPriority(1)
-
-            Spacer(minLength: 8)
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-}
-
-struct RequestPurposeSummaryRow: View {
-    let category: APIProtocolCategory
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text("配置用途")
+            Text(title)
                 .foregroundStyle(.primary)
-
-            Spacer(minLength: 12)
-
-            HStack(spacing: 7) {
-                Image(systemName: category.systemImage)
-                    .font(.subheadline.weight(.semibold))
-                Text(category.compactTitle)
-                    .font(.subheadline.weight(.medium))
+            Spacer(minLength: 8)
+            if !value.isEmpty {
+                Text(value)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .foregroundStyle(category == .chat ? Color.blue : Color.purple)
         }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .contentShape(Rectangle())
     }
 }

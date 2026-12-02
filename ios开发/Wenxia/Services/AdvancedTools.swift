@@ -8,6 +8,12 @@ import UIKit
 
 /// 这一系列"高级功能"（代码执行、小部件、浏览器、搜旧对话）给用户看的名字集中在这里。
 /// 10-21 用户"你先随便起一个"：先叫"Agent 模式"（App 里"智能工具"已经指记忆、查历史，再叫"工具"会撞名）；要改名只改这一处。
+/// 询问卡"详细信息"里 App 解析的一条（第 237 条，11-18）：一句说明，下面可能跟一段全文（要填的字、完整网址、代码），全文不截断。
+struct AskDetailItem: Equatable, Sendable {
+    var title: String
+    var body: String = ""
+}
+
 enum AdvancedTools {
     static let displayName = "Agent 模式"
     static let enableLabel = "开启" + displayName
@@ -153,6 +159,23 @@ enum AdvancedTools {
         }
     }
 
+    /// 询问卡"详细信息"里 App 解析的部分（第 237 条）：浏览器按步骤写、要填的字和网址全文；代码给全文；别的照灰框那几行。
+    @MainActor
+    static func askDetailItems(for toolCall: ToolCall, sessionID: UUID? = nil) -> [AskDetailItem] {
+        if ToolDefinition.webBrowserToolNames.contains(toolCall.name) {
+            return WebBrowserTool.shared.detailItems(for: toolCall, sessionID: sessionID)
+        }
+        if toolCall.name == ToolDefinition.runJavaScript.name {
+            let object = (try? JSONSerialization.jsonObject(with: Data(toolCall.argumentsJSON.utf8))) as? [String: Any]
+            let code = String(((object?["code"] as? String) ?? "").prefix(20_000))
+            let reads = ConversationFileTool.stringArray(object?["read_files"])
+            return (reads.isEmpty ? [] : [AskDetailItem(title: "要读的文件", body: reads.joined(separator: "\n"))])
+                + [AskDetailItem(title: "要运行的代码（共 \(code.split(separator: "\n", omittingEmptySubsequences: false).count) 行）", body: code)]
+        }
+        let detail = askDetail(for: toolCall, sessionID: sessionID)
+        return detail.isEmpty ? [] : [AskDetailItem(title: askTitle(for: toolCall, sessionID: sessionID), body: detail)]
+    }
+
     /// 询问卡灰框里那几行：要开的网址、要在网页上做的事、代码开头几行、要搜的词。没有就空着。
     @MainActor
     static func askDetail(for toolCall: ToolCall, sessionID: UUID? = nil) -> String {
@@ -243,8 +266,8 @@ extension ToolDefinition {
         做可交互小部件时把用户操作出来的东西（画的笔画、选的、填的、进度、分数）随时用 localStorage.setItem 存成 JSON，页面开始时先 getItem 读回来接着显示，\
         这样用户滑走、重开 App 再回来还在（小部件滑出屏幕会停掉，再出现时页面重新运行一遍）。工具这次运行时 localStorage 是空的。\
         静态图和可交互两种都可以，由你按内容选：只是看一眼的图、公式推导、数据图表选 static；需要拖动、播放、点按才有意义的演示选 interactive。\
-        改已经做好的小部件（用户要改、补功能、修毛病）时，把 replaces 填成旧的那次调用的 call_id 或 tool_ref：旧卡片会换成新的，聊天里不会叠两个；不要为了小改动另做一个。\
-        只改上一版的几处时不用整段重写：edit_of 填上一版那次调用的 call_id 或 tool_ref，edits 写要改的地方（old 是上一版原文，new 是改成什么），code 填空字符串；App 在上一版的 code 和 html 上替换后运行，没写的 display、title、大小、libraries 照上一版，旧卡片自动换成新的。\
+        改已经做好的小部件（用户要改、补功能、修毛病）时，把 replaces 填成旧的那次调用的 call_id 或 tool_ref：这条回答里画的旧卡片会换成新的，聊天里不会叠两个；前面回答里已经给用户看过的留着不动，新版本出在这条回答里；不要为了小改动另做一个。\
+        只改上一版的几处时不用整段重写：edit_of 填上一版那次调用的 call_id 或 tool_ref，edits 写要改的地方（old 是上一版原文，new 是改成什么），code 填空字符串；App 在上一版的 code 和 html 上替换后运行，没写的 display、title、大小、libraries 照上一版，旧卡片照上面 replaces 的规矩换。\
         同一条回答里标题一样的卡片，新的出来旧的自动换掉。\
         出画面时结果里有 self_check（App 在页面画好后自查：内容超出画面、文字被裁、按钮折行、字太小、画布发虚等）；模型能看图时还会附上画出来的截图，就是用户看到的样子（按用户现在的深浅色画，见 widget.color_scheme；另一种 App 自己补）。有问题就修正后重做（只改几处用 edit_of）。\
         页面宽度默认就是聊天里卡片的宽度（手机上约 320～380，写了更宽的也按卡片宽建），高度先按 height（默认 200）；App 会等页面渲染稳定后按实际内容大小调整（内容更大就放大，最大 1024），结果里 widget.width/height 是实际用的。比卡片宽的页面会整体缩小显示、字跟着变小，所以不要写死比卡片宽的像素宽度：布局用百分比或 flex，SVG 写 viewBox 加 width="100%"。页面背景已按用户的深浅色设好，用 currentColor 或 prefers-color-scheme 取色。\
@@ -299,7 +322,7 @@ extension ToolDefinition {
                 ]),
                 "replaces": .object([
                     "type": .string("string"),
-                    "description": .string("可选。这次是改之前做的哪个小部件或图：填那次调用的 call_id 或 tool_ref。填了以后旧卡片换成这次的新卡片，不叠两个。display 为 none 时不用填。")
+                    "description": .string("可选。这次是改之前做的哪个小部件或图：填那次调用的 call_id 或 tool_ref。填了以后这条回答里的旧卡片换成这次的新卡片，不叠两个；前面回答里的留着。display 为 none 时不用填。")
                 ]),
                 "edit_of": .object([
                     "type": .string("string"),
@@ -567,17 +590,25 @@ final class JSToolExecutor {
                 // 第 118 条：回答还没结束就先扣着，接着放框。
                 JSWidgetStore.shared.didFinishDrawing(sessionID: sessionID, callID: toolCall.id)
                 // 第 78 条③：改的是之前的哪个，旧卡片换成这个新的。
+                // 第 239 条（11-19 用户："不要替换之前已经出现的"）：只换这条回答里画的；前面回答里已经给用户看过的留着，
+                // 新版本出在这条回答里。
                 var replacedExplicitly = false
+                var keptEarlier = false
                 if let replacing {
-                    replacedExplicitly = JSWidgetStore.shared.markReplaced(sessionID: sessionID, callID: replacing, by: toolCall.id)
-                    if replacedExplicitly { widgetInfo["replaced"] = replacing }
+                    if JSWidgetStore.shared.isFromEarlierAnswer(sessionID: sessionID, callID: replacing) {
+                        keptEarlier = true
+                        widgetInfo["kept_earlier"] = replacing
+                    } else {
+                        replacedExplicitly = JSWidgetStore.shared.markReplaced(sessionID: sessionID, callID: replacing, by: toolCall.id)
+                        if replacedExplicitly { widgetInfo["replaced"] = replacing }
+                    }
                 }
                 // 第 183 条（11-14，手机上那段 3D 对话：改了 10 版，有两次没写 replaces，旧版本没换掉，回答结束一下冒出 4 张）：
                 // 这条回答里标题一样、还没被换掉的旧版本，新的出来就自动换掉。
                 let autoReplaced = JSWidgetStore.shared.heldWidgets(sessionID: sessionID, titled: title, excluding: toolCall.id)
                     .filter { $0 != replacing && JSWidgetStore.shared.markReplaced(sessionID: sessionID, callID: $0, by: toolCall.id) }
                 if !autoReplaced.isEmpty { widgetInfo["auto_replaced"] = autoReplaced }
-                if replacing != nil, !replacedExplicitly, autoReplaced.isEmpty {
+                if replacing != nil, !replacedExplicitly, !keptEarlier, autoReplaced.isEmpty {
                     payload["replace_error"] = "replaces 指的不是这个对话里做过的小部件，旧卡片没换。"
                 }
                 // 第 183 条（11-14 用户："多次修改 内置一条提示 就告诉他注意一下……不要破坏原有的上下文缓存"、"不要叫他停下 就叫他注意点就行"）：
@@ -864,6 +895,13 @@ final class JSWidgetStore: ObservableObject {
             current = previous
         }
         return seen.count - 1
+    }
+
+    /// 第 239 条：前面回答里画的（那条回答已经正常写完，或是旧记录、回答结束后才画好的）。新版本不换它，两张都留着。
+    /// 这条回答里画的、停下或中断的回答里画的（`answerFinished == false`）不算，照旧能换。
+    func isFromEarlierAnswer(sessionID: UUID, callID: String) -> Bool {
+        guard let widget = widget(sessionID: sessionID, callID: callID) else { return false }
+        return widget.answerFinished != false
     }
 
     /// 第 118 条：这条回答结束前画好的，还扣着不给看。

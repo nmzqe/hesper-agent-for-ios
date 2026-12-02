@@ -8,7 +8,8 @@ struct ProviderListPage: View {
             Section {
                 // 第 62 条：原来自己画了一个箭头，加上系统的一共两个；渐变底的小方块也去掉。
                 NavigationLink(value: SettingsRoute.providerTemplateCategories) {
-                    SettingsPlainRow(title: "添加模型配置", subtitle: "填写完整后保存，未完成不会留下配置", systemImage: "plus")
+                    // 第 225 条：没填完的留成草稿（原来"未完成不会留下配置"）。
+                    SettingsPlainRow(title: "添加模型配置", subtitle: "没填完的会留成草稿，可以接着填", systemImage: "plus")
                 }
             }
 
@@ -32,6 +33,35 @@ struct ProviderListPage: View {
                             store.deleteConfiguration(configuration)
                         } label: {
                             Label("删除模型配置", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+
+            // 第 225 条：没填完的配置放在最下面的"草稿"组，点进去接着填。
+            let drafts = store.keptConfigurationDrafts
+            if !drafts.isEmpty {
+                Section("草稿") {
+                    ForEach(drafts, id: \.configuration.id) { draft in
+                        NavigationLink(value: SettingsRoute.providerDetail(draft.configuration.id)) {
+                            ProviderDraftRow(
+                                configuration: draft.configuration,
+                                missingFields: store.configurationDraftMissingFields(for: draft.configuration.id)
+                            )
+                        }
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                store.discardConfigurationDraft(draft.configuration.id)
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                store.discardConfigurationDraft(draft.configuration.id)
+                            } label: {
+                                Label("删除草稿", systemImage: "trash")
+                            }
                         }
                     }
                 }
@@ -90,19 +120,14 @@ private struct ProviderConfigRow: View {
         configuration.localStorageState == .missing
     }
 
+    /// 第 225 条：第二行只写模型名（原来是"请求格式 · 模型"）。
     private var configurationSummary: String {
         let model = ModelCatalog.displayTitle(
             for: configuration.model,
             configuration: configuration
         )
         .trimmingCharacters(in: .whitespacesAndNewlines)
-        let requestFormat = configuration.hasSelectedRequestFormat
-            ? configuration.protocolMode.officialTitle
-            : "未选择请求格式"
-        guard !model.isEmpty else {
-            return requestFormat
-        }
-        return "\(requestFormat) · \(model)"
+        return model.isEmpty ? "未填模型" : model
     }
 
     var body: some View {
@@ -110,10 +135,7 @@ private struct ProviderConfigRow: View {
             Image(
                 systemName: isMissing
                     ? "exclamationmark.triangle.fill"
-                    : ModelCatalog.providerIcon(
-                        for: ModelCatalog.providerName(for: configuration),
-                        configuration: configuration
-                    )
+                    : configuration.protocolMode.category.configurationListIcon
             )
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(isMissing ? Color.orange : (isActive ? Color.accentColor : Color.secondary))
@@ -149,5 +171,60 @@ private struct ProviderConfigRow: View {
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .contentShape(Rectangle())
         .padding(.vertical, 4)
+    }
+}
+
+/// 第 225 条：草稿组里的一行："未命名 / 还差 ……"，右边"未完成"。
+private struct ProviderDraftRow: View {
+    let configuration: APIConfiguration
+    let missingFields: [String]
+
+    private var title: String {
+        let name = configuration.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "未命名" : name
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: configuration.protocolMode.category.configurationListIcon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.secondary)
+                .frame(width: 26)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+
+                Text(missingFields.isEmpty ? "已填完，点进去保存" : "还差 \(missingFields.joined(separator: "、"))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            if !missingFields.isEmpty {
+                Text("未完成")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.15), in: Capsule())
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .contentShape(Rectangle())
+        .padding(.vertical, 4)
+    }
+}
+
+private extension APIProtocolCategory {
+    /// 第 225 条：列表里统一用一种图标，对话是气泡，生图是照片（原来按厂商猜图标）。
+    var configurationListIcon: String {
+        switch self {
+        case .chat: "text.bubble"
+        case .imageGeneration: "photo"
+        }
     }
 }

@@ -444,6 +444,21 @@ actor ParameterProbeEngine {
         }
     }
 
+    /// 第 225 条"测试模型"：发一次和参数探测第一步一样的基础请求（一句 "hi"、不带可选参数），
+    /// 只看通不通。不写探测结果，不重试别的路。
+    func testModel(configuration: APIConfiguration, apiKey: String) async -> ModelTestOutcome {
+        let baseline = await probeBaseline(
+            configuration: configuration,
+            apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
+            useDashScopeMultimodalEndpoint: preferredDashScopeMultimodalEndpoint(for: configuration)
+        )
+        return ModelTestOutcome(
+            succeeded: baseline.succeeded,
+            statusCode: baseline.statusCode,
+            details: baseline.errorSnippet
+        )
+    }
+
     private func probeBaseline(
         configuration: APIConfiguration,
         apiKey: String,
@@ -1850,6 +1865,13 @@ actor ParameterProbeEngine {
         }
         return String(snippet.prefix(2_000))
     }
+}
+
+/// 第 225 条"测试模型"的结果：成功，或失败加 HTTP 状态码（有的话）和服务商返回的原文。
+struct ModelTestOutcome: Equatable, Sendable {
+    var succeeded: Bool
+    var statusCode: Int?
+    var details: String?
 }
 
 private struct BaselineProbeResult: Sendable {

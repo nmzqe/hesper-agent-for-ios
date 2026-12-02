@@ -59,12 +59,16 @@ final class ChatStore: ObservableObject {
         enum Kind: Equatable {
             /// 工具权限"询问"："始终允许"＝这次对话里这一组工具不再问（全局设置不动）。
             case toolPermission(AdvancedTools.PermissionGroup)
-            /// 浏览器危险动作（第 52 条）："始终允许"＝这一类以后不再问（设置里能改回）；`mustAsk`（发给没发过的地址）时没有"始终"。
+            /// 浏览器危险动作（第 52 条）："始终允许"＝这一类以后不再问（设置里能改回）；`mustAsk`（网页邮箱里发送，第 237 条起）时没有"始终"。
             case browserAction(BrowserActionCategory, mustAsk: Bool)
             /// 网页想唤起别的 App：每次都问。
             case openApp
             /// 第一次打开纯数字地址或 .local 这类本地名字（10-22 用户定）：每次对话强制问一次，没有"始终"。
             case numericHost
+            /// 第 237 条第 4 条：互联网网页自己要跳进局域网地址（或 AI 要开这种被拦过的地址）。
+            case localRedirect
+            /// 第 237 条第 6 条：邮件里的链接。
+            case mailLink
         }
         let id: UUID
         let sessionID: UUID
@@ -81,18 +85,55 @@ final class ChatStore: ObservableObject {
         var question: String = ""
         /// 询问卡灰框里的内容：网址、要点的按钮、代码开头；可以为空。
         var detail: String = ""
+        /// 第 237 条（11-18 用户："点开先展示ai说的意图 然后是app解析"）："详细信息"里 AI 自己写的两句：给用户的说明（user_message）、目的（purpose）。
+        var aiMessage: String = ""
+        var aiPurpose: String = ""
+        /// "详细信息"里 App 解析的：每一步一句说明，要填的字、完整网址、代码跟在下面（不截断）。
+        var detailItems: [AskDetailItem] = []
+        /// 第 237 条：AI 用过局域网网页后又要在互联网网页上做事，强制再问一次。选项是"允许 / 本次对话允许，不再询问 / 拒绝"，没有"所有对话始终允许"。
+        var isLocalReask = false
+
+        /// 第 237 条：局域网再问、网页跳进局域网、邮件里的链接，用同一种面板："允许（只这一次）/ 本次对话允许，不再询问 / 拒绝"。
+        var usesConversationOptions: Bool {
+            isLocalReask || kind == .localRedirect || kind == .mailLink
+        }
+
+        /// 那种面板上"拒绝"下面的小字：网页要跳进局域网、邮件里的链接，拒绝了 AI 不该换办法再去开。
+        var denyNote: String {
+            isLocalReask ? "AI 会知道你不同意，自己换办法。" : "AI 会知道你不同意，不会再去开。"
+        }
+
+        /// 那种面板上"允许"下面的小字。
+        var allowOnceNote: String {
+            isLocalReask ? "只这一次。下次从局域网切回互联网还会问。" : "只这一次。"
+        }
+
+        /// "详细信息"里 App 解析的部分：有逐步解析用逐步解析，没有就用灰框那几行；浏览器自己问的（收件地址这类）附在后面。
+        var appDetailItems: [AskDetailItem] {
+            var items = detailItems.isEmpty ? (detail.isEmpty ? [] : [AskDetailItem(title: title, body: detail)]) : detailItems
+            if case .toolPermission = kind {} else if !message.isEmpty { items.append(AskDetailItem(title: message)) }
+            return items
+        }
+
+        /// "详细信息"里 AI 写给用户的那句：工具权限的询问里 message 就是它。
+        var aiExplanation: String {
+            if !aiMessage.isEmpty { return aiMessage }
+            if case .toolPermission = kind { return message }
+            return ""
+        }
 
         /// "始终允许"按钮下面的小字；nil 表示这次没有"始终允许"（强制问的）。
         var alwaysAllowNote: String? {
             switch kind {
             case let .toolPermission(group): return group.allowCoversConversation ? nil : "这次对话里不再问“\(group.title)”"
             case let .browserAction(category, mustAsk): return mustAsk ? nil : "“\(category.title)”这一类以后不再问"
-            case .openApp, .numericHost: return nil
+            case .openApp, .numericHost, .localRedirect, .mailLink: return nil
             }
         }
 
         /// "所有对话始终允许"下面的小字（第 68 条，10-23 用户选"两种都给"）；只有工具权限的询问有。
         var everywhereNote: String? {
+            if isLocalReask { return nil }
             if case let .toolPermission(group) = kind { return "以后所有对话都不再问“\(group.title)”" }
             return nil
         }
@@ -117,7 +158,12 @@ final class ChatStore: ObservableObject {
     @Published private(set) var pendingToolPermission: PendingToolPermission?
     private var pendingToolPermissionContinuation: CheckedContinuation<ToolPermissionAnswer, Never>?
     /// 这次对话里用过局域网沙箱之后，开互联网网页已经再问过一次的对话（10-22 下午用户定；不落盘）。
+    /// 第 237 条：AI 上一次用局域网网页之后，在互联网网页上已经再问过一次了；AI 又去用局域网网页就清掉，下次再问。
     private var externalAskedAfterLocal: Set<UUID> = []
+    /// 第 237 条（红队查出）：上面那次同意时，浏览器记的"用局域网网页的次数"。次数变了＝又用过局域网网页（包括互联网网页跳进局域网、用户同意后另开的），再问。
+    private var externalAskedEpoch: [UUID: Int] = [:]
+    /// 第 237 条：用户在"再问一次"里选了"本次对话允许，不再询问"的对话。
+    private var localReaskSkipped: Set<UUID> = []
     /// 这次对话里点过"始终允许"的工具组（不落盘：换对话、重开 App 都重新问）。
     private var conversationAllowedToolGroups: [UUID: Set<AdvancedTools.PermissionGroup>] = [:]
     @Published var draftText = "" {
@@ -162,15 +208,15 @@ final class ChatStore: ObservableObject {
     @Published var activeImageInputProbeKeys = Set<String>()
     let persistence = PersistenceStore.shared
     let keychain = KeychainStore.shared
-    private var client = OpenAIClient()
+    var client = OpenAIClient()
     private let memoryStore = MemoryStore()
     private let modelContextBuilder = ModelContextBuilder()
     /// 用量环在后台算数要用（第 55 条），所以不是 private。
     let compactionEngine = CompactionEngine()
     private let toolExecutor = ToolExecutor()
     private let memoryPromptBuilder = MemoryPromptBuilder()
-    private var sendTasks: [UUID: Task<Void, Never>] = [:]
-    private var activeSendIDs: [UUID: UUID] = [:]
+    var sendTasks: [UUID: Task<Void, Never>] = [:]
+    var activeSendIDs: [UUID: UUID] = [:]
     @Published private var generationStartPendingSendIDs: [UUID: UUID] = [:]
     private var activeSendAssistantMessageIDs: [UUID: UUID] = [:]
     private var activeInterruptedToolRecoveryGenerationIDs: [UUID: UUID] = [:]
@@ -199,11 +245,11 @@ final class ChatStore: ObservableObject {
     private var isPlacingFolderAttachments = false
     /// 开着 Agent 时要压缩的图（第 83 条）：原图留到发送，存进对话文件夹的是原图，发给模型的照旧是压过的。
     private var pendingImageOriginals: [UUID: (data: Data, filename: String)] = [:]
-    private var sendBackgroundTasks: [UUID: SendBackgroundTask] = [:]
+    var sendBackgroundTasks: [UUID: SendBackgroundTask] = [:]
     /// 第 179 条：真进了后台（scenePhase == .background）才算；下拉通知中心、控制中心、系统弹窗只是不活跃，不算。
-    private var appIsInBackground = false
+    var appIsInBackground = false
     /// 最近一次人在后台的时刻（进后台、从后台回来都记），回来 10 秒内收到的断开也算后台造成的。
-    private var lastInBackgroundAt: Date?
+    var lastInBackgroundAt: Date?
     let parameterProbeEngine = ParameterProbeEngine()
     var parameterProbeQueue: [ParameterProbeJob] = []
     var queuedParameterProbeKeys = Set<String>()
@@ -211,23 +257,23 @@ final class ChatStore: ObservableObject {
     var runningParameterProbeGenerations: [String: Int] = [:]
     var parameterProbeGenerations: [String: Int] = [:]
     let maxConcurrentParameterProbes = 3
-    private var streamingUpdateState: [UUID: StreamingUpdateState] = [:]
+    var streamingUpdateState: [UUID: StreamingUpdateState] = [:]
     private var isApplyingStreamingSnapshot = false
     private struct WeakStreamingPresentation { weak var value: StreamingMessagePresentation? }
     private var streamingMessagePresentations: [UUID: WeakStreamingPresentation] = [:]
     private var streamingPersistenceTasks: [UUID: Task<Void, Never>] = [:]
     private var streamingPersistenceFlushTasks: [UUID: Task<Void, Never>] = [:]
     private var streamingPersistenceFlushDirtySessions = Set<UUID>()
-    private var streamingPersistenceSnapshots: [UUID: StreamingPersistenceSnapshot] = [:]
+    var streamingPersistenceSnapshots: [UUID: StreamingPersistenceSnapshot] = [:]
     private var generationPersistenceStates: [UUID: GenerationPersistenceState] = [:]
     private var storageInterruptedGenerationIDs: [UUID: UUID] = [:]
     private var firstResponseTitleGenerationAssistantIDs = Set<UUID>()
     private var finishingGenerationAssistantIDs = Set<UUID>()
-    private var persistedSessionUpdatedAt: [UUID: Date] = [:]
-    private var persistedSessionSignatures: [UUID: Int] = [:]
-    private var persistedSessionOrder: [UUID] = []
-    private var ordinarySessionSaveTasks: [UUID: Task<Bool, Never>] = [:]
-    private var ordinarySessionSaveDirtyIDs = Set<UUID>()
+    var persistedSessionUpdatedAt: [UUID: Date] = [:]
+    var persistedSessionSignatures: [UUID: Int] = [:]
+    var persistedSessionOrder: [UUID] = []
+    var ordinarySessionSaveTasks: [UUID: Task<Bool, Never>] = [:]
+    var ordinarySessionSaveDirtyIDs = Set<UUID>()
     private var conversationDatabaseRetryTask: Task<Void, Never>?
     private var isPreparingVerifiedConversationLaunch = false
     @Published private(set) var interruptedToolAssistantIDs = Set<UUID>()
@@ -248,14 +294,14 @@ final class ChatStore: ObservableObject {
     // now smooths each published snapshot, so the store should publish small,
     // regular packets instead of waiting for a multi-thousand-character
     // burst. The long-answer render budget still keeps each packet cheap.
-    private static let sessionTimestampStep: TimeInterval = 0.000001
+    static let sessionTimestampStep: TimeInterval = 0.000001
     private static let maxToolCallsPerModelRequest = 5
     /// 后台整理记忆（没有停止按钮）一次最多调几批工具；回答不限（第 55 条）。
     private static let backgroundToolBatchLimit = 3
     /// 同一个工具、参数一模一样连着第几次起提醒"好像在死循环了"（第 55 条，只提醒不拦）。
     static let repeatedToolCallHintCount = 3
     static let loopHintText = "好像在死循环了，不妨换个办法"
-    private static let toolStreamLogger = Logger(
+    static let toolStreamLogger = Logger(
         subsystem: "local.wenxia.app",
         category: "ToolStreaming"
     )
@@ -268,7 +314,7 @@ final class ChatStore: ObservableObject {
         conversationDatabaseState == .ready
     }
 
-    private var canPersistConversationState: Bool {
+    var canPersistConversationState: Bool {
         isConversationDatabaseReady || isPreparingVerifiedConversationLaunch
     }
 
@@ -287,7 +333,7 @@ final class ChatStore: ObservableObject {
 
     /// 第 156 条（11-03 用户："压缩中不允许继续发送 但是可以暂停"）：手动压缩没完时不发新的、不重试、不改消息、不换版本，
     /// 压完或停掉再说。自动压缩本来就在发送里头，前一半已经拦住。
-    private func isSendingOrCompacting(sessionID: UUID) -> Bool {
+    func isSendingOrCompacting(sessionID: UUID) -> Bool {
         isSending(sessionID: sessionID) || compactingSessionIDs.contains(sessionID)
     }
 
@@ -340,7 +386,7 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    private enum AssistantStatusPhase {
+    enum AssistantStatusPhase {
         case waiting
         case retryingWithoutStreaming
         case retrying(attempt: Int, totalAttempts: Int, error: RetryErrorNote)
@@ -355,7 +401,7 @@ final class ChatStore: ObservableObject {
         case continueConversation
     }
 
-    private struct ToolStreamFailure: LocalizedError {
+    struct ToolStreamFailure: LocalizedError {
         let underlyingError: Error
         let partialText: String
         let partialReasoningText: String
@@ -419,12 +465,12 @@ final class ChatStore: ObservableObject {
         let session: ChatSession
     }
 
-    private struct ToolStreamResponse {
+    struct ToolStreamResponse {
         let result: ClientResult
         let usedNonStreamingFallback: Bool
     }
 
-    private struct SendBackgroundTask {
+    struct SendBackgroundTask {
         let sendID: UUID
         let identifier: UIBackgroundTaskIdentifier
     }
@@ -465,6 +511,10 @@ final class ChatStore: ObservableObject {
 #endif
 
         apiKey = keychain.readAPIKey(for: activeConfigurationID)
+        // 第 225 条：上次没填完、留成草稿的模型配置。
+        loadPersistedConfigurationDrafts()
+        // 第 237 条：旧版本记过"发过的地址"（加盐哈希），现在不记了，升级上来的把旧文件和钥匙串里的盐删掉。
+        LegacySentAddressRecord.remove()
 
         // 发送时若某参数被网关拒绝，记录为该 (配置 + 请求格式 + 模型) 不支持，下次不再发。
         client.onParameterRejected = { [weak self] configID, baseURL, protocolMode, model, parameter, snippet in
@@ -4127,7 +4177,9 @@ final class ChatStore: ObservableObject {
             toolCallID: toolCall.id,
             assistantID: assistantID,
             imagesAllowed: allowedToolNames.contains(ToolDefinition.webPageScreenshot.name),
-            searchEngine: settings.browserSearchEngine
+            searchEngine: settings.browserSearchEngine,
+            aiMessage: toolCall.normalizedStringArgument(named: "user_message", limit: 120) ?? "",
+            aiPurpose: toolCall.normalizedStringArgument(named: "purpose", limit: 60) ?? ""
         )
         // 浏览器小窗（第 52 条）：模型一用浏览器就浮出来，下面一行写它正在做什么。
         let text = toolCall.normalizedStringArgument(named: "user_message", limit: 120)
@@ -4172,10 +4224,16 @@ final class ChatStore: ObservableObject {
         // 10-22 下午用户定：这次对话用过局域网沙箱之后，互联网网页上的询问都加一行醒目提示；下一次开互联网网页先再问一次
         // （就算权限是"始终"或点过"始终允许"），用户这次再点"始终允许"才不再问。
         // 第 184 条：往互联网网页上传文件也一样提醒（下载是拿进来，不带出去，也照样提醒一声）。
-        let warning = group == .browser || group == .webDownload || group == .webUpload
-            ? WebBrowserTool.shared.localUseWarning(sessionID: sessionID, sandbox: WebBrowserTool.shared.sandbox(for: toolCall, sessionID: sessionID))
-            : nil
-        let forcedAfterLocal = toolCall.name == ToolDefinition.openWebPage.name && warning != nil && !externalAskedAfterLocal.contains(sessionID)
+        let browserLike = group == .browser || group == .webDownload || group == .webUpload
+        let targetSandbox = browserLike ? WebBrowserTool.shared.sandbox(for: toolCall, sessionID: sessionID) : nil
+        let warning = browserLike ? WebBrowserTool.shared.localUseWarning(sessionID: sessionID, sandbox: targetSandbox) : nil
+        // 第 237 条（Fable 查出、用户同意）：原来只有"新开互联网网页"才再问，已经开着的互联网网页上填表、提交、上传都不问，
+        // 局域网读到的东西能这样带出去；而且整个对话只问一次。改成：用过局域网网页以后，对互联网网页做任何事都先再问一次；
+        // AI 每次又去用局域网网页，就再算一轮。用户选"本次对话允许，不再询问"后这个对话不再为这事问。
+        if targetSandbox == .local || externalAskedEpoch[sessionID] != WebBrowserTool.shared.localUseEpoch(sessionID: sessionID) {
+            externalAskedAfterLocal.remove(sessionID)
+        }
+        let forcedAfterLocal = warning != nil && !externalAskedAfterLocal.contains(sessionID) && !localReaskSkipped.contains(sessionID)
         let shownWarning = forcedAfterLocal ? WebBrowserTool.localUseReaskWarning : warning
         guard forcedAfterLocal
               // "询问"的、和设成"始终"但还没确认过的（第 68 条：第一次用也问）。
@@ -4198,14 +4256,21 @@ final class ChatStore: ObservableObject {
             title: AdvancedTools.askTitle(for: toolCall, sessionID: sessionID),
             message: explanation,
             warning: shownWarning,
-            question: AdvancedTools.askQuestion(for: toolCall, sessionID: sessionID),
-            detail: AdvancedTools.askDetail(for: toolCall, sessionID: sessionID)
+            question: (forcedAfterLocal ? WebBrowserTool.shared.reaskQuestion(for: toolCall, sessionID: sessionID) : nil)
+                ?? AdvancedTools.askQuestion(for: toolCall, sessionID: sessionID),
+            detail: AdvancedTools.askDetail(for: toolCall, sessionID: sessionID),
+            aiMessage: explanation,
+            aiPurpose: toolCall.normalizedStringArgument(named: "purpose", limit: 60) ?? "",
+            detailItems: AdvancedTools.askDetailItems(for: toolCall, sessionID: sessionID),
+            isLocalReask: forcedAfterLocal
         ))
         if let sendID {
             try checkSendCancellation(sendID)
         }
         if answer.allowed, forcedAfterLocal {
             externalAskedAfterLocal.insert(sessionID)
+            externalAskedEpoch[sessionID] = WebBrowserTool.shared.localUseEpoch(sessionID: sessionID)
+            if answer.skipFuture { localReaskSkipped.insert(sessionID) }
         }
         // "读你放的文件"（第 83 条）点"允许"就是这个对话都允许。
         if answer.allowed, group.allowCoversConversation || answer.skipFuture || answer.everywhere {
@@ -6843,7 +6908,7 @@ final class ChatStore: ObservableObject {
         return nil
     }
 
-    private func decodedToolResult(_ content: String) -> [String: Any]? {
+    func decodedToolResult(_ content: String) -> [String: Any]? {
         guard let data = content.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) else {
             return nil
@@ -7579,7 +7644,7 @@ final class ChatStore: ObservableObject {
         return prefix + "\(details)。"
     }
 
-    private func toolSummaryLine(_ text: String, limit: Int) -> String {
+    func toolSummaryLine(_ text: String, limit: Int) -> String {
         let normalized = text
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -8091,7 +8156,7 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    private func updateAssistantStatus(id: UUID, phase: AssistantStatusPhase) {
+    func updateAssistantStatus(id: UUID, phase: AssistantStatusPhase) {
         guard let location = messageLocation(id: id) else {
             return
         }
@@ -8156,716 +8221,9 @@ final class ChatStore: ObservableObject {
         scheduleOrdinarySessionSave(id: session.id)
     }
 
-    // MARK: - Tool process state
-
-    /// `round`：这批工具是第几轮请求调的（第 66 条）。不知道时（被打断后重试那一批）接着这条回答最后记的那一轮。
-    private func appendToolProcessSegments(
-        id: UUID,
-        toolCalls: [ToolCall],
-        reasoningBoundary: Int? = nil,
-        round: Int? = nil
-    ) {
-        guard !toolCalls.isEmpty,
-              let location = messageLocation(id: id) else {
-            return
-        }
-
-        var session = sessions[location.sessionIndex]
-        var message = session.messages[location.messageIndex]
-        var didChange = false
-        // 这批工具之前的思考到此为止；显示时据此把思考按轮放回各自工具上面。
-        let boundary = reasoningBoundary ?? message.reasoningText.utf16.count
-        let batch = round ?? message.processSegments.compactMap(\.batchIndex).max()
-
-        for toolCall in toolCalls {
-            let alreadyExists = message.processSegments.contains {
-                $0.kind == .toolActivity
-                    && $0.toolCallID == toolCall.id
-                    && $0.status == .running
-            }
-            guard !alreadyExists else {
-                continue
-            }
-            if let interruptedIndex = message.processSegments.lastIndex(where: {
-                $0.kind == .toolActivity
-                    && $0.toolCallID == toolCall.id
-                    && ($0.status == .failed || $0.status == .notExecuted)
-            }) {
-                message.processSegments[interruptedIndex].status = .running
-                message.processSegments[interruptedIndex].text = runningToolProcessText(toolCall: toolCall)
-                message.processSegments[interruptedIndex].completedAt = nil
-                didChange = true
-                continue
-            }
-
-            let now = Date()
-            if let userMessage = toolCall.normalizedStringArgument(named: "user_message", limit: 120) {
-                let text = ToolHistoryTextPolicy.preview(userMessage, maxCharacters: 120)
-                if !text.isEmpty {
-                    message.processSegments.append(
-                        AssistantProcessSegment(
-                            kind: .explanation,
-                            text: text,
-                            toolCallID: toolCall.id,
-                            toolName: toolCall.name,
-                            createdAt: now,
-                            reasoningBoundary: boundary,
-                            batchIndex: batch
-                        )
-                    )
-                }
-            }
-
-            message.processSegments.append(
-                AssistantProcessSegment(
-                    kind: .toolActivity,
-                    text: runningToolProcessText(toolCall: toolCall),
-                    toolCallID: toolCall.id,
-                    toolName: toolCall.name,
-                    status: .running,
-                    createdAt: now,
-                    reasoningBoundary: boundary,
-                    batchIndex: batch
-                )
-            )
-            didChange = true
-        }
-
-        guard didChange else {
-            return
-        }
-
-        message.markContentChanged()
-        message.saveCurrentAssistantVariant()
-        session.messages[location.messageIndex] = message
-        touchSession(&session)
-        sessions[location.sessionIndex] = session
-        scheduleOrdinarySessionSave(id: session.id)
-    }
-
-    /// 这一轮以调用工具结束：模型在工具之前说的话单独存成一段，放在这批工具上面；
-    /// 正文那块清空，留给下一轮从头写（实时快照一起清，免得定时保存又把它写回正文）。
-    private func appendRoundTextSegment(id: UUID, text: String, reasoningBoundary: Int, round: Int) {
-        guard let location = messageLocation(id: id) else { return }
-        var session = sessions[location.sessionIndex]
-        var message = session.messages[location.messageIndex]
-        let now = Date()
-        message.processSegments.append(
-            AssistantProcessSegment(
-                kind: .roundText,
-                text: text,
-                createdAt: now,
-                completedAt: now,
-                reasoningBoundary: reasoningBoundary,
-                batchIndex: round
-            )
-        )
-        message.text = ""
-        if let snapshot = streamingPersistenceSnapshots[id] {
-            streamingPersistenceSnapshots[id] = StreamingPersistenceSnapshot(
-                text: "",
-                reasoningText: snapshot.reasoningText
-            )
-        }
-        streamingUpdateState.removeValue(forKey: id)
-        message.markContentChanged()
-        message.saveCurrentAssistantVariant()
-        session.messages[location.messageIndex] = message
-        touchSession(&session)
-        sessions[location.sessionIndex] = session
-        scheduleOrdinarySessionSave(id: session.id)
-    }
-
-    private func finishToolProcessSegment(
-        id: UUID,
-        toolCall: ToolCall,
-        result: ToolResult,
-        persist: Bool = true,
-        statusOverride: AssistantProcessStatus? = nil,
-        round: Int? = nil
-    ) {
-        guard let location = messageLocation(id: id) else { return }
-        var session = sessions[location.sessionIndex]
-        guard finishToolProcessSegment(
-            in: &session,
-            assistantID: id,
-            toolCall: toolCall,
-            result: result,
-            statusOverride: statusOverride,
-            round: round
-        ) else { return }
-        sessions[location.sessionIndex] = session
-        if persist {
-            scheduleOrdinarySessionSave(id: session.id)
-        }
-    }
-
-    @discardableResult
-    private func finishToolProcessSegment(
-        in session: inout ChatSession,
-        assistantID: UUID,
-        toolCall: ToolCall,
-        result: ToolResult,
-        statusOverride: AssistantProcessStatus? = nil,
-        round: Int? = nil
-    ) -> Bool {
-        guard let messageIndex = session.messages.firstIndex(where: { $0.id == assistantID }) else {
-            return false
-        }
-        var message = session.messages[messageIndex]
-        var segmentIndex = message.processSegments.lastIndex(where: {
-            $0.kind == .toolActivity
-                && $0.toolCallID == toolCall.id
-                && $0.status == .running
-        })
-        if segmentIndex == nil, statusOverride != nil {
-            segmentIndex = message.processSegments.lastIndex(where: {
-                $0.kind == .toolActivity && $0.toolCallID == toolCall.id
-            })
-        }
-        if segmentIndex == nil,
-           statusOverride == .notExecuted || statusOverride == .failed {
-            let now = Date()
-            let boundary = message.reasoningText.utf16.count
-            let batch = round ?? message.processSegments.compactMap(\.batchIndex).max()
-            if let userMessage = toolCall.normalizedStringArgument(named: "user_message", limit: 120) {
-                let text = ToolHistoryTextPolicy.preview(userMessage, maxCharacters: 120)
-                if !text.isEmpty {
-                    message.processSegments.append(
-                        AssistantProcessSegment(
-                            kind: .explanation,
-                            text: text,
-                            toolCallID: toolCall.id,
-                            toolName: toolCall.name,
-                            createdAt: now,
-                            reasoningBoundary: boundary,
-                            batchIndex: batch
-                        )
-                    )
-                }
-            }
-            message.processSegments.append(
-                AssistantProcessSegment(
-                    kind: .toolActivity,
-                    text: statusOverride == .failed
-                        ? "执行已中断"
-                        : "工具调用未执行",
-                    toolCallID: toolCall.id,
-                    toolName: toolCall.name,
-                    status: statusOverride,
-                    createdAt: now,
-                    completedAt: now,
-                    reasoningBoundary: boundary,
-                    batchIndex: batch
-                )
-            )
-            segmentIndex = message.processSegments.indices.last
-        }
-        guard let segmentIndex else { return false }
-
-        let outcome = completedToolProcessOutcome(toolName: toolCall.name, result: result)
-        message.processSegments[segmentIndex].status = statusOverride ?? outcome.status
-        message.processSegments[segmentIndex].text = statusOverride == .notExecuted
-            ? "工具调用未执行"
-            : statusOverride == .failed
-                ? "执行已中断"
-                : outcome.text
-        // 第 63 条：问你问题的那一段存下题目和回答，聊天里显示成折叠卡片。
-        if toolCall.name == ToolDefinition.askUser.name, statusOverride == nil, outcome.status == .completed,
-           let object = decodedToolResult(result.content) {
-            message.processSegments[segmentIndex].askedQuestions = UserQuestionTool.askedQuestions(toolCall, result: object)
-        }
-        // 第 81 条：写了文件的那一段存下写了哪些，聊天里挂文件卡片（第 184 条：网页下载存进来的也挂）。
-        if toolCall.name == ToolDefinition.writeFile.name || toolCall.name == ToolDefinition.processFiles.name
-            || toolCall.name == ToolDefinition.webPageDownload.name,
-           statusOverride == nil, outcome.status == .completed,
-           let object = decodedToolResult(result.content) {
-            let paths = ConversationFileTool.writtenPaths(object)
-            message.processSegments[segmentIndex].writtenFiles = paths.isEmpty ? nil : paths
-        }
-        message.processSegments[segmentIndex].completedAt = Date()
-        message.markContentChanged()
-        message.saveCurrentAssistantVariant()
-        session.messages[messageIndex] = message
-        touchSession(&session)
-        return true
-    }
-
-    private func failRunningToolProcessSegments(
-        in message: inout ChatMessage
-    ) {
-        let now = Date()
-        var didChange = false
-
-        for index in message.processSegments.indices
-            where message.processSegments[index].kind == .toolActivity
-                && message.processSegments[index].status == .running {
-            message.processSegments[index].status = .failed
-            message.processSegments[index].text = "执行已中断"
-            message.processSegments[index].completedAt = now
-            didChange = true
-        }
-        // 第 109 条：压缩那一行也不能一直转圈。
-        for index in message.processSegments.indices
-            where message.processSegments[index].kind == .compaction
-                && message.processSegments[index].status == .running {
-            message.processSegments[index].status = .failed
-            message.processSegments[index].text = Self.compactionStoppedText
-            message.processSegments[index].completedAt = now
-            didChange = true
-        }
-
-        if didChange {
-            message.markContentChanged()
-            message.saveCurrentAssistantVariant()
-        }
-    }
-
-    private func markPendingToolProcessSegmentsAsNotExecuted(
-        in message: inout ChatMessage
-    ) {
-        let now = Date()
-        var didChange = false
-        for index in message.processSegments.indices
-            where message.processSegments[index].kind == .toolActivity
-                && message.processSegments[index].status == .running {
-            message.processSegments[index].status = .notExecuted
-            message.processSegments[index].text = "工具调用未执行"
-            message.processSegments[index].completedAt = now
-            didChange = true
-        }
-        if didChange {
-            message.markContentChanged()
-            message.saveCurrentAssistantVariant()
-        }
-    }
-
-    /// 浏览器的"正在……"带上要开的网址（用户要求打开的网址在聊天里能看到，第 52 条④）；其余按工具名。
-    private func runningToolProcessText(toolCall: ToolCall) -> String {
-        if ToolDefinition.webBrowserToolNames.contains(toolCall.name) {
-            return WebBrowserTool.runningText(for: toolCall)
-        }
-        if ToolDefinition.fileToolNames.contains(toolCall.name) {
-            return ConversationFileTool.runningText(for: toolCall)
-        }
-        if PhoneTools.toolNames.contains(toolCall.name) {
-            return PhoneTools.runningText(for: toolCall)
-        }
-        return runningToolProcessText(toolName: toolCall.name)
-    }
-
-    private func runningToolProcessText(toolName: String) -> String {
-        switch toolName {
-        case ToolDefinition.updateMemory.name:
-            return "正在新增长期记忆……"
-        case ToolDefinition.replaceMemory.name:
-            return "正在修改长期记忆……"
-        case ToolDefinition.deleteMemory.name:
-            return "正在删除长期记忆……"
-        case ToolDefinition.retrieveContext.name:
-            return "正在查询历史对话……"
-        case ToolDefinition.retrieveToolHistory.name:
-            return "正在查询历史工具记录……"
-        case ToolDefinition.runJavaScript.name:
-            return "正在运行代码……"
-        case ToolDefinition.loadBrowserSkill.name:
-            return "正在读取浏览器技能……"
-        case ToolDefinition.loadFileSkill.name:
-            return "正在读取文件技能……"
-        case ToolDefinition.loadHistorySkill.name:
-            return "正在读取查记录技能……"
-        case ToolDefinition.loadPhoneSkill.name:
-            return "正在读取提醒和闹钟技能……"
-        case ToolDefinition.readMemory.name:
-            return "正在查看长期记忆……"
-        case ToolDefinition.viewEarlierImage.name:
-            return "正在查看压缩前的图片……"
-        case ToolDefinition.searchConversations.name:
-            return "正在搜索旧对话……"
-        case ToolDefinition.readConversation.name:
-            return "正在读取旧对话……"
-        case ToolDefinition.askUser.name:
-            return "等你回答问题……"
-        default:
-            return "正在调用工具……"
-        }
-    }
-
-    private func cancelledToolProcessText(toolName: String?) -> String {
-        switch toolName {
-        case ToolDefinition.updateMemory.name:
-            return "已取消新增长期记忆"
-        case ToolDefinition.replaceMemory.name:
-            return "已取消修改长期记忆"
-        case ToolDefinition.deleteMemory.name:
-            return "已取消删除长期记忆"
-        case ToolDefinition.retrieveContext.name:
-            return "已取消查询历史对话"
-        case ToolDefinition.retrieveToolHistory.name:
-            return "已取消查询历史工具记录"
-        case .some(ToolDefinition.runJavaScript.name):
-            return "已取消运行代码"
-        default:
-            if let action = toolName.flatMap(AdvancedTools.actionName(forTool:)) {
-                return "已取消" + action
-            }
-            return "已取消工具调用"
-        }
-    }
-
-    private func completedToolProcessOutcome(
-        toolName: String,
-        result: ToolResult
-    ) -> (status: AssistantProcessStatus, text: String) {
-        guard let object = decodedToolResult(result.content) else {
-            return (.failed, failedToolProcessText(toolName: toolName, reason: "返回结果无法解析"))
-        }
-
-        if object["ok"] as? Bool == false {
-            return (.failed, failedToolProcessText(toolName: toolName, reason: ToolFailureText.reason(object)))
-        }
-
-        switch toolName {
-        case ToolDefinition.updateMemory.name,
-             ToolDefinition.replaceMemory.name,
-             ToolDefinition.deleteMemory.name:
-            switch object["status"] as? String {
-            case MemoryWriteStatus.updated.rawValue:
-                return (.completed, "已更新长期记忆")
-            case MemoryWriteStatus.alreadyExists.rawValue:
-                return (.completed, "长期记忆已存在")
-            case MemoryWriteStatus.replaced.rawValue:
-                return (.completed, "已修改长期记忆")
-            case MemoryWriteStatus.deleted.rawValue:
-                return (.completed, "已删除长期记忆")
-            case MemoryWriteStatus.notFound.rawValue:
-                return (.completed, "未找到对应长期记忆")
-            default:
-                return (.completed, "已完成长期记忆操作")
-            }
-        case ToolDefinition.retrieveContext.name:
-            if object["mode"] as? String == "tool_context_window" {
-                let messages = object["messages"] as? [Any] ?? []
-                return messages.isEmpty
-                    ? (.completed, "未找到相关历史对话")
-                    : (.completed, "已查询 \(messages.count) 条相关原始消息")
-            }
-            let snippets = object["snippets"] as? [Any] ?? []
-            return snippets.isEmpty
-                ? (.completed, "未找到相关历史对话")
-                : (.completed, "已查询 \(snippets.count) 条历史对话")
-        case ToolDefinition.retrieveToolHistory.name:
-            let records = object["records"] as? [Any] ?? []
-            return records.isEmpty
-                ? (.completed, "未找到相关工具记录")
-                : (.completed, "已查询 \(records.count) 条工具记录")
-        case ToolDefinition.runJavaScript.name:
-            return (.completed, JSToolExecutor.completedText(object))
-        case ToolDefinition.loadBrowserSkill.name:
-            return (.completed, "已读取浏览器技能")
-        case ToolDefinition.loadHistorySkill.name:
-            return (.completed, "已读取查记录技能")
-        case ToolDefinition.loadPhoneSkill.name:
-            return (.completed, "已读取提醒和闹钟技能")
-        case ToolDefinition.readMemory.name:
-            return (.completed, "已查看长期记忆")
-        case let name where name == ToolDefinition.loadFileSkill.name || ToolDefinition.fileToolNames.contains(name):
-            return (.completed, ConversationFileTool.completedText(object, toolName: name))
-        case ToolDefinition.viewEarlierImage.name:
-            return (.completed, "已查看压缩前的图片 \((object["image_ref"] as? String) ?? "")")
-        case let name where ToolDefinition.webBrowserToolNames.contains(name):
-            return (.completed, WebBrowserTool.completedText(object))
-        case ToolDefinition.askUser.name:
-            return (.completed, UserQuestionTool.completedText(object))
-        case let name where PhoneTools.toolNames.contains(name):
-            return (.completed, PhoneTools.completedText(object, toolName: name))
-        case ToolDefinition.searchConversations.name:
-            let hits = object["hits"] as? [Any] ?? []
-            return hits.isEmpty
-                ? (.completed, "没有找到相关的旧对话")
-                : (.completed, "已在旧对话里找到 \(hits.count) 条")
-        case ToolDefinition.readConversation.name:
-            let title = toolSummaryLine((object["conversation_title"] as? String) ?? "", limit: 30)
-            let count = (object["messages"] as? [Any])?.count ?? 0
-            return (.completed, "已读取旧对话\(title.isEmpty ? "" : "《\(title)》")的 \(count) 条消息")
-        default:
-            return (.completed, "工具调用已完成")
-        }
-    }
-
-    private func failedToolProcessText(toolName: String, reason: String) -> String {
-        let action: String
-        switch toolName {
-        case ToolDefinition.updateMemory.name:
-            action = "新增长期记忆"
-        case ToolDefinition.replaceMemory.name:
-            action = "修改长期记忆"
-        case ToolDefinition.deleteMemory.name:
-            action = "删除长期记忆"
-        case ToolDefinition.retrieveContext.name:
-            action = "查询历史对话"
-        case ToolDefinition.retrieveToolHistory.name:
-            action = "查询历史工具记录"
-        case ToolDefinition.runJavaScript.name:
-            action = "运行代码"
-        default:
-            action = AdvancedTools.actionName(forTool: toolName) ?? "工具调用"
-        }
-        return "\(action)失败：\(reason)"
-    }
-
-    private func updateAssistantStatusIfNeeded(id: UUID, phase: AssistantStatusPhase?) {
-        guard let phase else {
-            clearAssistantStatus(id: id)
-            return
-        }
-        updateAssistantStatus(id: id, phase: phase)
-    }
-
-    private func clearAssistantStatus(id: UUID) {
-        guard let location = messageLocation(id: id) else {
-            return
-        }
-        var session = sessions[location.sessionIndex]
-        guard !session.messages[location.messageIndex].statusText.isEmpty else {
-            return
-        }
-        session.messages[location.messageIndex].statusText = ""
-        session.messages[location.messageIndex].markContentChanged()
-        touchSession(&session)
-        sessions[location.sessionIndex] = session
-    }
-
-    private func shouldStreamToolResponse(configuration: APIConfiguration) -> Bool {
-        configuration.protocolMode.supportsStreaming && configuration.streamResponses
-    }
-
-    // MARK: - Tool streaming
-
-    private func streamToolResponse(
-        request: ChatRequest,
-        sessionSnapshot: ChatSession,
-        configurationSnapshot: APIConfiguration,
-        apiKeySnapshot: String,
-        modelContext: ModelContext,
-        tools: [ToolDefinition],
-        existingReasoningText: String,
-        assistantID: UUID,
-        sendID: UUID?
-    ) async throws -> ToolStreamResponse {
-        clearAssistantStatus(id: assistantID)
-        updateAssistantMessage(
-            id: assistantID,
-            text: "",
-            reasoningText: existingReasoningText,
-            isStreaming: true
-        )
-
-        let accumulated = StreamingPersistenceSnapshot(
-            text: "",
-            reasoningText: existingReasoningText
-        )
-        streamingPersistenceSnapshots[assistantID] = accumulated
-        let accumulatedReasoning = StreamingTextAccumulator()
-        var toolCalls: [ToolCall] = []
-        var responseID: String?
-        var tokenUsage: ClientTokenUsage?
-        var streamedDeltaCount = 0
-
-        do {
-            for try await event in client.stream(
-                request: request,
-                session: sessionSnapshot,
-                configuration: configurationSnapshot,
-                apiKey: apiKeySnapshot,
-                modelContext: modelContext,
-                tools: tools
-            ) {
-                if let sendID {
-                    try checkSendCancellation(sendID)
-                }
-                switch event {
-                case let .textDelta(delta):
-                    accumulated.appendText(delta)
-                case let .reasoningDelta(delta):
-                    accumulated.appendReasoning(delta)
-                    accumulatedReasoning.append(delta)
-                case let .responseID(id):
-                    responseID = id
-                    continue
-                case let .tokenUsage(usage):
-                    tokenUsage = usage
-                    continue
-                case let .toolCall(toolCall):
-                    toolCalls.append(toolCall)
-                    continue
-                }
-                updateAssistantMessageIfNeeded(
-                    id: assistantID,
-                    snapshot: accumulated
-                )
-                streamedDeltaCount += 1
-                if streamedDeltaCount.isMultiple(of: 8) {
-                    await Task.yield()
-                    if let sendID {
-                        try checkSendCancellation(sendID)
-                    }
-                }
-            }
-
-            if let sendID {
-                try checkSendCancellation(sendID)
-            }
-            guard !accumulated.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || !accumulatedReasoning.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || !toolCalls.isEmpty else {
-                throw APIError.emptyResponse
-            }
-        } catch {
-            // Stop and retry can replace this message while the transport is
-            // unwinding. Only the current send may publish a partial result.
-            if let sendID, activeSendIDs[sessionSnapshot.id] != sendID {
-                throw APIError.cancelled
-            }
-            if isCancellation(error) || isLikelyBackgroundInterruption(error) {
-                if isStorageInterruptedGeneration(assistantID: assistantID) {
-                    throw error
-                }
-                if !accumulated.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || !accumulatedReasoning.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    updateAssistantMessage(
-                        id: assistantID,
-                        text: accumulated.text,
-                        reasoningText: accumulated.reasoningText,
-                        isStreaming: true
-                    )
-                }
-                throw error
-            }
-
-            let completeToolCalls = completeToolCalls(in: toolCalls)
-            let failure = ToolStreamFailure(
-                underlyingError: error,
-                partialText: accumulated.text,
-                partialReasoningText: accumulatedReasoning.value,
-                existingReasoningText: existingReasoningText,
-                completeToolCalls: completeToolCalls
-            )
-
-            // 第 112 条：最大输出长度超了服务商的上限，按它说的数再流一次（每次都比上次小，不会一直重发）。
-            if !failure.hasReplaySensitiveOutput,
-               let capped = requestCappedAfterOutputTokenLimit(
-                error,
-                request: request,
-                configuration: configurationSnapshot
-               ) {
-                if let sendID {
-                    try checkSendCancellation(sendID)
-                }
-                return try await streamToolResponse(
-                    request: capped,
-                    sessionSnapshot: sessionSnapshot,
-                    configurationSnapshot: configurationSnapshot,
-                    apiKeySnapshot: apiKeySnapshot,
-                    modelContext: modelContext,
-                    tools: tools,
-                    existingReasoningText: existingReasoningText,
-                    assistantID: assistantID,
-                    sendID: sendID
-                )
-            }
-
-            if !failure.hasReplaySensitiveOutput,
-               shouldRetryWithoutStreaming(after: error) {
-                if let sendID {
-                    try checkSendCancellation(sendID)
-                }
-                updateAssistantStatus(id: assistantID, phase: .retryingWithoutStreaming)
-                if DevelopmentDiagnostics.enabled(.network) {
-                    Self.toolStreamLogger.notice(
-                        "retry_without_streaming protocol=\(configurationSnapshot.protocolMode.rawValue, privacy: .public) reason=\(self.toolStreamFallbackReason(error), privacy: .public) tools=\(tools.count, privacy: .public)"
-                    )
-                }
-
-                var fallbackConfiguration = configurationSnapshot
-                fallbackConfiguration.streamResponses = false
-                do {
-                    let result = try await client.send(
-                        request: request,
-                        session: sessionSnapshot,
-                        configuration: fallbackConfiguration,
-                        apiKey: apiKeySnapshot,
-                        modelContext: modelContext,
-                        tools: tools
-                    )
-                    if let sendID {
-                        try checkSendCancellation(sendID)
-                    }
-                    return ToolStreamResponse(result: result, usedNonStreamingFallback: true)
-                } catch {
-                    Self.toolStreamLogger.error(
-                        "retry_without_streaming_failed protocol=\(configurationSnapshot.protocolMode.rawValue, privacy: .public) reason=\(self.toolStreamFallbackReason(error), privacy: .public)"
-                    )
-                    throw error
-                }
-            }
-
-            guard failure.hasReplaySensitiveOutput else {
-                throw error
-            }
-            updateAssistantMessage(
-                id: assistantID,
-                text: failure.partialText,
-                reasoningText: failure.displayedReasoningText,
-                isStreaming: true
-            )
-            throw failure
-        }
-
-        updateAssistantMessage(
-            id: assistantID,
-            text: accumulated.text,
-            reasoningText: accumulated.reasoningText,
-            isStreaming: true
-        )
-        UsageLedger.finishStreamInBackground(
-            usage: tokenUsage,
-            hadToolCalls: !toolCalls.isEmpty,
-            configuration: configurationSnapshot,
-            sessionID: sessionSnapshot.id,
-            request: request,
-            modelContext: modelContext,
-            tools: tools
-        )
-        return ToolStreamResponse(
-            result: ClientResult(
-                text: accumulated.text,
-                reasoningText: accumulatedReasoning.value,
-                responseID: responseID,
-                usage: tokenUsage,
-                hasReasoningContent: !accumulatedReasoning.value
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .isEmpty,
-                toolCalls: toolCalls
-            ),
-            usedNonStreamingFallback: false
-        )
-    }
-
-    private func completeToolCalls(in toolCalls: [ToolCall]) -> [ToolCall] {
-        toolCalls.filter { toolCall in
-            guard !toolCall.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let data = toolCall.argumentsJSON.data(using: .utf8),
-                  (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
-                return false
-            }
-            return true
-        }
-    }
-
     // MARK: - Assistant updates and image summaries
 
-    private func updateAssistantMessage(id: UUID, text: String, reasoningText: String, isStreaming: Bool) {
+    func updateAssistantMessage(id: UUID, text: String, reasoningText: String, isStreaming: Bool) {
         guard !isStorageInterruptedGeneration(assistantID: id) else { return }
         PresentationDiagnostics.event(
             isStreaming ? "stream.snapshot.flush" : "stream.snapshot.terminal",
@@ -8896,7 +8254,7 @@ final class ChatStore: ObservableObject {
         sessions[location.sessionIndex] = session
     }
 
-    private func updateAssistantMessageIfNeeded(
+    func updateAssistantMessageIfNeeded(
         id: UUID,
         snapshot: StreamingPersistenceSnapshot
     ) {
@@ -9470,7 +8828,7 @@ final class ChatStore: ObservableObject {
     }
 
     /// 第 112 条：服务商嫌最大输出长度太大、报了能接受多少——按它的数改好这次请求返回（模型的上限顺手记下）；不是这种错返回 nil。
-    private func requestCappedAfterOutputTokenLimit(
+    func requestCappedAfterOutputTokenLimit(
         _ error: Error,
         request: ChatRequest,
         configuration: APIConfiguration
@@ -9711,197 +9069,6 @@ final class ChatStore: ObservableObject {
             sessionID: session.id,
             status: status
         )
-    }
-
-    // MARK: - Cancellation and interruption handling
-
-    /// `assistantIndex`：第 66 条在某一轮切版本时直接给目标版本，不按前后挪。
-    private func selectMessageVariant(id: UUID, offset: Int, assistantIndex: Int? = nil) {
-        guard !isUpdatingMemory,
-              let location = messageLocation(id: id) else {
-            return
-        }
-        guard !isSendingOrCompacting(sessionID: sessions[location.sessionIndex].id) else {
-            return
-        }
-
-        var session = sessions[location.sessionIndex]
-        let continuationStart = location.messageIndex + 1
-        let continuationMessages = Array(session.messages[continuationStart...])
-        let selectedContinuation: [ChatMessage]?
-        switch session.messages[location.messageIndex].role {
-        case .assistant:
-            if let assistantIndex {
-                selectedContinuation = session.messages[location.messageIndex].selectAssistantVariant(
-                    at: assistantIndex,
-                    archiving: continuationMessages
-                )
-            } else {
-                selectedContinuation = session.messages[location.messageIndex].selectAssistantVariant(
-                    offset: offset,
-                    archiving: continuationMessages
-                )
-            }
-        case .user:
-            selectedContinuation = session.messages[location.messageIndex].selectUserVariant(
-                offset: offset,
-                archiving: continuationMessages
-            )
-        case .system:
-            selectedContinuation = nil
-        }
-        guard let selectedContinuation else {
-            return
-        }
-        session.messages.replaceSubrange(
-            continuationStart..<session.messages.endIndex,
-            with: selectedContinuation
-        )
-        session.previousResponseID = nil
-        touchSession(&session)
-        sessions[location.sessionIndex] = session
-        persist()
-    }
-
-    private func shouldRetryWithoutStreaming(after error: Error) -> Bool {
-        if isCancellation(error) || isLikelyBackgroundInterruption(error) {
-            return false
-        }
-        // 具体哪些错能改不流式重发，和压缩共用一份（`APIError.allowsNonStreamingRetry`）。
-        return (error as? APIError)?.allowsNonStreamingRetry ?? false
-    }
-
-    private func toolStreamFallbackReason(_ error: Error) -> String {
-        if let apiError = error as? APIError {
-            switch apiError {
-            case .emptyResponse:
-                return "empty_stream"
-            case .invalidResponse:
-                return "invalid_stream_response"
-            case let .httpStatus(code, _):
-                return "http_\(code)"
-            case let .providerError(error):
-                return "provider_\(error.category.rawValue)"
-            case .missingAPIKey, .invalidBaseURL, .cancelled, .unsupportedFeature:
-                return "not_retryable"
-            }
-        }
-        let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain {
-            return "url_error_\(nsError.code)"
-        }
-        return "stream_transport_error"
-    }
-
-    private func checkSendCancellation(_ sendID: UUID) throws {
-        if Task.isCancelled || !activeSendIDs.values.contains(sendID) {
-            throw APIError.cancelled
-        }
-    }
-
-    /// 第 179 条（11-12 用户："我没有切换到后台 竟然也报错了 就告诉我 切换到后台 导致任务中断"）：
-    /// 以前"不活跃"或刚不活跃 10 秒内就算，下拉一下通知中心时碰上超时也写成"切到后台"；现在只认真进过后台。
-    private func isLikelyBackgroundInterruption(_ error: Error) -> Bool {
-        guard appIsInBackground || lastInBackgroundAt.map({ Date().timeIntervalSince($0) < 10 }) == true else {
-            return false
-        }
-
-        if isCancellation(error) {
-            return true
-        }
-
-        let nsError = error as NSError
-        guard nsError.domain == NSURLErrorDomain else {
-            return false
-        }
-
-        switch URLError.Code(rawValue: nsError.code) {
-        case .cancelled, .networkConnectionLost, .notConnectedToInternet, .timedOut:
-            return true
-        default:
-            return false
-        }
-    }
-
-    private func isCancellation(_ error: Error) -> Bool {
-        if error is CancellationError {
-            return true
-        }
-        if let apiError = error as? APIError {
-            switch apiError {
-            case .cancelled:
-                return true
-            case .missingAPIKey, .invalidBaseURL, .invalidResponse, .httpStatus, .providerError, .emptyResponse, .unsupportedFeature:
-                return false
-            }
-        }
-        let nsError = error as NSError
-        return nsError.domain == NSURLErrorDomain && nsError.code == URLError.cancelled.rawValue
-    }
-
-    /// 第 138 条：两个提醒和屏幕不锁（11-11 第 173 条拿掉了定位保活），要用时现读设置（回归副本的商店也接上）。
-    func connectAnswerBackgroundRun() {
-        AnswerBackgroundRun.shared.preferences = { [weak self] in
-            guard let settings = self?.settings else { return AnswerBackgroundRun.Preferences() }
-            return AnswerBackgroundRun.Preferences(
-                stepSound: settings.stepDoneSound, finishAlert: settings.finishAlert, keepScreenAwake: settings.keepScreenAwake
-            )
-        }
-    }
-
-    private func beginSendBackgroundTask(for sessionID: UUID, sendID: UUID) {
-        guard sendBackgroundTasks[sessionID] == nil,
-              activeSendIDs[sessionID] == sendID else {
-            return
-        }
-
-        // 第 138 条：记下这个对话在写（提醒、常亮用）。
-        AnswerBackgroundRun.shared.begin(sessionID: sessionID)
-
-        let identifier = UIApplication.shared.beginBackgroundTask(
-            withName: "Wenxia Send \(sessionID.uuidString)"
-        ) { [weak self] in
-            Task { @MainActor in
-                guard let self,
-                      self.activeSendIDs[sessionID] == sendID else {
-                    return
-                }
-                // 第 138 条：30 秒到点停回答，写完提醒里说是被系统停的。
-                // 第 180 条：开发版定位保活正护着就不停（商店版 covers 永远 false）。
-                // （11-11 第 173 条加的 OpenAI 后台模式 11-12 第 179 条去掉了：很多中转站不认。）
-                if !AnswerBackgroundRun.shared.covers(sessionID) {
-                    AnswerBackgroundRun.shared.markCutOff(sessionID, title: self.sessions.first { $0.id == sessionID }?.title ?? "")
-                    self.sendTasks[sessionID]?.cancel()
-                }
-                self.endSendBackgroundTask(for: sessionID, sendID: sendID)
-            }
-        }
-        guard identifier != .invalid else {
-            return
-        }
-        sendBackgroundTasks[sessionID] = SendBackgroundTask(
-            sendID: sendID,
-            identifier: identifier
-        )
-    }
-
-    private func endSendBackgroundTask(for sessionID: UUID, sendID: UUID) {
-        guard let backgroundTask = sendBackgroundTasks[sessionID],
-              backgroundTask.sendID == sendID else {
-            return
-        }
-
-        sendBackgroundTasks.removeValue(forKey: sessionID)
-        UIApplication.shared.endBackgroundTask(backgroundTask.identifier)
-    }
-
-    private func messageLocation(id: UUID) -> (sessionIndex: Int, messageIndex: Int)? {
-        for sessionIndex in sessions.indices {
-            if let messageIndex = sessions[sessionIndex].messages.firstIndex(where: { $0.id == id }) {
-                return (sessionIndex, messageIndex)
-            }
-        }
-        return nil
     }
 
     // MARK: - Streaming and generation persistence
@@ -10223,7 +9390,7 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    private func isStorageInterruptedGeneration(
+    func isStorageInterruptedGeneration(
         assistantID: UUID,
         generationID: UUID? = nil
     ) -> Bool {
@@ -10690,438 +9857,6 @@ final class ChatStore: ObservableObject {
         return String(latest.dropFirst(persisted.count))
     }
 
-    // MARK: - Session persistence and reconciliation
-
-    private func persistSession(id: UUID) -> Bool {
-        guard canPersistConversationState,
-              let session = sessionSnapshotForPersistence(id: id)?.session else {
-            return false
-        }
-        let result = persistence.saveSession(session)
-        if result.succeeded, let durable = result.persistedSession {
-            reconcilePersistedSessionIfNeeded(
-                requested: session,
-                durable: durable
-            )
-            markPersistedSessionIfCurrent(durable)
-        }
-        return result.succeeded
-    }
-
-    private func persistSessionAsync(id: UUID) async -> Bool {
-        guard canPersistConversationState,
-              let session = sessionSnapshotForPersistence(id: id)?.session else {
-            return false
-        }
-        let result = await persistence.saveSessionAsync(session)
-        if result.succeeded, let durable = result.persistedSession {
-            reconcilePersistedSessionIfNeeded(
-                requested: session,
-                durable: durable
-            )
-            markPersistedSessionIfCurrent(durable)
-        }
-        return result.succeeded
-    }
-
-    /// Keep the revision clock honest even when a caller changed persisted
-    /// content without touching `updatedAt`. Both synchronous and coalesced
-    /// asynchronous saves use this gate so stale snapshots cannot be accepted
-    /// as the same durable version.
-    ///
-    /// 2026-10-06：内容校验值每次保存只算这一遍，并且只在时间戳没变时才算（时间戳变了这次一定要存）。
-    /// `isDurable` 交回"时间戳和内容都和上次落盘一致"，`persistConversations` 据此跳过，不再重算。
-    private func sessionSnapshotForPersistence(id: UUID) -> (session: ChatSession, isDurable: Bool)? {
-        guard let index = sessions.firstIndex(where: { $0.id == id }) else {
-            return nil
-        }
-        var session = sessions[index]
-        let timestampMatches = persistedSessionUpdatedAt[id] == session.updatedAt
-        let signatureMatches = timestampMatches
-            && persistedSessionSignatures[id] == persistenceSignature(for: session)
-        if timestampMatches && !signatureMatches {
-            touchSession(&session)
-            sessions[index] = session
-        }
-        return (session, signatureMatches)
-    }
-
-    /// Coalesces ordinary full-session saves. Critical generation/tool
-    /// transactions continue to call their dedicated persistence APIs.
-    private func scheduleOrdinarySessionSave(id: UUID) {
-        guard isConversationDatabaseReady else { return }
-        if ordinarySessionSaveTasks[id] != nil {
-            ordinarySessionSaveDirtyIDs.insert(id)
-            return
-        }
-        ordinarySessionSaveTasks[id] = Task { @MainActor [weak self] in
-            guard let self else { return false }
-            var allSucceeded = true
-            repeat {
-                self.ordinarySessionSaveDirtyIDs.remove(id)
-                allSucceeded = await self.persistSessionAsync(id: id) && allSucceeded
-            } while self.ordinarySessionSaveDirtyIDs.contains(id)
-            self.ordinarySessionSaveTasks.removeValue(forKey: id)
-            return allSucceeded
-        }
-    }
-
-    private func reconcilePersistedSessionIfNeeded(
-        requested: ChatSession,
-        durable: ChatSession?
-    ) {
-        guard let durable,
-              durable.id == requested.id,
-              let index = sessions.firstIndex(where: { $0.id == requested.id }) else {
-            return
-        }
-        // 第 197 条（2026-11-15，用户手机上发消息报"本地会话状态已变化，本次未发送"）：
-        // 以前内存这份在存盘 / 收尾的等待期间被改过（sessions[index] != requested）就整个跳过。
-        // 可库里有时会自己把版本号 +1（回答收尾时改了工具状态、带时间戳覆盖的保存），
-        // 内存那次改动也 +1，两边版本号一样、内容不一样，之后每次存都被版本检查拒掉，发送就报错。
-        // 现在：内存被改过、而且库里版本号不比内存旧（真会撞车）时，把库里已收尾的工具状态合进内存现在这份，
-        // 版本号推到比库里新一档，再补存一次。内存比库新的平常情况（流式输出时一直是这样）照旧跳过，不多存。
-        let current = sessions[index]
-        let memoryChangedMeanwhile = current != requested
-        if memoryChangedMeanwhile
-            && current.persistenceRevision > durable.persistenceRevision {
-            return
-        }
-
-        var merged = memoryChangedMeanwhile ? current : requested
-        if !memoryChangedMeanwhile {
-            merged.updatedAt = durable.updatedAt
-        }
-        merged.persistenceRevision = max(
-            merged.persistenceRevision,
-            durable.persistenceRevision
-        )
-        for messageIndex in merged.messages.indices {
-            guard let durableMessage = durable.messages.first(where: {
-                $0.id == merged.messages[messageIndex].id
-            }) else {
-                continue
-            }
-            mergeStorageDegradation(
-                into: &merged.messages[messageIndex],
-                durable: durableMessage
-            )
-            mergePersistedToolState(
-                into: &merged.messages[messageIndex],
-                durable: durableMessage
-            )
-        }
-        mergePersistedToolInteractions(
-            into: &merged,
-            durable: durable
-        )
-        guard memoryChangedMeanwhile else {
-            guard merged != requested else {
-                return
-            }
-            sessions[index] = merged
-            return
-        }
-        // 第 197 条：内存这份和库里那份内容不同，版本号必须比库里新，下次存才会被接受。
-        if merged.persistenceRevision <= durable.persistenceRevision {
-            touchSession(&merged)
-        }
-        sessions[index] = merged
-        scheduleOrdinarySessionSave(id: merged.id)
-    }
-
-    private func mergePersistedToolState(
-        into message: inout ChatMessage,
-        durable: ChatMessage
-    ) {
-        var didChange = false
-        for durableSegment in durable.processSegments {
-            guard durableSegment.kind == .toolActivity,
-                  let durableStatus = durableSegment.status,
-                  durableStatus != .running,
-                  let callID = durableSegment.toolCallID else {
-                continue
-            }
-            guard let segmentIndex = message.processSegments.lastIndex(where: {
-                $0.kind == .toolActivity && $0.toolCallID == callID
-            }) else {
-                message.processSegments.append(durableSegment)
-                didChange = true
-                continue
-            }
-            if message.processSegments[segmentIndex].status != durableSegment.status
-                || message.processSegments[segmentIndex].text != durableSegment.text
-                || message.processSegments[segmentIndex].completedAt != durableSegment.completedAt {
-                message.processSegments[segmentIndex].status = durableSegment.status
-                message.processSegments[segmentIndex].text = durableSegment.text
-                message.processSegments[segmentIndex].completedAt = durableSegment.completedAt
-                didChange = true
-            }
-        }
-        if didChange {
-            message.markContentChanged()
-            message.saveCurrentAssistantVariant()
-        }
-    }
-
-    private func mergePersistedToolInteractions(
-        into session: inout ChatSession,
-        durable: ChatSession
-    ) {
-        for durableInteraction in durable.toolInteractions {
-            // 调用 ID 要连同回答版本一起对（见上面合并处的说明）。
-            guard let interactionIndex = session.toolInteractions.firstIndex(where: {
-                $0.id == durableInteraction.id
-                    || ($0.callID == durableInteraction.callID
-                        && $0.assistantMessageID == durableInteraction.assistantMessageID
-                        && $0.assistantVariantID == durableInteraction.assistantVariantID)
-            }) else {
-                session.toolInteractions.append(durableInteraction)
-                continue
-            }
-            var interaction = session.toolInteractions[interactionIndex]
-            if interaction.id != durableInteraction.id {
-                session.toolInteractions[interactionIndex] = durableInteraction
-                continue
-            }
-            if interaction.status != durableInteraction.status
-                || interaction.appSummary != durableInteraction.appSummary
-                || interaction.completedAt != durableInteraction.completedAt {
-                interaction.status = durableInteraction.status
-                interaction.appSummary = durableInteraction.appSummary
-                interaction.completedAt = durableInteraction.completedAt
-                session.toolInteractions[interactionIndex] = interaction
-            }
-        }
-    }
-
-    private func mergeStorageDegradation(
-        into message: inout ChatMessage,
-        durable: ChatMessage
-    ) {
-        for index in message.attachments.indices {
-            guard let durableAttachment = durable.attachments.first(where: {
-                $0.id == message.attachments[index].id
-            }), durableAttachment.isMissing else {
-                continue
-            }
-            let current = message.attachments[index]
-            message.attachments[index] = ChatAttachment(
-                id: current.id,
-                kind: current.kind,
-                filename: current.filename,
-                mimeType: current.mimeType,
-                byteCount: current.byteCount,
-                base64Data: "",
-                isMissing: true,
-                textEncoding: current.textEncoding,
-                contentDigest: durableAttachment.contentDigest,
-                derivedFromAttachmentID: current.derivedFromAttachmentID,
-                sourcePDFPageNumber: current.sourcePDFPageNumber,
-                sourcePDFSequence: current.sourcePDFSequence,
-                representationNotes: current.representationNotes,
-                localPDFMarkdownPages: current.localPDFMarkdownPages,
-                folderFileName: current.folderFileName
-            )
-        }
-
-        if durable.isImageDataMissing {
-            message.imageDataURL = nil
-            message.isImageDataMissing = true
-        } else if message.imageDataURL != nil, durable.imageDataURL == nil {
-            message.imageDataURL = nil
-            message.isImageDataMissing = true
-        }
-
-        for index in message.assistantVariants.indices {
-            guard let durableVariant = durable.assistantVariants.first(where: {
-                $0.id == message.assistantVariants[index].id
-            }) else {
-                continue
-            }
-            if durableVariant.isImageDataMissing {
-                message.assistantVariants[index].imageDataURL = nil
-                message.assistantVariants[index].isImageDataMissing = true
-            } else if message.assistantVariants[index].imageDataURL != nil,
-                      durableVariant.imageDataURL == nil {
-                message.assistantVariants[index].imageDataURL = nil
-                message.assistantVariants[index].isImageDataMissing = true
-            }
-            for continuationIndex in message.assistantVariants[index].continuationMessages.indices {
-                guard let durableContinuation = durableVariant.continuationMessages.first(where: {
-                    $0.id == message.assistantVariants[index].continuationMessages[continuationIndex].id
-                }) else {
-                    continue
-                }
-                mergeStorageDegradation(
-                    into: &message.assistantVariants[index].continuationMessages[continuationIndex],
-                    durable: durableContinuation
-                )
-            }
-        }
-
-        for index in message.userVariants.indices {
-            guard let durableVariant = durable.userVariants.first(where: {
-                $0.id == message.userVariants[index].id
-            }) else {
-                continue
-            }
-            for attachmentIndex in message.userVariants[index].attachments.indices {
-                guard let durableAttachment = durableVariant.attachments.first(where: {
-                    $0.id == message.userVariants[index].attachments[attachmentIndex].id
-                }), durableAttachment.isMissing else {
-                    continue
-                }
-                let current = message.userVariants[index].attachments[attachmentIndex]
-                message.userVariants[index].attachments[attachmentIndex] = ChatAttachment(
-                    id: current.id,
-                    kind: current.kind,
-                    filename: current.filename,
-                    mimeType: current.mimeType,
-                    byteCount: current.byteCount,
-                    base64Data: "",
-                    isMissing: true,
-                    textEncoding: current.textEncoding,
-                    contentDigest: durableAttachment.contentDigest,
-                    derivedFromAttachmentID: current.derivedFromAttachmentID,
-                    sourcePDFPageNumber: current.sourcePDFPageNumber,
-                    sourcePDFSequence: current.sourcePDFSequence,
-                    representationNotes: current.representationNotes,
-                    localPDFMarkdownPages: current.localPDFMarkdownPages,
-                    folderFileName: current.folderFileName
-                )
-            }
-            for continuationIndex in message.userVariants[index].continuationMessages.indices {
-                guard let durableContinuation = durableVariant.continuationMessages.first(where: {
-                    $0.id == message.userVariants[index].continuationMessages[continuationIndex].id
-                }) else {
-                    continue
-                }
-                mergeStorageDegradation(
-                    into: &message.userVariants[index].continuationMessages[continuationIndex],
-                    durable: durableContinuation
-                )
-            }
-        }
-    }
-
-    private func markPersistedSessionIfCurrent(_ savedSession: ChatSession) {
-        guard let current = sessions.first(where: { $0.id == savedSession.id }),
-              current.updatedAt == savedSession.updatedAt,
-              current.persistenceRevision == savedSession.persistenceRevision else {
-            return
-        }
-        // 刚落盘这份的校验值只算一次，比对和登记共用（2026-10-06）。
-        let savedSignature = persistenceSignature(for: savedSession)
-        guard persistenceSignature(for: current) == savedSignature else {
-            return
-        }
-        persistedSessionUpdatedAt[savedSession.id] = savedSession.updatedAt
-        persistedSessionSignatures[savedSession.id] = savedSignature
-    }
-
-    func touchSession(
-        _ session: inout ChatSession,
-        at date: Date = Date()
-    ) {
-        let nextTime = max(
-            date.timeIntervalSinceReferenceDate,
-            session.updatedAt.timeIntervalSinceReferenceDate + Self.sessionTimestampStep
-        )
-        session.updatedAt = Date(timeIntervalSinceReferenceDate: nextTime)
-        if session.persistenceRevision < Int64.max {
-            session.persistenceRevision += 1
-        }
-    }
-
-    private func isSessionDurable(_ id: UUID?) -> Bool {
-        guard let id else { return true }
-        guard let session = sessions.first(where: { $0.id == id }) else {
-            return false
-        }
-        return persistedSessionUpdatedAt[id] == session.updatedAt
-            && persistedSessionSignatures[id] == persistenceSignature(for: session)
-    }
-
-    @discardableResult
-    func persist() -> Bool {
-        guard canPersistConversationState else { return false }
-        let conversationsSucceeded = persistConversations()
-        persistence.saveFavoriteFolders(favoriteFolders)
-        persistence.saveSettings(settings)
-        let selectedSessionSucceeded = isSessionDurable(selectedSessionID)
-            && persistence.saveSelectedSessionID(selectedSessionID)
-        persistence.saveParameterSupport(parameterSupport)
-        return conversationsSucceeded && selectedSessionSucceeded
-    }
-
-    @discardableResult
-    func persistConversations() -> Bool {
-        guard canPersistConversationState else { return false }
-        let previousIDs = Set(persistedSessionUpdatedAt.keys)
-        var requestedIDs = Set<UUID>()
-        var failedIDs = Set<UUID>()
-        var orderedDurableIDs: [UUID] = []
-
-        for index in sessions.indices {
-            guard let prepared = sessionSnapshotForPersistence(id: sessions[index].id),
-                  let currentIndex = sessions.firstIndex(where: { $0.id == prepared.session.id }) else {
-                failedIDs.insert(sessions[index].id)
-                continue
-            }
-            let session = prepared.session
-            // The helper may have advanced the revision and moved the value in
-            // the array; keep the loop's index aligned with the live snapshot.
-            if currentIndex != index {
-                sessions[index] = session
-            }
-            guard requestedIDs.insert(session.id).inserted else {
-                failedIDs.insert(session.id)
-                continue
-            }
-
-            // 快照已经比过时间戳和内容校验值，这里不再重算（2026-10-06）。内容变了而时间戳没变的，
-            // 快照里已经推进了时间戳；原先这里再推进一次的分支走不到，已去掉。
-            if prepared.isDurable {
-                orderedDurableIDs.append(session.id)
-                continue
-            }
-
-            let result = persistence.saveSession(session)
-            if result.succeeded, let durable = result.persistedSession {
-                reconcilePersistedSessionIfNeeded(
-                    requested: session,
-                    durable: durable
-                )
-                markPersistedSessionIfCurrent(durable)
-            }
-            if result.succeeded || persistedSessionUpdatedAt[session.id] != nil {
-                orderedDurableIDs.append(session.id)
-            }
-            if !result.succeeded {
-                failedIDs.insert(session.id)
-            }
-        }
-
-        let deletedIDs = previousIDs.subtracting(requestedIDs)
-        var orderSucceeded = true
-        if orderedDurableIDs != persistedSessionOrder || !deletedIDs.isEmpty {
-            let orderResult = persistence.saveSessionOrder(
-                orderedSessionIDs: orderedDurableIDs,
-                deletedSessionIDs: deletedIDs
-            )
-            orderSucceeded = orderResult.succeeded
-            if orderSucceeded {
-                persistedSessionOrder = orderedDurableIDs
-                for deletedID in deletedIDs {
-                    persistedSessionUpdatedAt.removeValue(forKey: deletedID)
-                    persistedSessionSignatures.removeValue(forKey: deletedID)
-                }
-            }
-        }
-        return failedIDs.isEmpty && orderSucceeded
-    }
-
     // MARK: - Storage warnings
 
     private func presentConversationStorageWarning(_ warning: String?) {
@@ -11184,7 +9919,7 @@ private struct ComposerDraftSnapshot {
     let attachments: [ChatAttachment]
 }
 
-private struct StreamingUpdateState {
+struct StreamingUpdateState {
     var textUTF16Count: Int
     var reasoningUTF16Count: Int
 }
@@ -11206,7 +9941,7 @@ final class StreamingMessagePresentation: ObservableObject {
     }
 }
 
-private final class StreamingTextAccumulator {
+final class StreamingTextAccumulator {
     private let storage = NSMutableString()
 
     var value: String {
@@ -11219,7 +9954,7 @@ private final class StreamingTextAccumulator {
     }
 }
 
-private final class StreamingPersistenceSnapshot {
+final class StreamingPersistenceSnapshot {
     private let textStorage: NSMutableString
     private let reasoningStorage: NSMutableString
 
@@ -11332,6 +10067,8 @@ extension ChatStore: WebBrowserHost {
         case let .action(category, mustAsk): kind = .browserAction(category, mustAsk: mustAsk)
         case .openApp: kind = .openApp
         case .numericHost: kind = .numericHost
+        case .localRedirect: kind = .localRedirect
+        case .mailLink: kind = .mailLink
         }
         let context = WebBrowserTool.shared.callContext
         if let assistantID = context?.assistantID, let toolCallID = context?.toolCallID {
@@ -11347,7 +10084,10 @@ extension ChatStore: WebBrowserHost {
             message: ask.message,
             warning: ask.warning,
             question: ask.question,
-            detail: ask.detail
+            detail: ask.detail,
+            aiMessage: context?.aiMessage ?? "",
+            aiPurpose: context?.aiPurpose ?? "",
+            detailItems: ask.detailItems
         ))
         if let assistantID = context?.assistantID, let toolCallID = context?.toolCallID, answer.allowed {
             setToolProcessSegmentText(id: assistantID, toolCallID: toolCallID, text: "正在操作网页……")

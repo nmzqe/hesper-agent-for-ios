@@ -102,27 +102,6 @@ private struct ParameterProbeHistoryRow: View {
     }
 }
 
-struct ProbeDisclosureLabel: View {
-    let title: String
-    let systemImage: String
-    let status: String
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 22)
-            Text(title)
-                .font(.body.weight(.medium))
-            Spacer(minLength: 10)
-            Text(status)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
 struct SimpleProbeStatusView: View {
     let isRunning: Bool
     let message: String

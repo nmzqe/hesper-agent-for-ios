@@ -56,6 +56,10 @@ for (const name of selected) {
   // 2026-10-05 运行时对照开关（tests/AnswerPathAB.swift），例如 WENXIA_AB=inlinePages 让写完的页退回不封存，
   // 用同一份编译跑两遍、逐像素比截图。不设就和平时一样。
   if (process.env.WENXIA_AB) env.SIMCTL_CHILD_WENXIA_AB = process.env.WENXIA_AB;
+  // 第 233 条（2026-11-18）：interaction 只跑某几个小组或块（见 tests/测试分组.md），不设就跑全套。
+  if (name === 'interaction' && process.env.WENXIA_INTERACTION_ONLY) {
+    env.SIMCTL_CHILD_WENXIA_INTERACTION_ONLY = process.env.WENXIA_INTERACTION_ONLY;
+  }
   if (name === 'switch-probe-off') env.SIMCTL_CHILD_WENXIA_SESSION_SWITCH_PROBE = '0';
   if (name === 'switch-probe') env.SIMCTL_CHILD_WENXIA_SESSION_SWITCH_PROBE = '1';
   if (name === 'height-drain') {

@@ -122,7 +122,7 @@ struct AdvancedToolsSheet: View {
 
 /// 输入框上面那条询问（第 52 条，10-22 用户："不要变成消息的样子 改成像 codex 那样对话框上 三个选项"）：
 /// 第一行写 AI 想干什么（"AI 想打开：网址""AI 想在 某站 上：点…"），下面是模型的说明 / 收件地址，
-/// 三个按钮"允许 / 始终允许 / 不允许"；强制问的（唤起 App、发给没发过的地址、第一次开数字地址 / 本地名字）只有"允许 / 不允许"。
+/// 三个按钮"允许 / 始终允许 / 不允许"；强制问的（唤起 App、网页邮箱里发送、第一次开数字地址 / 本地名字）只有"允许 / 不允许"。
 /// 询问卡上用户点了哪一行。
 enum ToolPermissionChoice: Equatable {
     case allow
@@ -144,20 +144,35 @@ struct ToolPermissionBar: View {
     let onAnswer: (ToolPermissionChoice) -> Void
     @Environment(\.appThemeStyle) private var theme
     @State private var otherText = ""
+    @State private var isShowingDetails = false
 
     var body: some View {
         AskCard {
-            AskCardTopLine(icon: icon, text: topLine)
+            // 第 237 条（11-18 用户定的样子）：右上角 × 终止这次回答（原来最下面的"停止回答"去掉）；
+            // 卡片上只放问题、提示、"详细信息"和选项；AI 写的话、要填的字、完整网址都在"详细信息"里。
+            HStack(alignment: .top) {
+                AskCardTopLine(icon: icon, text: topLine)
+                Spacer(minLength: 4)
+                if let onStop {
+                    Button(action: onStop) {
+                        Image(systemName: "xmark")
+                            .font(.footnote.weight(.semibold))
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(theme.controlSurface))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(theme.secondaryText)
+                    .accessibilityLabel("停止这次回答")
+                }
+            }
             Text(pending.question.isEmpty ? pending.title : pending.question)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(theme.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 8)
-            if !pending.detail.isEmpty {
-                AskDetailBox(text: pending.detail)
-            }
-            if !pending.message.isEmpty {
-                Text(messageIsFromAI ? "AI 说：" + pending.message : pending.message)
+            // App 自己写的提示（发邮件时"发给这些人，请仔细核对"这类）留在卡片上；AI 写的话收进"详细信息"。
+            if !messageIsFromAI, !pending.message.isEmpty {
+                Text(pending.message)
                     .font(.footnote)
                     .foregroundStyle(theme.secondaryText)
                     .lineLimit(4)
@@ -172,25 +187,60 @@ struct ToolPermissionBar: View {
                     .padding(.bottom, 6)
                     .accessibilityLabel("提示：\(warning)")
             }
-            AskOptionRow(label: "允许", description: allowCoversConversation ? "这个对话里不再问。" : "只这一次。") { onAnswer(.allow) }
-            if let note = pending.alwaysAllowNote {
-                // 第 68 条（10-23 用户选"两种都给"）：工具权限的询问分"这个对话 / 所有对话"两行；浏览器危险动作的"这一类"只有一行。
-                AskOptionRow(label: pending.everywhereNote == nil ? "始终允许" : "这个对话始终允许",
-                             description: alwaysDescription(note)) { onAnswer(.allowAlways) }
+            if hasDetails {
+                Button { isShowingDetails = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("详细信息")
+                                .font(.callout)
+                            Text("点开看 AI 要做什么、为什么")
+                                .font(.caption)
+                                .foregroundStyle(theme.secondaryText)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("详细信息，点开看 AI 要做什么、为什么")
+                Divider()
             }
-            if let note = pending.everywhereNote {
-                AskOptionRow(label: "所有对话始终允许", description: note + "，设置里能改回。") { onAnswer(.allowEverywhere) }
+            if pending.usesConversationOptions {
+                AskOptionRow(label: "允许", description: pending.allowOnceNote) { onAnswer(.allow) }
+                AskOptionRow(label: "本次对话允许，不再询问", description: "这个对话里不再为这事问你。") { onAnswer(.allowAlways) }
+                AskOptionRow(label: "拒绝", description: pending.denyNote) { onAnswer(.deny) }
+            } else {
+                AskOptionRow(label: "允许", description: allowCoversConversation ? "这个对话里不再问。" : "只这一次。") { onAnswer(.allow) }
+                if let note = pending.alwaysAllowNote {
+                    // 第 68 条（10-23 用户选"两种都给"）：工具权限的询问分"这个对话 / 所有对话"两行；浏览器危险动作的"这一类"只有一行。
+                    AskOptionRow(label: pending.everywhereNote == nil ? "始终允许" : "这个对话始终允许",
+                                 description: alwaysDescription(note)) { onAnswer(.allowAlways) }
+                }
+                if let note = pending.everywhereNote {
+                    AskOptionRow(label: "所有对话始终允许", description: note + "，设置里能改回。") { onAnswer(.allowEverywhere) }
+                }
+                AskOptionRow(label: "不允许", description: "AI 会知道你不同意，自己换办法。") { onAnswer(.deny) }
             }
-            AskOptionRow(label: "不允许", description: "AI 会知道你不同意，自己换办法。") { onAnswer(.deny) }
             AskOtherRow(description: "告诉 AI 你想让它怎么做，这一步先不做。", placeholder: "比如：先别点，问问我再说", text: $otherText,
                         onSend: { text in onAnswer(.other(text)) })
-            if let onStop {
-                AskStopButton(action: onStop)
-                    .padding(.vertical, 10)
-            }
+                .padding(.bottom, 6)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("询问：\(pending.question.isEmpty ? pending.title : pending.question)")
+        .sheet(isPresented: $isShowingDetails) {
+            AskDetailsSheet(pending: pending)
+        }
+    }
+
+    /// 有 AI 写的话或 App 解析出来的内容才放"详细信息"那一行。
+    private var hasDetails: Bool {
+        !pending.aiExplanation.isEmpty || !pending.aiPurpose.isEmpty || !pending.appDetailItems.isEmpty
     }
 
     /// "读你放的文件"（第 83 条）：点"允许"就是这个对话都允许，没有单独的"这个对话始终允许"。
@@ -210,6 +260,8 @@ struct ToolPermissionBar: View {
         case let .toolPermission(group): return "\(group.title) · 等你同意"
         case .browserAction, .openApp: return "浏览器 · 等你同意"
         case .numericHost: return "浏览器 · 这次对话只问一次"
+        case .localRedirect: return "浏览器 · 网页要跳进局域网"
+        case .mailLink: return "浏览器 · 邮件里的链接"
         }
     }
 
@@ -235,7 +287,8 @@ struct ToolPermissionBar: View {
             }
         case .browserAction: return "exclamationmark.bubble"
         case .openApp: return "arrow.up.forward.app"
-        case .numericHost: return "network"
+        case .numericHost, .localRedirect: return "network"
+        case .mailLink: return "envelope"
         }
     }
 }
@@ -430,23 +483,71 @@ struct AskCardTopLine: View {
     }
 }
 
-/// 灰框：网址、要点的按钮、代码开头（等宽字，可以长按复制）。
-struct AskDetailBox: View {
-    let text: String
-    @Environment(\.appThemeStyle) private var theme
+/// 询问卡的"详细信息"（第 237 条，11-18 用户："点开先展示ai说的意图 然后是app解析"）：
+/// 上面是 AI 自己写的（给用户的说明、目的），下面是 App 按规则解析出来的每一步，要填的字、完整网址、代码给全文。
+struct AskDetailsSheet: View {
+    let pending: ChatStore.PendingToolPermission
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        // 网址、代码用等宽字；带中文的用普通字，等宽字排中文会空得很开。
-        Text(text)
-            .font(text.allSatisfy(\.isASCII) ? .footnote.monospaced() : .footnote)
-            .foregroundStyle(theme.primaryText)
-            .lineLimit(5)
-            .textSelection(.enabled)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.secondaryText.opacity(0.12)))
-            .padding(.bottom, 8)
+        NavigationStack {
+            List {
+                if !pending.aiExplanation.isEmpty || !pending.aiPurpose.isEmpty {
+                    Section {
+                        if !pending.aiExplanation.isEmpty { row("给你的说明", pending.aiExplanation) }
+                        if !pending.aiPurpose.isEmpty { row("它说的目的", pending.aiPurpose) }
+                    } header: {
+                        Text("AI 的说明")
+                    } footer: {
+                        Text("这是 AI 自己写的，不一定准。以下面 App 看到的为准。")
+                    }
+                }
+                if !pending.appDetailItems.isEmpty {
+                    Section {
+                        ForEach(Array(pending.appDetailItems.enumerated()), id: \.offset) { _, item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(item.title)
+                                    .font(.callout)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !item.body.isEmpty {
+                                    Text(item.body)
+                                        .font(item.body.allSatisfy(\.isASCII) ? .footnote.monospaced() : .footnote)
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 8)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(.tertiarySystemFill)))
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    } header: {
+                        Text("App 看到它要做的")
+                    }
+                }
+            }
+            .navigationTitle("详细信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func row(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(.vertical, 2)
     }
 }
 

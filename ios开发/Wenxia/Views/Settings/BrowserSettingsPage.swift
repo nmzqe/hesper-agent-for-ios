@@ -1,6 +1,6 @@
 // 2026-10-21（问题清单第 52 条，浏览器"你来接手"）：设置里的"浏览器"页。
 // 能直接打开浏览器（先登录各网站）、看哪些网站存着登录数据、按站点清 / 全部清、
-// 把选过"这一类以后不再问"的动作改回询问、清掉"发过的地址"记录。
+// 把选过"这一类以后不再问"的动作改回询问（"发过的地址"记录第 237 条删掉了）。
 // 10-22 下午用户定分两个沙箱：互联网、局域网（家里设备）的登录数据分开列、分开清（11-14 用户：不再说内网外网，改叫局域网和互联网）。
 
 import SwiftUI
@@ -11,7 +11,6 @@ struct BrowserSettingsPage: View {
     @State private var sites: [WebBrowserPolicy.BrowserSandbox: [WKWebsiteDataRecord]] = [:]
     @State private var isLoadingSites = true
     @State private var confirmingClearAll: WebBrowserPolicy.BrowserSandbox?
-    @State private var sentAddressCount = BrowserSentAddressStore.shared.count
 
     var body: some View {
         List {
@@ -80,9 +79,10 @@ struct BrowserSettingsPage: View {
             }
 
             Section {
-                let skipped = store.settings.browserSkippedAskCategories.sorted { $0.title < $1.title }
+                // 第 237 条第 6 条：邮件里的链接不再有"以后不再问"（只能本次对话允许），以前勾过的也不算了，不列出来。
+                let skipped = store.settings.browserSkippedAskCategories.filter { $0 != .mailLink }.sorted { $0.title < $1.title }
                 if skipped.isEmpty {
-                    Text("没有；提交、发送、转发、删除、发帖、购买、邮件里的链接都会先问你").foregroundStyle(.secondary)
+                    Text("没有；提交、发送、转发、删除、发帖、购买都会先问你").foregroundStyle(.secondary)
                 } else {
                     ForEach(skipped) { category in
                         HStack {
@@ -99,23 +99,9 @@ struct BrowserSettingsPage: View {
             } header: {
                 Text("选过“这一类以后不再问”的动作")
             } footer: {
-                Text("只对登录过的网站有效。发邮件给从没发过的地址，就算选了不再问也会问。")
+                Text("只对登录过的网站有效。在网页邮箱里发邮件，就算选了不再问也会问；打开邮件里的链接，每次对话都会先问你。")
             }
 
-            Section {
-                HStack {
-                    Text("发过的收件地址")
-                    Spacer()
-                    Text("\(sentAddressCount) 个").foregroundStyle(.secondary)
-                }
-                Button("清除记录", role: .destructive) {
-                    BrowserSentAddressStore.shared.clear()
-                    sentAddressCount = BrowserSentAddressStore.shared.count
-                }
-                .disabled(sentAddressCount == 0)
-            } footer: {
-                Text("只存地址的加盐哈希，不存地址本身，也不存邮件内容。清掉后下次给任何地址发信都会先问。")
-            }
         }
         .navigationTitle("浏览器")
         .navigationBarTitleDisplayMode(.inline)
@@ -143,7 +129,6 @@ struct BrowserSettingsPage: View {
         }
         sites = loaded
         isLoadingSites = false
-        sentAddressCount = BrowserSentAddressStore.shared.count
     }
 
     static func describe(_ types: Set<String>) -> String {

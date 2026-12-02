@@ -1,7 +1,16 @@
 import SwiftUI
 import AVFoundation
+import QuickLook
 import UIKit
+import UniformTypeIdentifiers
 
+/// 点"+ → 拍照"：系统相机拍 → 我们的裁剪页 → 想画就用苹果自带的"标记"。
+///
+/// 第 231 条（2026-11-18 用户："相机顺手也修改了 改成这个原声调用 最好有手动变焦 原声有就不用管了
+/// 拍完了可以编辑 比如裁剪 涂抹 标注"）：原来是自己写的相机，取景铺满屏幕、成片是整幅 4:3，
+/// 拍出来比看到的多一圈。改用系统相机（`UIImagePickerController`），预览和成片一致，变焦、
+/// 闪光灯、前后摄像头都是系统的。原来自己画的红笔"涂抹"去掉，涂抹、文字、形状、箭头用
+/// 苹果的标记（QuickLook 编辑，和"文件"App 里给图片做标记是同一套）。
 struct CameraImageEditorFlow: View {
     let onUse: (UIImage) -> Void
     let onCancel: () -> Void
@@ -13,16 +22,22 @@ struct CameraImageEditorFlow: View {
         Group {
             switch stage {
             case .camera:
-                if AVCaptureDevice.default(for: .video) != nil {
-                    CameraCaptureView(
+                if !UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    cameraMessageView(title: "相机不可用", message: "当前设备无法打开相机。")
+                } else if Self.cameraAccessDenied {
+                    cameraMessageView(
+                        title: "没有相机权限",
+                        message: "请在系统设置中允许 \(AboutPage.appName) 访问相机。"
+                    )
+                } else {
+                    SystemCameraPicker(
                         onCapture: { image in
                             stage = .editing(image.normalizedForCameraEditing())
                         },
                         onCancel: onCancel
                     )
                     .id(cameraSessionID)
-                } else {
-                    cameraUnavailableView
+                    .ignoresSafeArea()
                 }
             case let .editing(image):
                 CapturedImageEditorView(
@@ -39,9 +54,19 @@ struct CameraImageEditorFlow: View {
         .background(Color.black.ignoresSafeArea())
     }
 
-    private var cameraUnavailableView: some View {
+    /// 第一次用时系统相机自己会问权限；已经拒绝过的，系统相机只给一块黑屏，这里先说清楚。
+    private static var cameraAccessDenied: Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .denied, .restricted:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func cameraMessageView(title: String, message: String) -> some View {
         NavigationStack {
-            ContentUnavailableView("相机不可用", systemImage: "camera.fill", description: Text("当前设备无法打开相机。"))
+            ContentUnavailableView(title, systemImage: "camera.fill", description: Text(message))
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("关闭", action: onCancel)
@@ -56,253 +81,85 @@ private enum CameraImageEditorStage {
     case editing(UIImage)
 }
 
-private struct CameraCaptureView: View {
+/// 系统相机，只拍照片。
+private struct SystemCameraPicker: UIViewControllerRepresentable {
     let onCapture: (UIImage) -> Void
     let onCancel: () -> Void
 
-    @StateObject private var camera = CameraCaptureController()
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.mediaTypes = [UTType.image.identifier]
+        picker.cameraCaptureMode = .photo
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
 
-    var body: some View {
-        ZStack {
-            CameraPreviewView(session: camera.session)
-                .ignoresSafeArea()
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {
+        context.coordinator.parent = self
+    }
 
-            VStack(spacing: 0) {
-                HStack {
-                    Button("取消", action: onCancel)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(minWidth: 72, minHeight: 44)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(.black.opacity(0.36), in: Capsule())
-                        .contentShape(Capsule())
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
 
-                    Spacer()
+    @MainActor
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        var parent: SystemCameraPicker
 
-                    Text("拍照")
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(.white)
+        init(parent: SystemCameraPicker) {
+            self.parent = parent
+        }
 
-                    Spacer()
-
-                    Color.clear
-                        .frame(width: 74, height: 40)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 18)
-
-                Spacer()
-
-                VStack(spacing: 14) {
-                    if let errorMessage = camera.errorMessage {
-                        Text(errorMessage)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-
-                    Button {
-                        camera.capture()
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .stroke(.white, lineWidth: 4)
-                                .frame(width: 76, height: 76)
-
-                            Circle()
-                                .fill(.white)
-                                .frame(width: 62, height: 62)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!camera.canCapture)
-                    .accessibilityLabel("拍照")
-                }
-                .padding(.bottom, 30)
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            guard let image = info[.originalImage] as? UIImage else {
+                parent.onCancel()
+                return
             }
+            parent.onCapture(image)
         }
-        .background(Color.black.ignoresSafeArea())
-        .onAppear {
-            camera.onCapture = onCapture
-            camera.start()
-        }
-        .onDisappear {
-            camera.stop()
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel()
         }
     }
 }
 
-private struct CameraPreviewView: UIViewRepresentable {
-    let session: AVCaptureSession
-
-    func makeUIView(context: Context) -> PreviewView {
-        let view = PreviewView()
-        view.videoPreviewLayer.session = session
-        view.videoPreviewLayer.videoGravity = .resizeAspectFill
-        return view
-    }
-
-    func updateUIView(_ uiView: PreviewView, context: Context) {
-        uiView.videoPreviewLayer.session = session
-    }
-
-    final class PreviewView: UIView {
-        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-
-        var videoPreviewLayer: AVCaptureVideoPreviewLayer {
-            layer as! AVCaptureVideoPreviewLayer
-        }
-    }
-}
-
-@MainActor
-private final class CameraCaptureController: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
-    let session = AVCaptureSession()
-    var onCapture: ((UIImage) -> Void)?
-
-    @Published private(set) var canCapture = false
-    @Published var errorMessage: String?
-
-    private let photoOutput = AVCapturePhotoOutput()
-    private let sessionQueue = DispatchQueue(label: "local.wenxia.camera.session")
-    private var isConfigured = false
-
-    func start() {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            configureAndStart()
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                Task { @MainActor in
-                    if granted {
-                        self?.configureAndStart()
-                    } else {
-                        self?.errorMessage = "未获得相机权限。"
-                        self?.canCapture = false
-                    }
-                }
-            }
-        case .denied, .restricted:
-            errorMessage = "未获得相机权限，请在系统设置中允许 \(AboutPage.appName) 访问相机。"
-            canCapture = false
-        @unknown default:
-            errorMessage = "无法确认相机权限。"
-            canCapture = false
-        }
-    }
-
-    func stop() {
-        canCapture = false
-        sessionQueue.async { [session] in
-            if session.isRunning {
-                session.stopRunning()
-            }
-        }
-    }
-
-    func capture() {
-        guard canCapture else {
-            return
-        }
-
-        canCapture = false
-        sessionQueue.async { [photoOutput] in
-            let settings = AVCapturePhotoSettings()
-            photoOutput.capturePhoto(with: settings, delegate: self)
-        }
-    }
-
-    private func configureAndStart() {
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-
-            if !self.isConfigured {
-                self.session.beginConfiguration()
-                self.session.sessionPreset = .photo
-
-                guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-                        ?? AVCaptureDevice.default(for: .video),
-                      let input = try? AVCaptureDeviceInput(device: device),
-                      self.session.canAddInput(input) else {
-                    self.session.commitConfiguration()
-                    Task { @MainActor in
-                        self.errorMessage = "无法打开相机。"
-                        self.canCapture = false
-                    }
-                    return
-                }
-
-                self.session.addInput(input)
-
-                guard self.session.canAddOutput(self.photoOutput) else {
-                    self.session.commitConfiguration()
-                    Task { @MainActor in
-                        self.errorMessage = "无法启动拍照输出。"
-                        self.canCapture = false
-                    }
-                    return
-                }
-
-                self.session.addOutput(self.photoOutput)
-                self.session.commitConfiguration()
-                self.isConfigured = true
-            }
-
-            if !self.session.isRunning {
-                self.session.startRunning()
-            }
-
-            Task { @MainActor in
-                self.errorMessage = nil
-                self.canCapture = true
-            }
-        }
-    }
-
-    nonisolated func photoOutput(
-        _ output: AVCapturePhotoOutput,
-        didFinishProcessingPhoto photo: AVCapturePhoto,
-        error: Error?
-    ) {
-        if let error {
-            Task { @MainActor in
-                self.errorMessage = error.localizedDescription
-                self.canCapture = true
-            }
-            return
-        }
-
-        guard let data = photo.fileDataRepresentation(), let image = UIImage(data: data) else {
-            Task { @MainActor in
-                self.errorMessage = "无法读取拍摄的照片。"
-                self.canCapture = true
-            }
-            return
-        }
-
-        Task { @MainActor in
-            self.onCapture?(image)
-            self.canCapture = true
-        }
-    }
-}
-
+/// 拍完的编辑页：拖四角裁剪；"标记"打开苹果的标记（先按当前裁剪框裁好再画）；"还原"回到刚拍的样子。
 private struct CapturedImageEditorView: View {
-    let image: UIImage
+    let capturedImage: UIImage
     let onUse: (UIImage) -> Void
     let onRetake: () -> Void
     let onCancel: () -> Void
 
-    @State private var mode: CapturedImageEditMode = .crop
+    @State private var image: UIImage
     @State private var cropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
     @State private var cropGestureStart: CGRect?
-    @State private var strokes: [PhotoMarkupStroke] = []
-    @State private var currentStroke: PhotoMarkupStroke?
     @State private var renderErrorMessage: String?
+    @State private var markupFileURL: URL?
+
+    init(
+        image: UIImage,
+        onUse: @escaping (UIImage) -> Void,
+        onRetake: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.capturedImage = image
+        self.onUse = onUse
+        self.onRetake = onRetake
+        self.onCancel = onCancel
+        _image = State(initialValue: image)
+    }
+
+    private static let fullCrop = CGRect(x: 0, y: 0, width: 1, height: 1)
+
+    private var isEdited: Bool {
+        image !== capturedImage || cropRect != Self.fullCrop
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -321,23 +178,21 @@ private struct CapturedImageEditorView: View {
                         .frame(width: imageFrame.width, height: imageFrame.height)
                         .position(x: imageFrame.midX, y: imageFrame.midY)
 
-                    markupLayer(in: imageFrame)
-
-                    if mode == .draw {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .gesture(drawGesture(in: imageFrame))
-                    }
-
-                    if mode == .crop {
-                        cropLayer(in: imageFrame)
-                    }
+                    cropLayer(in: imageFrame)
                 }
             }
 
             toolBar
         }
         .background(Color.black.ignoresSafeArea())
+        .background(
+            PhotoMarkupPresenter(fileURL: $markupFileURL) { markedImage in
+                if let markedImage {
+                    image = markedImage.normalizedForCameraEditing()
+                    cropRect = Self.fullCrop
+                }
+            }
+        )
         .alert("图片处理失败", isPresented: Binding(
             get: { renderErrorMessage != nil },
             set: { isPresented in
@@ -368,11 +223,7 @@ private struct CapturedImageEditorView: View {
             Spacer()
 
             Button("选择") {
-                guard let editedImage = CameraPhotoEditRenderer.render(
-                    image: image,
-                    cropRect: cropRect,
-                    strokes: strokes
-                ) else {
+                guard let editedImage = CameraPhotoEditRenderer.render(image: image, cropRect: cropRect) else {
                     renderErrorMessage = "无法生成编辑后的图片。"
                     return
                 }
@@ -388,48 +239,34 @@ private struct CapturedImageEditorView: View {
     }
 
     private var toolBar: some View {
-        VStack(spacing: 12) {
-            Picker("编辑模式", selection: $mode) {
-                ForEach(CapturedImageEditMode.allCases) { mode in
-                    Label(mode.title, systemImage: mode.systemImage).tag(mode)
-                }
+        HStack(spacing: 10) {
+            Button {
+                onRetake()
+            } label: {
+                Label("重拍", systemImage: "camera.rotate")
+                    .frame(maxWidth: .infinity)
             }
-            .pickerStyle(.segmented)
+            .buttonStyle(.bordered)
 
-            HStack(spacing: 10) {
-                Button {
-                    onRetake()
-                } label: {
-                    Label("重拍", systemImage: "camera.rotate")
-                        .frame(maxWidth: .infinity)
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    image = capturedImage
+                    cropRect = Self.fullCrop
                 }
-                .buttonStyle(.bordered)
-
-                if mode == .crop {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            cropRect = CGRect(x: 0, y: 0, width: 1, height: 1)
-                        }
-                    } label: {
-                        Label("重置裁剪", systemImage: "crop.rotate")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                } else {
-                    Button {
-                        if currentStroke != nil {
-                            currentStroke = nil
-                        } else if !strokes.isEmpty {
-                            strokes.removeLast()
-                        }
-                    } label: {
-                        Label("撤销", systemImage: "arrow.uturn.backward")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(strokes.isEmpty && currentStroke == nil)
-                }
+            } label: {
+                Label("还原", systemImage: "arrow.uturn.backward")
+                    .frame(maxWidth: .infinity)
             }
+            .buttonStyle(.bordered)
+            .disabled(!isEdited)
+
+            Button {
+                startMarkup()
+            } label: {
+                Label("标记", systemImage: "pencil.tip.crop.circle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
         .tint(.blue)
         .padding(.horizontal, 14)
@@ -438,18 +275,24 @@ private struct CapturedImageEditorView: View {
         .background(.black.opacity(0.92))
     }
 
-    private func markupLayer(in imageFrame: CGRect) -> some View {
-        ZStack {
-            ForEach(strokes) { stroke in
-                strokePath(stroke, in: imageFrame)
-                    .stroke(.red, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-            }
-
-            if let currentStroke {
-                strokePath(currentStroke, in: imageFrame)
-                    .stroke(.red, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-            }
+    /// 先按当前裁剪框裁好，存成临时文件交给标记；标记完换成画过的图，裁剪框回到整张。
+    private func startMarkup() {
+        guard let cropped = CameraPhotoEditRenderer.render(image: image, cropRect: cropRect),
+              let data = cropped.jpegData(compressionQuality: 0.95) else {
+            renderErrorMessage = "无法生成编辑后的图片。"
+            return
         }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("photo-markup-\(UUID().uuidString).jpg", isDirectory: false)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            renderErrorMessage = "无法打开标记。"
+            return
+        }
+        image = cropped
+        cropRect = Self.fullCrop
+        markupFileURL = url
     }
 
     private func cropLayer(in imageFrame: CGRect) -> some View {
@@ -510,24 +353,6 @@ private struct CapturedImageEditorView: View {
             .shadow(color: .black.opacity(0.35), radius: 4, x: 0, y: 2)
             .position(handle.position(in: cropFrame))
             .gesture(resizeCropGesture(handle: handle, in: imageFrame))
-    }
-
-    private func drawGesture(in imageFrame: CGRect) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let point = normalizedPoint(value.location, in: imageFrame)
-                if currentStroke == nil {
-                    currentStroke = PhotoMarkupStroke(points: [point])
-                } else {
-                    currentStroke?.append(point)
-                }
-            }
-            .onEnded { _ in
-                if let currentStroke, currentStroke.points.count > 1 {
-                    strokes.append(currentStroke)
-                }
-                currentStroke = nil
-            }
     }
 
     private func moveCropGesture(in imageFrame: CGRect) -> some Gesture {
@@ -595,38 +420,12 @@ private struct CapturedImageEditorView: View {
         return normalizedRect(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
     }
 
-    private func strokePath(_ stroke: PhotoMarkupStroke, in imageFrame: CGRect) -> Path {
-        Path { path in
-            guard let firstPoint = stroke.points.first else {
-                return
-            }
-            path.move(to: denormalizedPoint(firstPoint, in: imageFrame))
-            for point in stroke.points.dropFirst() {
-                path.addLine(to: denormalizedPoint(point, in: imageFrame))
-            }
-        }
-    }
-
     private func cropFrame(in imageFrame: CGRect) -> CGRect {
         CGRect(
             x: imageFrame.minX + cropRect.minX * imageFrame.width,
             y: imageFrame.minY + cropRect.minY * imageFrame.height,
             width: cropRect.width * imageFrame.width,
             height: cropRect.height * imageFrame.height
-        )
-    }
-
-    private func normalizedPoint(_ point: CGPoint, in imageFrame: CGRect) -> CGPoint {
-        CGPoint(
-            x: clamp((point.x - imageFrame.minX) / max(imageFrame.width, 1), lower: 0, upper: 1),
-            y: clamp((point.y - imageFrame.minY) / max(imageFrame.height, 1), lower: 0, upper: 1)
-        )
-    }
-
-    private func denormalizedPoint(_ point: CGPoint, in imageFrame: CGRect) -> CGPoint {
-        CGPoint(
-            x: imageFrame.minX + point.x * imageFrame.width,
-            y: imageFrame.minY + point.y * imageFrame.height
         )
     }
 
@@ -658,30 +457,6 @@ private struct CapturedImageEditorView: View {
     }
 }
 
-private enum CapturedImageEditMode: String, CaseIterable, Identifiable {
-    case crop
-    case draw
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .crop:
-            return "裁剪"
-        case .draw:
-            return "涂抹"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .crop:
-            return "crop"
-        case .draw:
-            return "pencil.tip"
-        }
-    }
-}
 
 private enum CropHandle: CaseIterable, Identifiable {
     case topLeft
@@ -716,73 +491,101 @@ private enum CropHandle: CaseIterable, Identifiable {
     }
 }
 
-private struct PhotoMarkupStroke: Identifiable {
-    let id = UUID()
-    private(set) var points: [CGPoint]
+/// 把一张图交给苹果的标记（QuickLook 编辑，右上角的笔）。标记完、关掉时把画过的图交回来；
+/// 没画就交回 nil。临时文件用完删掉。
+private struct PhotoMarkupPresenter: UIViewControllerRepresentable {
+    @Binding var fileURL: URL?
+    let onFinish: (UIImage?) -> Void
 
-    mutating func append(_ point: CGPoint) {
-        guard let lastPoint = points.last else {
-            points.append(point)
+    func makeUIViewController(context: Context) -> UIViewController {
+        UIViewController()
+    }
+
+    func updateUIViewController(_ host: UIViewController, context: Context) {
+        context.coordinator.parent = self
+        guard let fileURL, !context.coordinator.isPresenting else {
             return
         }
-
-        let dx = point.x - lastPoint.x
-        let dy = point.y - lastPoint.y
-        guard hypot(dx, dy) > 0.003 else {
-            return
+        context.coordinator.isPresenting = true
+        context.coordinator.begin(with: fileURL)
+        DispatchQueue.main.async {
+            let preview = QLPreviewController()
+            preview.dataSource = context.coordinator
+            preview.delegate = context.coordinator
+            host.present(preview, animated: true)
         }
-        points.append(point)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    @MainActor
+    // QuickLook 的 delegate 协议没标主线程，系统都在主线程调；把这份遵循绑在主线程上（Swift 6 要求）。
+    final class Coordinator: NSObject, QLPreviewControllerDataSource, @MainActor QLPreviewControllerDelegate {
+        var parent: PhotoMarkupPresenter
+        var isPresenting = false
+        private var url: URL?
+        private var originalData: Data?
+
+        init(parent: PhotoMarkupPresenter) {
+            self.parent = parent
+        }
+
+        func begin(with url: URL) {
+            self.url = url
+            originalData = try? Data(contentsOf: url)
+        }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+            url == nil ? 0 : 1
+        }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            (url ?? FileManager.default.temporaryDirectory) as NSURL
+        }
+
+        func previewController(
+            _ controller: QLPreviewController,
+            editingModeFor previewItem: QLPreviewItem
+        ) -> QLPreviewItemEditingMode {
+            .updateContents
+        }
+
+        /// 画没画过看文件变没变（不靠 didUpdateContentsOf 的先后）。
+        func previewControllerDidDismiss(_ controller: QLPreviewController) {
+            var marked: UIImage?
+            if let url {
+                if let data = try? Data(contentsOf: url), data != originalData {
+                    marked = UIImage(data: data)
+                }
+                try? FileManager.default.removeItem(at: url)
+            }
+            url = nil
+            originalData = nil
+            isPresenting = false
+            parent.fileURL = nil
+            parent.onFinish(marked)
+        }
     }
 }
 
 private enum CameraPhotoEditRenderer {
-    static func render(image: UIImage, cropRect: CGRect, strokes: [PhotoMarkupStroke]) -> UIImage? {
+    static func render(image: UIImage, cropRect: CGRect) -> UIImage? {
         let normalizedImage = image.normalizedForCameraEditing()
         let fullSize = normalizedImage.size
         guard fullSize.width > 1, fullSize.height > 1 else {
             return nil
         }
 
-        let format = UIGraphicsImageRendererFormat.default()
-        format.scale = 1
-        format.opaque = true
-
-        let composedImage = UIGraphicsImageRenderer(size: fullSize, format: format).image { rendererContext in
-            normalizedImage.draw(in: CGRect(origin: .zero, size: fullSize))
-
-            let context = rendererContext.cgContext
-            context.setStrokeColor(UIColor.systemRed.cgColor)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.setLineWidth(max(fullSize.width, fullSize.height) * 0.007)
-
-            for stroke in strokes where stroke.points.count > 1 {
-                guard let firstPoint = stroke.points.first else {
-                    continue
-                }
-                context.beginPath()
-                context.move(to: imagePoint(firstPoint, in: fullSize))
-                for point in stroke.points.dropFirst() {
-                    context.addLine(to: imagePoint(point, in: fullSize))
-                }
-                context.strokePath()
-            }
-        }
-
         let crop = imageCropRect(cropRect, imageSize: fullSize)
-        guard crop.width > 1, crop.height > 1 else {
-            return composedImage
-        }
-
-        guard let cgImage = composedImage.cgImage?.cropping(to: crop) else {
-            return composedImage
+        guard crop.width > 1, crop.height > 1,
+              crop.size != fullSize,
+              let cgImage = normalizedImage.cgImage?.cropping(to: crop) else {
+            return normalizedImage
         }
 
         return UIImage(cgImage: cgImage, scale: 1, orientation: .up)
-    }
-
-    private static func imagePoint(_ point: CGPoint, in imageSize: CGSize) -> CGPoint {
-        CGPoint(x: point.x * imageSize.width, y: point.y * imageSize.height)
     }
 
     private static func imageCropRect(_ cropRect: CGRect, imageSize: CGSize) -> CGRect {

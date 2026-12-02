@@ -1,5 +1,15 @@
 # Hesper iOS（开发版）
 
+> **2026-11-19 02:33 已装机（主力手机，开发版 1.4（1））·第 237 条第 4、6、7 条 + 两轮安全攻防**：互联网网页跳进局域网当场问（`.localRedirect`，`noteBlockedLocalTarget`）；邮件里的链接在跳转、直接开、读文件下载时问（`.mailLink`，`Navigation.mailHostShown`、`mailSeenSites`、`WebMailSites.isInsideMailbox(url)`）；接手时网页弹框上加 App 提醒框（`WebPageDialogController`）；付款按钮认得更全（`normalizedLabel`、`labelUnits`、`extraLabels`）。两台模拟器六组全过（iOS 26 两块单独重跑过）。UUID `CE5869D0-E6C8-3709-A82A-B36BA0358DC7`。证据 [RESULTS.md](tests/results/20261119-237-items-4-6-7/RESULTS.md)。
+
+> **2026-11-18 21:52 已装机（主力手机，开发版 1.4（1））·第 236 条浏览器规则**：用完的网页及时关；打不开互联网上的 http 网页（苹果默认不让），先换 https；多次点击没反应别再点、告诉用户原因；App 内更新日志 1.4 加一行。只改提示词，只跑了 `browserSkill`、`legal` 两块（40 / 0）。见 [RESULTS](tests/results/20261118-236-click-rules/RESULTS.md)。
+
+> **2026-11-18 20:15 已装机（主力手机，开发版 1.4（1））·第 207 条第二轮 + 第 234 条这一批（第 225、231、233 条）**：模型配置页按第三版改、没填完的留成草稿（UserDefaults `wenxia.configurationDrafts.v1` + Keychain）、测试模型（`ParameterProbeEngine.testModel`）；拍照改用系统相机 + 苹果标记（`CameraImageEditorView.swift`）；interaction 分 9 个小组（`suiteBlocks`，`VERIFY_ONLY`，对照表 [tests/测试分组.md](tests/测试分组.md)）；版本号 1.4（1）、更新日志写了 1.4。细节 `架构.md` §23～25，见 [RESULTS](tests/results/20261118-225-231-233/RESULTS.md)。
+
+> **2026-11-17 03:02 已装机（主力手机，开发版 1.3（1），版本号没改）·第 213 条设置首页、对话设置改版**：首页分三组、小标题放缝里、状态写右边（`SettingsValueRow`）；对话设置首屏四块开关磁贴 + 六个二级页（`ConversationQuickSettingsSheet`）。只跑了交互组（用户"随便跑一下按钮能点开就行"）。见 [RESULTS](tests/results/20261117-213-settings-ui/RESULTS.md)。
+
+> **2026-11-16 23:30 已装机（主力手机，开发版 1.3（1））；1.3（1）开发版 23:35 已传 TestFlight**：版本号改 1.3、更新日志加「## 1.3」，第 206、207 条在里面；快照 `源码版本/1.3（1）/`。见 [RESULTS](tests/results/20261116-1.3-1/RESULTS.md)。
+
 > **2026-11-15 01:46 已装机（主力手机，开发版 1.1（7））·发送时"本地会话状态已变化"、拼音没选字就发送留一份（问题清单第 197、198 条）**：第 197 条：`ChatStore.reconcilePersistedSessionIfNeeded` 原来只要等待期间内存改过就整个跳过合并；改成内存改过、库里版本号不比内存旧（真会撞车）时，把库里已收尾的工具状态、附件降级、工具交互合进内存现在这份，版本号推过库里（`touchSession`）再补存一次；内存比库新（流式输出时的常态）照旧跳过。第 198 条：发送键先看输入框是不是在组字（`ComposerMarkedText`，`Views/ChatView.swift` 末尾）；在组字就先失去焦点、最多等 0.3 秒让键盘确认，再发送、清空，等的时候发送键不接第二下。回归：pipeline 组新加 5 条（`regressionRevisionRace` 3 条、组字 2 条），组字测试最后等 1 秒让键盘收完。见 [RESULTS](tests/results/20261115-197-198/RESULTS.md)。
 
 > **2026-11-14 03:42 已装机（主力手机，开发版 1.1（7））；商店版 1.1（7）03:42 已上传**：第 183、184、186～190 条这一批（上下文数、标题、压缩、停下不冒图、改图 edit_of / 同名自动换 / 第 3 次改提醒、后台截图 20 秒、浏览器上传下载、搜索引擎、网页 6 / 10、局域网 / 互联网、更新日志）。两台全套四组 + 相关组没有新的没过项；商店版 archive 核对过（`com.example.hesper`、1.1、7、没有后台定位、没有调试代码），03:42 上传；TestFlight 用的开发版 build 8（商店包名、Agent 不用买、带定位保活，第 193 条）03:55 上传，送审只选 7；快照 `源码版本/1.1（7）/`。见 [RESULTS](tests/results/20261114-release-1.1/RESULTS.md)。
@@ -102,6 +112,8 @@ ios开发/
     │   ├── PlainTextBlocks.swift ← 思考区分块显示：思考的字按段冻成块、只建屏幕附近的、量高度、共用内存额度（第 207 条 11-16 从 MessageBubble.swift 原样拆出）
     │   ├── MarkdownTableViews.swift ← 表格：SwiftUI 表格、UIKit 分块画的表格、大表格的滑动框、横向滑动提示条（第 207 条 11-16 从 MessageBubble.swift 原样拆出）
     │   ├── RichMarkdownRenderer.swift ← reasoning 与 answer 共用的 Markdown/LaTeX 解析模型
+    │   ├── RichMarkdownASTConverter.swift ← 语法树转成显示用的块和行内节点、网址自动识别、中文旁加粗斜体兼容（第 207 条 11-18 从 RichMarkdownRenderer.swift 原样拆出）
+    │   ├── MathPlaceholderPreprocessor.swift ← 解析前把公式换成占位符、保护代码块和 HTML 块（第 207 条 11-18 从 RichMarkdownRenderer.swift 原样拆出）
     │   ├── SettingsView.swift    ← 设置入口；正在按职责逐批拆分
     │   └── Settings/
     │       ├── SettingsComponents.swift  ← 设置页与对话设置共用展示组件与按钮样式
@@ -116,7 +128,7 @@ ios开发/
     └── AssetSources/             ← 图标源文件
 ```
 
-当前拆分状态（2026-10-31 按 `wc -l` 实测，含空行和注释）：`SettingsView.swift` 272 行；`ChatView.swift` 1,972 行，快捷设置文件 `ConversationQuickSettingsSheet.swift` 1,020 行；`ConversationDatabase.swift` 4,496 行；`ChatStore.swift` 11,428 行，另拆出的 `ContextWindowFeedbackParser.swift` 281 行；`MessageBubble.swift` 16,013 行，另拆出的非富文本 `MessageBubbleChrome.swift` 2,324 行；`Wenxia/` 下全部生产 Swift 106 个文件、103,406 行。这些文件在拆分之后一直在增长，数字以现测为准。2026-11-16 起按第 207 条继续拆 `MessageBubble.swift`（一块一块原样搬，不改行为）：第 1 步拆出 `MarkdownInlineRenderer.swift`，第 2 步拆出 `PlainTextBlocks.swift`，第 3 步拆出 `MarkdownTableViews.swift`，`MessageBubble.swift` 17,031 → 14,746 → 13,929 → 12,378 行，拆到这里先停；进度见[问题清单第 207 条](../文档/问题清单.md)。
+当前拆分状态（2026-10-31 按 `wc -l` 实测，含空行和注释）：`SettingsView.swift` 272 行；`ChatView.swift` 1,972 行，快捷设置文件 `ConversationQuickSettingsSheet.swift` 1,020 行；`ConversationDatabase.swift` 4,496 行；`ChatStore.swift` 11,428 行，另拆出的 `ContextWindowFeedbackParser.swift` 281 行；`MessageBubble.swift` 16,013 行，另拆出的非富文本 `MessageBubbleChrome.swift` 2,324 行；`Wenxia/` 下全部生产 Swift 106 个文件、103,406 行。这些文件在拆分之后一直在增长，数字以现测为准。2026-11-16 起按第 207 条继续拆 `MessageBubble.swift`（一块一块原样搬，不改行为）：第 1 步拆出 `MarkdownInlineRenderer.swift`，第 2 步拆出 `PlainTextBlocks.swift`，第 3 步拆出 `MarkdownTableViews.swift`，`MessageBubble.swift` 17,031 → 14,746 → 13,929 → 12,378 行，拆到这里先停；进度见[问题清单第 207 条](../文档/问题清单.md)。**11-18 第二轮**（同样原样搬、只改可见范围）：`AppSettings.swift` 3,474 → 357 行（拆出 `APIConfigurationTypes`、`APIConfiguration`、`APIConfiguration+ContextCatalog`、`ConfigurationTemplates`、`SettingsOptions`、`TextEncodingSettings`）；`WebBrowserTool.swift` 4,109 → 3,123（拆出 `WebBrowserToolDefinitions`、`WebBrowserPolicy`、`BrowserLiveWindow`、`BrowserSearchEngine`）；`ChatMessage.swift` 2,739 → 1,145（拆出 `ChatAttachment`、`TextAttachmentDecoder`）；`RichMarkdownRenderer.swift` 3,268 → 884（拆出 `RichMarkdownASTConverter`、`MathPlaceholderPreprocessor`）；`ChatStore.swift` 11,386 → 10,056（拆出 `ChatStore+ToolProcess`、`+Cancellation`、`+SessionPersistence`）；`ConversationDatabase.swift` 4,091 → 2,822（拆出 `ConversationDatabase+Recovery`）。`Wenxia/` 下 133 个 Swift 文件、109,439 行。证据 [RESULTS](tests/results/20261118-207-split-round2/RESULTS.md)。
 
 拆分当时那两个大文件批次（拆分前后行数：`ConversationDatabase.swift` 5,090→3,758，`ChatStore.swift` 7,569→7,380，`MessageBubble.swift` 7,897→7,288；其余行数是拆分当时的值）的正文与主文件余量对账、工程登记、Debug/Release 构建和专项测试均通过，DeepSeek V4 Flash 最终只读审核均接受，阻塞/高/中问题为 0。两个主文件合计减少 798 行，全部生产 Swift 只净增 3 行。测试使用的专用模拟器已经关闭并删除，Simulator 已退出；本阶段没有安装到手机。
 
@@ -141,6 +153,9 @@ Services/
 ├── ChatStore.swift
 ├── ChatStore+SessionSignature.swift
 ├── ChatStore+ModelDiscovery.swift
+├── ChatStore+ToolProcess.swift       ← 工具过程那几行、工具结果流式请求（第 207 条 11-18 原样拆出）
+├── ChatStore+Cancellation.swift      ← 停止、中断、切后台（第 207 条 11-18 原样拆出）
+├── ChatStore+SessionPersistence.swift ← 对话存盘和对账（第 207 条 11-18 原样拆出）
 ├── CompactionEngine.swift
 ├── MemoryStore.swift
 ├── ModelContext.swift
@@ -154,6 +169,7 @@ Services/
 ├── ConversationDatabase+Generations.swift
 ├── ConversationDatabase+GenerationState.swift
 ├── ConversationDatabase+Tools.swift
+├── ConversationDatabase+Recovery.swift ← 启动检查诊断、恢复没存完的回答（第 207 条 11-18 原样拆出）
 └── ProviderSettingsFileRepository.swift
 ```
 

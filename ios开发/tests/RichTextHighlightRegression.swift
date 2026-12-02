@@ -96,7 +96,10 @@ enum RichTextHighlightRegression {
         check(colorOnly, "highlight attributes change color only, preserving font and geometry")
         for size: CGFloat in [14, 24, 40] {
             for value in ["return 42", "你好🙂\n世界", "a\r\nb\r\n", "", "a\u{2028}b"] {
-                let textHost = UIHostingController(rootView: Text(value.isEmpty ? " " : value)
+                // 第 181 条（11-18）：代码块最后那个换行不多显示一行（1.0 起就这样，显示的字和行号两处一致），
+                // 拿来比的系统文字也去掉它；CRLF 照旧算一个换行。
+                let shown = value.last?.isNewline == true ? String(value.dropLast()) : value
+                let textHost = UIHostingController(rootView: Text(shown.isEmpty ? " " : shown)
                     .font(.system(size: size, weight: .regular, design: .monospaced))
                     .lineSpacing(4).fixedSize(horizontal: true, vertical: true))
                 let actual = textHost.sizeThatFits(in: CGSize(width: 350, height: 10_000)).height
@@ -136,7 +139,9 @@ enum RichTextHighlightRegression {
         model.code = "unrecognized(code) stays plain: 123"
         try? await Task.sleep(for: .milliseconds(150))
         snapshot(window, directory, "code-updated-plain")
-        check(MarkdownCodeBlock.lineCount("a\r\nb\n") == 3, "gutter counts CRLF once and preserves the last empty line")
+        // 第 181 条（11-18）：最后那个换行不多出一行（和显示的字一致）；CRLF 算一个换行。
+        check(MarkdownCodeBlock.lineCount("a\r\nb\n") == 2 && MarkdownCodeBlock.lineCount("a\r\n\r\nb") == 3,
+              "gutter counts CRLF once and adds no line for the trailing line break")
         model.language = "swift"
         model.code = (1...40).map { "let value\($0) = \"A long code line keeps its exact spacing and can scroll to END\($0)\"" }.joined(separator: "\n")
         try? await Task.sleep(for: .milliseconds(250))
@@ -203,7 +208,8 @@ enum RichTextHighlightRegression {
         let textView = allSubviews(host.view).compactMap { $0 as? UITextView }.first
         // 超高行数仍走原生 TextKit 渲染（保住大代码的排版性能），但不再
         // 自带纵向滚动：isScrollEnabled 变为 false，纵向高度即完整内容高度。
-        check(textView?.text == model.code && textView?.isScrollEnabled == false,
+        // 第 181 条（11-18）：大代码同样去掉最后那个换行再显示（和小代码一致），其余一字不少。
+        check(textView?.text == String(model.code.dropLast()) && textView?.isScrollEnabled == false,
               "very high line count uses the native text view fully expanded, without losing source")
         let expanded = host.sizeThatFits(in: CGSize(width: 390, height: 40_000)).height
         check(expanded > 400 * 20,

@@ -36,6 +36,8 @@ final class PersistenceStore {
     private let selectedSessionIDKey = "wenxia.selectedSessionID.v6.conversationsV4"
     private let lastRequestConversationSettingsKey = "wenxia.lastRequestConversationSettings.v1"
     private let composerDraftsKey = "wenxia.composerDrafts.v1"
+    /// 第 225 条：没填完的模型配置草稿（API Key 不在这里，在 Keychain）。
+    private let configurationDraftsKey = "wenxia.configurationDrafts.v1"
     private let conversationDatabase = ConversationDatabase.shared
     private let providerSettingsRepository = ProviderSettingsFileRepository()
     private let keychain = KeychainStore.shared
@@ -674,6 +676,22 @@ final class PersistenceStore {
                 Dictionary(uniqueKeysWithValues: drafts.map { ($0.key.uuidString, $0.value) }),
                 forKey: composerDraftsKey
             )
+        }
+    }
+
+    func loadConfigurationDrafts() -> [APIConfiguration] {
+        guard let data = UserDefaults.standard.data(forKey: configurationDraftsKey),
+              let drafts = try? decoder.decode([APIConfiguration].self, from: data) else {
+            return []
+        }
+        return drafts
+    }
+
+    func saveConfigurationDrafts(_ drafts: [APIConfiguration]) {
+        if drafts.isEmpty {
+            UserDefaults.standard.removeObject(forKey: configurationDraftsKey)
+        } else if let data = try? encoder.encode(drafts) {
+            UserDefaults.standard.set(data, forKey: configurationDraftsKey)
         }
     }
 
