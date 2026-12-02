@@ -88,10 +88,63 @@ struct CompactionEngine: Sendable {
         if let real {
             return real + estimate(batchResults)
         }
-        let rounds = request.modelVisibleToolRounds.flatMap { round in
-            [round.assistantText] + round.toolCalls.map { $0.name + $0.argumentsJSON } + round.toolResults.map(\.content)
-        }
+        let rounds = request.modelVisibleToolRounds.map { Self.toolRoundText($0, includesReasoning: false) }
         return contextUsage(session: session, configuration: configuration, pendingText: rounds.joined(separator: "\n")).tokens
+    }
+
+    /// 一批工具发给模型的那些字：模型那一轮的话、调用、结果；`includesReasoning` 时连调工具时的思考一起（这个接口会发回去）。
+    static func toolRoundText(_ round: ToolRound, includesReasoning: Bool) -> String {
+        ([round.assistantText] + (includesReasoning ? [round.assistantReasoningText] : [])
+            + round.toolCalls.map { $0.name + $0.argumentsJSON } + round.toolResults.map(\.content))
+            .joined(separator: "\n")
+    }
+
+    /// 每次请求都带的固定部分（第 206 条）：系统提示、长期记忆、工具说明。按压缩请求里同一份算；
+    /// 旧摘要、工具目录、压缩前的图片不算（压完换成新的，另算）。
+    func fixedContextTokens(request: CompactionRequest, session: ChatSession, configuration: APIConfiguration) -> Int {
+        var context = request.context
+        context.compactSummary = nil
+        context.compactReferenceDirectory = nil
+        context.earlierImageList = nil
+        let tools = request.tools.map { tool in
+            let parameters = (try? JSONEncoder().encode(JSONValue.object(tool.parameters)))
+                .map { String(decoding: $0, as: UTF8.self) } ?? ""
+            return [tool.name, tool.description, parameters].joined(separator: "\n")
+        }
+        let text = ([context.systemInstruction, contextFormatter(for: session).contextBlock(context)] + tools)
+            .joined(separator: "\n\n")
+        return ContextTokenEstimator.tokens(text, configuration: configuration)
+    }
+
+    /// 压缩后原样留着的那几轮用了多少（第 206 条，11-16 用户定）：压缩前最后一条回答的真实数 − 被压的最后一条回答的真实数，
+    /// 两次都是服务商报的数，工具调用、结果、发回去的思考都在里面。被压的最后一条没有真实数、排在那条有数的回答后面，
+    /// 或者它上次压缩时就在（数里还含着上次压掉的那些）时没有。
+    private func keptRoundsTokens(
+        eligible: [ChatMessage],
+        coveredUntil: ChatMessage,
+        base: (index: Int, tokens: Int)?,
+        previous: ConversationCompactState?,
+        configuration: APIConfiguration
+    ) -> Int? {
+        guard let base,
+              let coveredTokens = Self.realContextTokens(coveredUntil, configuration: configuration),
+              let coveredIndex = eligible.firstIndex(where: { $0.id == coveredUntil.id }),
+              base.index > coveredIndex else { return nil }
+        if let previous, Set(previous.coveredMessageIDs).union(previous.keptRecentMessageIDs).contains(coveredUntil.id) {
+            return nil
+        }
+        return max(0, base.tokens - coveredTokens)
+    }
+
+    /// 这些消息平时发给模型的样子，粗算用（第 206 条）：正文和附件说明，加上回答里做过的各批工具；
+    /// 这个接口会把调工具时的思考发回去的，思考也算上。原来只算正文，工具多的对话压完的数几乎不降。
+    private func sentText(_ messages: [ChatMessage], session: ChatSession, configuration: APIConfiguration) -> String {
+        let echoesReasoning = configuration.protocolMode == .chatCompletions
+            && ChatCompletionsAPIClient.shouldEchoToolReasoning(configuration: configuration)
+        let rounds = messages.filter { $0.role == .assistant }
+            .flatMap { session.archivedToolRounds(for: $0, includesImages: false) }
+            .map { Self.toolRoundText($0.toolRound, includesReasoning: echoesReasoning) }
+        return ([contextFormatter(for: session).transcriptLines(for: messages)] + rounds).joined(separator: "\n\n")
     }
 
     /// 现在用了多少：最后一条有真实数的回答那次请求的真实数（输入 + 输出，不算思考），加上它后面的消息和这次要发的话（粗算、按模型校准）。
@@ -205,10 +258,11 @@ struct CompactionEngine: Sendable {
         }
         try validate(summary: summary)
 
-        // 压完以后用了多少（第 55 条）：压缩前最后一条回答的真实数 − 压掉的（旧摘要 + 这次压的消息，按平时发的样子粗算）
-        // + 新摘要（压缩请求返回的输出数，没给就粗算）+ 工具目录。
+        // 压完以后用了多少（第 55 条；第 206 条 11-16 用户定算法）：
+        // 固定部分（系统提示、记忆、工具说明，按这次请求的字粗算）+ 新摘要（压缩请求的输出减思考，没给就粗算）+ 工具目录
+        // + 原样留着的那几轮（两次真实数相减，见 `keptRoundsTokens`）。
+        // 减不出留着的那几轮时退回：压缩前的真实数 − 压掉的（旧摘要、旧工具目录、这次压的消息连同各批工具）+ 新摘要 + 工具目录。
         func estimate(_ text: String) -> Int { ContextTokenEstimator.tokens(text, configuration: configuration) }
-        let removedTokens = estimate(previousSummary) + estimate(formatter.transcriptLines(for: split.compressible))
         let summaryTokens = summaryUsage?.outputTokenCount.map { max(0, $0 - (summaryUsage?.reasoningTokenCount ?? 0)) }
             ?? estimate(summary)
         let directoryTokens = estimate(
@@ -217,7 +271,16 @@ struct CompactionEngine: Sendable {
                 toolInteractionIDs: Set(binding.toolInteractionIDs)
             ) ?? ""
         )
-        let contextTokensAfter = base.map { max(0, $0.tokens - removedTokens + summaryTokens + directoryTokens) }
+        let contextTokensAfter: Int?
+        if let keptTokens = keptRoundsTokens(eligible: eligible, coveredUntil: coveredUntil, base: base,
+                                             previous: previousCompactState, configuration: configuration) {
+            contextTokensAfter = fixedContextTokens(request: request, session: session, configuration: configuration)
+                + summaryTokens + directoryTokens + keptTokens
+        } else {
+            let removedTokens = estimate(previousSummary) + estimate(request.context.compactReferenceDirectory ?? "")
+                + estimate(sentText(split.compressible, session: session, configuration: configuration))
+            contextTokensAfter = base.map { max(0, $0.tokens - removedTokens + summaryTokens + directoryTokens) }
+        }
 
         let estimatedBefore = estimate(previousSummary + "\n\n" + transcript)
         let estimatedAfter = estimate(summary + formatter.transcriptLines(for: split.keptRecent))

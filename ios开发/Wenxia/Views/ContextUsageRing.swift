@@ -5,7 +5,9 @@ struct ContextUsageSnapshot: Equatable, Sendable {
     var usedTokens: Int
     var windowTokens: Int
     var thresholdTokens: Int
-    var hasCompacted: Bool
+    /// 压过几次（第 206 条，11-16 用户："把图2的说明改成 压缩次数 n次 可以为0"）：当前这条线上"上下文已压缩"那几行，
+    /// 和聊天里看到的一样多；老版本压过却没留下那一行的对话至少算 1。
+    var compactionCount: Int
     var canCompact: Bool
 
     var fraction: Double {
@@ -26,7 +28,7 @@ extension CompactionEngine {
             usedTokens: usage.tokens,
             windowTokens: configuration.effectiveContextWindowTokens,
             thresholdTokens: configuration.automaticCompactionTokenThreshold,
-            hasCompacted: session.activeCompactState != nil,
+            compactionCount: max(session.compactionMarkerCount, session.activeCompactState == nil ? 0 : 1),
             canCompact: canCompact(session)
         )
     }
@@ -125,7 +127,7 @@ struct ContextUsageRing: View {
                 // 第 84 条（10-26 用户："不要说是估算的"、"啥都别说"）：不写"约"、不写哪部分是估的；算法不变。
                 row("已用", "\(APIConfiguration.formattedTokenLimit(snapshot.usedTokens)) / \(APIConfiguration.formattedTokenLimit(snapshot.windowTokens))（\(snapshot.percentage)%）")
                 row("压缩线", "\(APIConfiguration.formattedTokenLimit(snapshot.thresholdTokens))（\(Int((snapshot.thresholdFraction * 100).rounded()))%）")
-                row("压缩过", snapshot.hasCompacted ? "是" : "没有")
+                row("压缩次数", "\(snapshot.compactionCount) 次")
                 Button {
                     showingDetails = false
                     store.compactSelectedSession()

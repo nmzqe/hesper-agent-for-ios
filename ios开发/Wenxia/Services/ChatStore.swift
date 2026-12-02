@@ -1304,7 +1304,17 @@ final class ChatStore: ObservableObject {
                         }
                     }
                     if !Task.isCancelled {
-                        compactionNotices[targetSessionID] = CompactionNotice(text: Self.compactionDoneText, status: .completed)
+                        // 第 206 条（11-16 用户："这个进度条的位置应该变成上下文已压缩 然后一直留着的"）：压完不再写在最底下那一行
+                        //（下次发消息就收掉、重开也没了），记在对话里，压在开始压缩时最后一条消息下面，存盘、一直留着。
+                        if let markedID = targetSession.messages.last?.id,
+                           let markIndex = sessions.firstIndex(where: { $0.id == targetSessionID }) {
+                            sessions[markIndex].compactionMarks.insert(markedID)
+                            touchSession(&sessions[markIndex])
+                            persist()
+                            compactionNotices.removeValue(forKey: targetSessionID)
+                        } else {
+                            compactionNotices[targetSessionID] = CompactionNotice(text: Self.compactionDoneText, status: .completed)
+                        }
                     }
                 }
             } catch {
@@ -6931,7 +6941,7 @@ final class ChatStore: ObservableObject {
             return nil
         }
         compactingSessionIDs.insert(sessionID)
-        // 第 109 条：过程行里加一行"正在压缩对话…"，压完改"已压缩"，不再弹顶上的横幅。
+        // 第 109 条：过程行里加一行"正在压缩对话…"，压完改"上下文已压缩"（第 206 条前是"已压缩"），不再弹顶上的横幅。
         let segmentID = beginCompactionSegment(assistantID: assistantID)
         defer {
             compactingSessionIDs.remove(sessionID)
@@ -8095,7 +8105,8 @@ final class ChatStore: ObservableObject {
     // MARK: - 压缩那一行（第 109 条）
 
     static let compactionRunningText = "正在压缩对话…"
-    static let compactionDoneText = "已压缩"
+    /// 第 206 条（11-16）起写"上下文已压缩"；以前存在回答里的"已压缩"显示时也换成这句（`AssistantProcessTimeline`）。
+    static let compactionDoneText = "上下文已压缩"
     static let compactionFailedText = "压缩失败"
     static let compactionStoppedText = "压缩已中断"
 
@@ -8123,7 +8134,7 @@ final class ChatStore: ObservableObject {
         return segment.id
     }
 
-    /// 压完改成"已压缩"，失败、停了改成"压缩失败"；`status` 为 nil（没东西可压）就把这一行拿掉。
+    /// 压完改成"上下文已压缩"，失败、停了改成"压缩失败"；`status` 为 nil（没东西可压）就把这一行拿掉。
     private func finishCompactionSegment(_ segmentID: UUID?, assistantID: UUID, status: AssistantProcessStatus?) {
         guard let segmentID, let location = messageLocation(id: assistantID) else { return }
         var session = sessions[location.sessionIndex]
@@ -10761,15 +10772,28 @@ final class ChatStore: ObservableObject {
     ) {
         guard let durable,
               durable.id == requested.id,
-              let index = sessions.firstIndex(where: { $0.id == requested.id }),
-              sessions[index] == requested else {
+              let index = sessions.firstIndex(where: { $0.id == requested.id }) else {
+            return
+        }
+        // 第 197 条（2026-11-15，用户手机上发消息报"本地会话状态已变化，本次未发送"）：
+        // 以前内存这份在存盘 / 收尾的等待期间被改过（sessions[index] != requested）就整个跳过。
+        // 可库里有时会自己把版本号 +1（回答收尾时改了工具状态、带时间戳覆盖的保存），
+        // 内存那次改动也 +1，两边版本号一样、内容不一样，之后每次存都被版本检查拒掉，发送就报错。
+        // 现在：内存被改过、而且库里版本号不比内存旧（真会撞车）时，把库里已收尾的工具状态合进内存现在这份，
+        // 版本号推到比库里新一档，再补存一次。内存比库新的平常情况（流式输出时一直是这样）照旧跳过，不多存。
+        let current = sessions[index]
+        let memoryChangedMeanwhile = current != requested
+        if memoryChangedMeanwhile
+            && current.persistenceRevision > durable.persistenceRevision {
             return
         }
 
-        var merged = requested
-        merged.updatedAt = durable.updatedAt
+        var merged = memoryChangedMeanwhile ? current : requested
+        if !memoryChangedMeanwhile {
+            merged.updatedAt = durable.updatedAt
+        }
         merged.persistenceRevision = max(
-            requested.persistenceRevision,
+            merged.persistenceRevision,
             durable.persistenceRevision
         )
         for messageIndex in merged.messages.indices {
@@ -10791,10 +10815,19 @@ final class ChatStore: ObservableObject {
             into: &merged,
             durable: durable
         )
-        guard merged != requested else {
+        guard memoryChangedMeanwhile else {
+            guard merged != requested else {
+                return
+            }
+            sessions[index] = merged
             return
         }
+        // 第 197 条：内存这份和库里那份内容不同，版本号必须比库里新，下次存才会被接受。
+        if merged.persistenceRevision <= durable.persistenceRevision {
+            touchSession(&merged)
+        }
         sessions[index] = merged
+        scheduleOrdinarySessionSave(id: merged.id)
     }
 
     private func mergePersistedToolState(

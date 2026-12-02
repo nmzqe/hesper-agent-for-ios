@@ -407,7 +407,8 @@ struct ChatCompletionsAPIClient: Sendable {
         return host.contains("dashscope") && host.hasSuffix(".aliyuncs.com")
     }
 
-    private static func shouldEchoToolReasoning(configuration: APIConfiguration) -> Bool {
+    /// 调工具时的思考要不要原样发回去。压缩后粗算用量也按它（第 206 条，`CompactionEngine.sentText`）。
+    static func shouldEchoToolReasoning(configuration: APIConfiguration) -> Bool {
         let provider = configuration.name.lowercased()
         let baseURL = configuration.baseURL.lowercased()
         let model = configuration.model.lowercased()

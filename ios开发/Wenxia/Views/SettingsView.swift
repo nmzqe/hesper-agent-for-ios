@@ -7,6 +7,8 @@ struct SettingsView: View {
     @State private var navigationPath = NavigationPath()
     @ObservedObject private var agentPurchase = AgentPurchase.shared
     @State private var isShowingAgentUnlock = false
+    /// 第 202 条：撤回同意后点"网页版协议"，提示一句、不打开网页。
+    @State private var isShowingLegalWebsiteConsentNote = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -83,7 +85,7 @@ struct SettingsView: View {
                     }
                     // 第 189 条（11-14 用户："设置里面加一个更新日志 和 版本号"）：右边小字写当前版本。
                     NavigationLink(value: SettingsRoute.changelog) {
-                        SettingsPlainRow(title: "更新日志", subtitle: "当前版本 \(AboutPage.shortVersion)", systemImage: "clock.arrow.circlepath")
+                        SettingsPlainRow(title: "更新日志", subtitle: "当前版本 \(AboutPage.displayVersion)", systemImage: "clock.arrow.circlepath")
                     }
                     // 第 115、114 条（10-30）：隐私与协议、开源声明各一行；"关于"只留版本。
                     NavigationLink(value: SettingsRoute.privacy) {
@@ -108,6 +110,18 @@ struct SettingsView: View {
                 }
                 }
                 #endif
+                // 第 202 条（11-15）：App 备案要求 App 实际访问备案填报的域名和服务器（备案平台工单回复），
+                // 设置最下面放"网页版协议"（用户："这个放到设置最下面就行"）。11-15 18:10 备案平台第二张工单答复跳 Safari 也算接入，
+                // 用户定改成跳 Safari（"好的 就是204 都改吧"）：网站日志就不算 App 收集的数据。
+                Section {
+                    Button {
+                        openLegalWebsite()
+                    } label: {
+                        SettingsPlainRow(title: "网页版协议", subtitle: LegalWebsite.host, systemImage: "globe")
+                    }
+                } footer: {
+                    Text("为依照国家关于移动互联网应用程序（App）备案的有关规定办理备案，开发者设立了网站 \(LegalWebsite.host)，仅用于发布《用户协议》《隐私政策》的网页版本。点击后将跳转至 Safari 打开该网站；该网站仅记录必要的访问日志，本应用的其他功能均不经过该网站。")
+                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle("设置")
@@ -130,6 +144,11 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $isShowingAgentUnlock) {
                 AgentUnlockSheet()
+            }
+            .alert("需要您的同意", isPresented: $isShowingLegalWebsiteConsentNote) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("您已撤回同意。在您重新同意《用户协议》和《隐私政策》之前，本应用不会打开网页版协议。您可以在“隐私与协议”中阅读本应用内保存的协议全文。")
             }
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
@@ -225,6 +244,16 @@ struct SettingsView: View {
 
     /// 第 131 条：只说有哪些，不列每项的权限状态（原来 8 项带"始终 / 询问"占两行；用户："agent模式下方不要有这么多的说明解释"）。
     private var agentSummary: String { "代码、浏览器、文件、提醒等" }
+
+    /// 第 202 条：交给系统用 Safari 打开网页版协议（11-15 用户定跳 Safari，原来是 App 内的系统网页窗口）。
+    /// 不走 `HTTPTransport` 那道同意检查，这里自己看：撤回同意后不打开（隐私政策第十部分"同意与撤回同意"）。
+    private func openLegalWebsite() {
+        guard PrivacyConsent.isGranted else {
+            isShowingLegalWebsiteConsentNote = true
+            return
+        }
+        UIApplication.shared.open(LegalWebsite.url)
+    }
 }
 
 enum SettingsRoute: Hashable {

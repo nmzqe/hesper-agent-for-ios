@@ -6,10 +6,12 @@ import Foundation
 /// 第 173 条（11-11，苹果要求去掉后台定位后用户定"先不做保活了"）：拿掉定位保活和《后台保活说明》，两份协议写明"只提供软件、不提供互联网信息服务"，
 /// 隐私政策补 OpenAI 后台模式在服务商那边暂存回答，版本 2 → 3。
 /// 第 179 条（11-12）：OpenAI 后台模式去掉，隐私政策删掉那段（少了一项处理，不用重新同意），版本仍是 3。
+/// 第 202 条（11-15）：为 App 备案设立网站 example.com（见下面 `LegalWebsite`），两份协议改掉"未设立服务器""不提供互联网信息服务"，
+/// 隐私政策补本网站的访问日志（多了一项处理），版本 3 → 4。
 enum PrivacyConsent {
     static let versionKey = "privacyConsent.agreedVersion"
     static let dateKey = "privacyConsent.agreedAt"
-    static let currentVersion = 3
+    static let currentVersion = 4
 
     static var isGranted: Bool {
         UserDefaults.standard.integer(forKey: versionKey) >= currentVersion
@@ -52,6 +54,14 @@ enum PrivacyConsent {
             return text
         }
     }
+}
+
+/// 第 202 条（11-15，备案平台工单回复：App 不访问备案填的域名和服务器就没法如实填接入信息）：为 App 备案设立的网站，
+/// 只放《用户协议》《隐私政策》网页版。设置最下面"网页版协议"跳 Safari 打开（用户："这个放到设置最下面就行"；11-15 备案平台答复跳 Safari 也算接入，用户定改跳 Safari）。
+/// 网页由 上架/scripts/make-legal-html.py 生成到 上架/web-hesper/，部署由用户另交 GPT 做。
+enum LegalWebsite {
+    static let host = "example.com"
+    static let url = URL(string: "https://example.com/")!
 }
 
 /// 第 114 条：开源声明。清单和原文在 App 包 OpenSourceNotices/ 里（notices.json + 每项一个文件夹），

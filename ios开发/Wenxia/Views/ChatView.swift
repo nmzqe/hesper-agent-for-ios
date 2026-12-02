@@ -398,7 +398,7 @@ struct ChatView: View {
     }
 
     private func rowPresentationRevision(for session: ChatSession) -> String {
-        "\(preparationEnvironment)-\(store.settings.showMessageStats)-\(store.settings.messageStatItems)-\(reasoningExpansionRevision(for: session))-\(session.messages.lazy.reduce(0) { $0 + ($1.tokenCount ?? 0) })-\(interruptedToolRevision(for: session))-\(store.answerRoundRetryRevision(for: session))"
+        "\(preparationEnvironment)-\(store.settings.showMessageStats)-\(store.settings.messageStatItems)-\(reasoningExpansionRevision(for: session))-\(session.messages.lazy.reduce(0) { $0 + ($1.tokenCount ?? 0) })-\(interruptedToolRevision(for: session))-\(store.answerRoundRetryRevision(for: session))-\(session.compactionMarks.count)"
     }
 
     /// 这个对话里思考框的展开状态。第 41 条以后几层同时留着：别的对话里展开、收起，不能让这一层的列表跟着重配。
@@ -441,7 +441,8 @@ struct ChatView: View {
             || session.corruptionRecords.contains { $0.table != .messages || $0.displayIndex >= session.messages.count }
     }
 
-    /// 最底下：损坏记录的提示；第 109 条手动压缩那一行（"正在压缩对话…" → "已压缩"，下次发消息收掉）。
+    /// 最底下：损坏记录的提示；第 109 条手动压缩那一行（"正在压缩对话…"，失败、中断等下次发消息收掉；
+    /// 第 206 条起压成了就收掉这一行，改在那条消息下面一直留着"上下文已压缩"，见 `messageRow`）。
     private func conversationFooter(_ session: ChatSession) -> some View {
         VStack(spacing: 10) {
             corruptionPlaceholder(records: session.corruptionRecords.filter {
@@ -577,6 +578,10 @@ struct ChatView: View {
                     store.selectAnswerRoundVariant(message, round: round, offset: offset)
                 }
                 .equatable()
+            }
+            // 第 206 条：手动压缩成功的那一行压在当时最后一条消息下面，一直留着（`ChatSession.compactionMarks`）。
+            if session.compactionMarks.contains(message.id) {
+                CompactionMarkerRow(text: ChatStore.compactionDoneText, status: .completed)
             }
         }
         .environment(\.appThemeStyle, theme)
@@ -1119,8 +1124,23 @@ struct ChatView: View {
                 store.stopCompaction()
             } else {
                 resumeAutoScrollToBottom()
-                isComposerFocused = false
-                store.sendDraft()
+                // 第 198 条（2026-11-15，用户："输入了agent 没有选择 直接点击发送就会出现发送一次 对话框还保留一次"）：
+                // 拼音还在组字时，以前是先发送、清空，失去焦点时键盘才确认组字，又把整段字写回输入框。
+                // 现在先让输入框失去焦点、等键盘把字确认好（和键盘自己收尾一样，"a gent" 确认成 "agent"），再发送、清空。
+                // 平常不在组字的发送照旧，不多等。
+                guard !ComposerMarkedText.isEnding else { return }
+                if ComposerMarkedText.isComposing() {
+                    Task { @MainActor in
+                        if let committed = await ComposerMarkedText.endComposition() {
+                            store.draftText = committed
+                        }
+                        isComposerFocused = false
+                        store.sendDraft()
+                    }
+                } else {
+                    isComposerFocused = false
+                    store.sendDraft()
+                }
             }
         } label: {
             // 第 156 条：手动压缩时也是暂停键，点了停掉压缩；压完或停了才能发。
@@ -2095,5 +2115,54 @@ struct BrowserHeaderButton: View {
 private extension CGSize {
     static func + (lhs: CGSize, rhs: CGSize) -> CGSize {
         CGSize(width: lhs.width + rhs.width, height: lhs.height + rhs.height)
+    }
+}
+
+/// 第 198 条：输入框正在组字（拼音还没选字，字下面带下划线）时点发送用。
+/// `isComposing`：当前有焦点的输入框是不是在组字。`endComposition`：让它失去焦点，键盘照自己的规矩把组字确认下来
+/// （"a gent" 确认成 "agent"，和用户手机上看到的一样），最多等 0.3 秒，交回确认后的整段字；
+/// 等不到就当场按原样确认。等的这一下 `isEnding` 为真，发送键不接第二下，免得发两条。
+@MainActor
+enum ComposerMarkedText {
+    private static weak var foundResponder: UIResponder?
+    private(set) static var isEnding = false
+
+    private static func composingTextView() -> UITextView? {
+        foundResponder = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.wenxiaCaptureFirstResponder(_:)), to: nil, from: nil, for: nil)
+        defer { foundResponder = nil }
+        guard let textView = foundResponder as? UITextView,
+              textView.markedTextRange != nil else {
+            return nil
+        }
+        return textView
+    }
+
+    static func isComposing() -> Bool {
+        composingTextView() != nil
+    }
+
+    static func endComposition() async -> String? {
+        guard let textView = composingTextView() else { return nil }
+        isEnding = true
+        defer { isEnding = false }
+        textView.resignFirstResponder()
+        for _ in 0..<30 where textView.markedTextRange != nil {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        if textView.markedTextRange != nil {
+            textView.unmarkText()
+        }
+        return textView.text
+    }
+
+    fileprivate static func capture(_ responder: UIResponder) {
+        foundResponder = responder
+    }
+}
+
+extension UIResponder {
+    @objc fileprivate func wenxiaCaptureFirstResponder(_ sender: Any?) {
+        ComposerMarkedText.capture(self)
     }
 }

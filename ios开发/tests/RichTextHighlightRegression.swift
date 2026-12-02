@@ -157,6 +157,47 @@ enum RichTextHighlightRegression {
             check(horizontal.contentOffset.x > 20, "long numbered code reaches the right edge")
         }
         snapshot(window, directory, "code-numbered-end")
+        // 第 206 条（11-16 用户真机上手指滑不动）：照表格做——外面一层自己给宽度的横向滚动框，可滚宽度 = 最长那一行 + 16；
+        // 里面的文字框不自己滚；下面有滑动条、两边渐隐。原来交给文字框自己算宽度，聊天列表里算成和框一样宽。
+        func codeWidth(_ text: String) -> CGFloat {
+            let font = CodeTextKitView.font(size: UIFontMetrics(forTextStyle: .callout).scaledValue(for: 14))
+            let widest = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                .map { (String($0) as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+            return ceil(widest) + CodeTextKitView.trailingSpace
+        }
+        // 滑动条那两根（底槽、滑块）：和表格同一份 `HorizontalScrollHint`，系统灰 5 / 灰 2、3pt 高。
+        func visibleHintBars(_ scroll: UIScrollView) -> [UIView] {
+            scroll.subviews.filter { !$0.isHidden && $0.frame.height == 3
+                && ($0.backgroundColor == .systemGray5 || $0.backgroundColor == .systemGray2) }
+        }
+        let codeScroll = allSubviews(host.view).compactMap { $0 as? CodeScrollView }.first
+        check(codeScroll.map { abs($0.contentSize.width - codeWidth(model.code)) < 1.5 } == true
+                && codeScroll?.isScrollEnabled == true && codeScroll?.textView.isScrollEnabled == false
+                && codeScroll?.layer.mask != nil
+                && codeScroll.map(visibleHintBars)?.count == 2,
+              "long code scrolls in its own container as wide as the widest line, with the scroll bar and edge fades (\(codeScroll?.contentSize.width ?? -1) vs \(codeWidth(model.code)))")
+        // 中文、全角符号的那种（用户那段）：宽度照样量得出来；后面只追加时宽度跟着长（只量新来的一截）。
+        let cjkLine = "第1次：cd /var/log        → 服务器：好的。（挂断，这个 cd 白做了）"
+        model.code = cjkLine
+        try? await Task.sleep(for: .milliseconds(200))
+        let cjkScroll = allSubviews(host.view).compactMap { $0 as? CodeScrollView }.first
+        let cjkWidth = cjkScroll?.contentSize.width ?? -1
+        model.code = cjkLine + "\n第2次：ls                 → 服务器：a.log b.log（挂断。它在哪？不知道，反正不在 /var/log）"
+        try? await Task.sleep(for: .milliseconds(200))
+        let appendedWidth = cjkScroll?.contentSize.width ?? -1
+        model.code += "，再接着写一截"
+        try? await Task.sleep(for: .milliseconds(200))
+        let grownWidth = cjkScroll?.contentSize.width ?? -1
+        check(abs(cjkWidth - codeWidth(cjkLine)) < 1.5 && abs(appendedWidth - codeWidth(model.code.replacingOccurrences(of: "，再接着写一截", with: ""))) < 1.5
+                && abs(grownWidth - codeWidth(model.code)) < 1.5 && grownWidth > appendedWidth,
+              "code width covers CJK lines and grows as text is appended (\(cjkWidth), \(appendedWidth), \(grownWidth) vs \(codeWidth(model.code)))")
+        snapshot(window, directory, "code-cjk-scroll-bar")
+        model.code = "let short = 1"
+        try? await Task.sleep(for: .milliseconds(200))
+        let shortScroll = allSubviews(host.view).compactMap { $0 as? CodeScrollView }.first
+        check(shortScroll?.isScrollEnabled == false && shortScroll?.layer.mask == nil
+                && shortScroll.map(visibleHintBars)?.isEmpty == true,
+              "short code does not scroll and shows no scroll bar or fade")
         model.code = String(repeating: "line\n", count: 401)
         try? await Task.sleep(for: .milliseconds(180))
         let textView = allSubviews(host.view).compactMap { $0 as? UITextView }.first

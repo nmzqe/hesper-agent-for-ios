@@ -28,8 +28,9 @@ struct ConversationCompactState: Identifiable, Codable, Equatable, Sendable {
     var previousResponseIDBeforeCompaction: String?
     var invalidatedPreviousResponseID: Bool
     var lastFailureReason: String?
-    /// 压完以后这个对话用了多少 token（第 55 条）：压缩时最后一条有真实数的回答（`contextAnchorMessageID`）那次的真实数，
-    /// 减去压掉的部分，加上摘要和工具目录。下一次回答回来有了新的真实数就不用它了。没有真实数可依的为空。
+    /// 压完以后这个对话用了多少 token（第 55 条）：固定部分 + 摘要 + 工具目录 + 原样留着的那几轮（第 206 条起两次真实数相减，
+    /// 见 `CompactionEngine.compact`），挂在压缩时最后一条有真实数的回答（`contextAnchorMessageID`）上。
+    /// 下一次回答回来有了新的真实数就不用它了。没有真实数可依的为空。
     var contextTokensAfter: Int?
     var contextAnchorMessageID: UUID?
 

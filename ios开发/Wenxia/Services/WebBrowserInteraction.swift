@@ -151,6 +151,8 @@ enum BrowserStepClassifier {
 
     private static let cardPattern = "(?i)(card.?number|card.?no|cardno|cc-|ccnum|cvv|cvc|cvn|security.?code|expir|exp-date|卡号|银行卡|信用卡|安全码|有效期|cardholder|持卡人)"
     private static let otpPattern = "(?i)(one-time-code|one.?time|otp|verification.?code|verify.?code|sms.?code|auth.?code|验证码|校验码|短信码|动态码|口令码)"
+    /// 第 204 条：`type=text` 的密码框（用户点了"显示密码"、或网页自己用文本框收密码）也要认出来；关键词和 `WebBrowserTool.sensitiveFieldScript` 对齐。
+    private static let passwordPattern = "(?i)(current-password|new-password|password|passwd|passcode|pwd|密码|口令)"
     private static let payButtonPattern = "(?i)^(确认支付|立即支付|去支付|马上支付|支付|付款|立即付款|确认付款|确认付费|立即付费|结算并支付|确认并支付|pay|pay now|confirm payment|confirm and pay|place order and pay|pay \\S+)$"
     private static let purchasePattern = "(?i)(立即购买|购买|下单|提交订单|去结算|结算|立即预订|\\bbuy\\b|\\bbuy now\\b|\\bcheckout\\b|\\bplace (your )?order\\b|\\border now\\b|\\bpurchase\\b)"
     private static let sendPattern = "(?i)(发送|发 送|发出|\\bsend\\b)"
@@ -172,6 +174,7 @@ enum BrowserStepClassifier {
             if inspection.type == "password" { return .password }
             if meta.range(of: cardPattern, options: .regularExpression) != nil { return .payment }
             if meta.range(of: otpPattern, options: .regularExpression) != nil { return .otp }
+            if meta.range(of: passwordPattern, options: .regularExpression) != nil { return .password }
             return nil
         case "click", "press_enter":
             if inspection.formHasPassword { return .loginForm }

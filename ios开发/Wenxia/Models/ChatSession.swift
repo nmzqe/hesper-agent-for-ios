@@ -662,6 +662,17 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     /// 用户手动改了记忆（设置里改、别的对话改的）以后，下一条用户消息最后附的说明（用户消息 ID → 说明），
     /// 以后作为历史原样带着（第 104 条，10-29 用户："就告诉ai用户已经手动修改 可以调用工具查看"）。
     var memoryChangeMarks: [UUID: String] = [:]
+    /// 手动压缩成功后那一行"上下文已压缩"压在哪条消息下面（第 206 条，11-16 用户："应该变成上下文已压缩 然后一直留着的"）。
+    /// 回答中途、发前自动压缩的那一行记在回答的过程行里，不在这。
+    var compactionMarks: Set<UUID> = []
+
+    /// 当前这条线上"上下文已压缩"有几行：回答过程行里压完的，加上手动压缩记下的（第 206 条，右上角"压缩次数"）。
+    var compactionMarkerCount: Int {
+        messages.reduce(0) { count, message in
+            count + (compactionMarks.contains(message.id) ? 1 : 0)
+                + message.processSegments.lazy.filter { $0.kind == .compaction && $0.status == .completed }.count
+        }
+    }
 
     struct MemorySnapshot: Codable, Hashable, Sendable {
         var text: String
@@ -1357,6 +1368,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case attachmentLimitReminderOff
         case memorySnapshot
         case memoryChangeMarks
+        case compactionMarks
     }
 
     init(from decoder: Decoder) throws {
@@ -1408,6 +1420,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         attachmentLimitReminderOff = try container.decodeIfPresent(Bool.self, forKey: .attachmentLimitReminderOff) ?? false
         memorySnapshot = try? container.decodeIfPresent(MemorySnapshot.self, forKey: .memorySnapshot)
         memoryChangeMarks = (try? container.decodeIfPresent([UUID: String].self, forKey: .memoryChangeMarks)) ?? [:]
+        compactionMarks = (try? container.decodeIfPresent(Set<UUID>.self, forKey: .compactionMarks)) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1438,6 +1451,9 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         try container.encodeIfPresent(memorySnapshot, forKey: .memorySnapshot)
         if !memoryChangeMarks.isEmpty {
             try container.encode(memoryChangeMarks, forKey: .memoryChangeMarks)
+        }
+        if !compactionMarks.isEmpty {
+            try container.encode(compactionMarks, forKey: .compactionMarks)
         }
     }
 }

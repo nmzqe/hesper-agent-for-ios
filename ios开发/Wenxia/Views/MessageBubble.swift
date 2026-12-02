@@ -12913,8 +12913,11 @@ private enum PreparedCodeHighlightCache {
 
 /// 代码区（第 50 条，2026-10-18，用户："代码块已经输出的就不用管了"、"代码块不能选择复制就太傻逼了"）：系统文字框。
 /// - 新字只往后追加，已经排好的行不重排。原来是整块一个 SwiftUI `Text`，每出一个字整块重量。
-/// - 不折行，超长行左右滑；只能左右滑，上下手势交给外层聊天列表（见 `CodeTextView`）。
-/// - 高度不量：由 `MarkdownCodeBlock.contentHeight` 按行数算，每行固定行高，和左边行号逐行对齐。
+/// - 不折行，超长行左右滑。第 206 条（2026-11-16，用户真机上手指滑不动："就仿照表格搞就行"）起照表格的做法：外面一层自己管的
+///   横向滚动框（`CodeScrollView`），可滚宽度由我们给——自己量最长那一行（只量新来的，见 `Coordinator.measure`）；
+///   里面的文字框不自己滚。原来让文字框自己滚，它的可滚宽度在聊天列表里没算出来（等于框宽），系统认为没得滚。
+///   下面一条细滑动条、两边渐隐和表格共用一份（`HorizontalScrollHint`）。上下滑交给外层聊天列表（内容高度等于框高）。
+/// - 高度不量：由 `MarkdownCodeBlock.contentHeight` 按行数算，每行固定行高，和左边行号逐行对齐；框再多出底下放滑动条的一截。
 /// - 能选字，选区跨任意行。
 /// - 颜色只改颜色：上好色的那一段变长时只给新的一截上色；颜色来源换了（写完整体校准、深浅色切换）整段重上一次。
 private struct CodeTextKitView: UIViewRepresentable {
@@ -12926,53 +12929,44 @@ private struct CodeTextKitView: UIViewRepresentable {
     /// 颜色来源（逐行上色 / 整体检测，深色 / 浅色），变了就整段重上。
     let colorKey: Int
     let fontSize: CGFloat
+    /// 代码文字的高度（按行数算）；框比它多出底下 `HorizontalScrollHint.space`。
     let height: CGFloat
 
     static func font(size: CGFloat) -> UIFont { .monospacedSystemFont(ofSize: size, weight: .regular) }
+    /// 最长那一行后面再留的空（原来是文字框右边的内边距）。
+    static let trailingSpace: CGFloat = 16
 
-    func makeUIView(context: Context) -> CodeTextView {
+    func makeUIView(context: Context) -> CodeScrollView {
         #if DEBUG
         RichBlockCounters.codeViews += 1
         #endif
-        let view = CodeTextView(usingTextLayoutManager: true)
-        view.isEditable = false
-        view.isSelectable = true
-        // 第 157 条：长按选字时出的菜单和长按消息一样（"选择"）。
-        view.delegate = MarkdownFileLinkDelegate.shared
-        view.isScrollEnabled = true
-        view.backgroundColor = .clear
-        view.textContainerInset = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 16)
-        view.textContainer.lineFragmentPadding = 0
-        view.textContainer.widthTracksTextView = false
-        view.textContainer.heightTracksTextView = false
-        view.textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        view.textContainer.lineBreakMode = .byClipping
-        view.showsVerticalScrollIndicator = false
-        view.showsHorizontalScrollIndicator = true
-        view.alwaysBounceVertical = false
-        view.alwaysBounceHorizontal = false
-        view.scrollsToTop = false
-        view.adjustsFontForContentSizeCategory = false
-        return view
+        return CodeScrollView()
     }
 
-    func updateUIView(_ view: CodeTextView, context: Context) {
+    func updateUIView(_ view: CodeScrollView, context: Context) {
         context.coordinator.apply(self, to: view)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: CodeTextView, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 0, height: height)
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: CodeScrollView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 0, height: height + HorizontalScrollHint.space)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    @MainActor
     final class Coordinator {
         private var shown = ""
         private var shownFontSize: CGFloat = 0
         private var colored = 0
         private var shownColorKey = 0
+        /// 量宽度（第 206 条）：写完的行里最宽的；最后一行（可能还在长）的字、宽度、带没带制表符。
+        private var widestLine: CGFloat = 0
+        private var lastLine = ""
+        private var lastLineWidth: CGFloat = 0
+        private var lastLineHasTab = false
 
-        func apply(_ input: CodeTextKitView, to view: UITextView) {
+        func apply(_ input: CodeTextKitView, to scroll: CodeScrollView) {
+            let view = scroll.textView
             let storage = view.textStorage
             let font = CodeTextKitView.font(size: input.fontSize)
             let paragraph = NSMutableParagraphStyle()
@@ -12986,11 +12980,18 @@ private struct CodeTextKitView: UIViewRepresentable {
                 shown = input.text
                 shownFontSize = input.fontSize
                 colored = 0
+                widestLine = 0
+                lastLine = ""
+                lastLineWidth = 0
+                lastLineHasTab = false
+                measure(appended: input.text, attributes: base)
             } else if input.text.utf8.count > shown.utf8.count {
                 let suffix = String(decoding: input.text.utf8.dropFirst(shown.utf8.count), as: UTF8.self)
                 storage.append(NSAttributedString(string: suffix, attributes: base))
                 shown = input.text
+                measure(appended: suffix, attributes: base)
             }
+            scroll.setText(width: ceil(max(widestLine, lastLineWidth)) + CodeTextKitView.trailingSpace, height: input.height)
             if input.colorKey != shownColorKey {
                 if colored > 0 {
                     storage.addAttribute(.foregroundColor, value: UIColor.label,
@@ -13011,17 +13012,92 @@ private struct CodeTextKitView: UIViewRepresentable {
             storage.endEditing()
             colored = end
         }
+
+        /// 只量新来的那段（第 206 条；技术原则一"只算新的"）：写完的行量完记下最宽的，最后一行接着往上加。
+        /// 等宽字一段段的宽度可以相加；带制表符的行（制表符多宽看前面排到哪）整行重量。
+        private func measure(appended: String, attributes: [NSAttributedString.Key: Any]) {
+            func width(_ text: String) -> CGFloat {
+                text.isEmpty ? 0 : (text as NSString).size(withAttributes: attributes).width
+            }
+            for (index, piece) in appended.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
+                if index > 0 {
+                    widestLine = max(widestLine, lastLineWidth)
+                    lastLine = ""
+                    lastLineWidth = 0
+                    lastLineHasTab = false
+                }
+                guard !piece.isEmpty else { continue }
+                let text = String(piece)
+                lastLine += text
+                lastLineHasTab = lastLineHasTab || text.contains("\t")
+                lastLineWidth = lastLineHasTab ? width(lastLine) : lastLineWidth + width(text)
+            }
+        }
     }
 }
 
-/// 代码区的系统文字框：只左右滑。系统给的内容高度有时比框高多几点（最后一行的行距），框就能上下滑几点、
-/// 抢走外层聊天列表的上下手势（2026-09-18 删掉代码块外面那层纵向 ScrollView 也是这个原因），所以内容高度不超过框高。
-private final class CodeTextView: UITextView {
-    override var contentSize: CGSize {
-        get { super.contentSize }
-        set { super.contentSize = CGSize(width: newValue.width, height: min(newValue.height, bounds.height)) }
+/// 代码区外面那层横向滚动框（第 206 条，照 `MarkdownTableScrollView`）：可滚宽度由我们给（最长那一行），不交给文字框自己算；
+/// 内容高度等于框高，上下滑交给外层聊天列表。里面的文字框（`CodeTextView`）宽度撑到最长那一行，不自己滚。
+private final class CodeScrollView: UIScrollView {
+    let textView = CodeTextView(usingTextLayoutManager: true)
+    private let hint = HorizontalScrollHint()
+    private var textWidth: CGFloat = 0
+    private var textHeight: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
+        alwaysBounceVertical = false
+        alwaysBounceHorizontal = false
+        scrollsToTop = false
+        backgroundColor = .clear
+        textView.isEditable = false
+        textView.isSelectable = true
+        // 第 157 条：长按选字时出的菜单和长按消息一样（"选择"）。
+        textView.delegate = MarkdownFileLinkDelegate.shared
+        textView.isScrollEnabled = false
+        textView.backgroundColor = .clear
+        textView.textContainerInset = .zero
+        textView.textContainer.lineFragmentPadding = 0
+        textView.textContainer.widthTracksTextView = false
+        textView.textContainer.heightTracksTextView = false
+        textView.textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer.lineBreakMode = .byClipping
+        textView.scrollsToTop = false
+        textView.adjustsFontForContentSizeCategory = false
+        addSubview(textView)
+        hint.install(in: self)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// 最长那一行要多宽（已加上后面留的空）、代码文字多高；变了才重新摆。
+    func setText(width: CGFloat, height: CGFloat) {
+        guard abs(width - textWidth) > 0.5 || abs(height - textHeight) > 0.5 else { return }
+        textWidth = width
+        textHeight = height
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = max(textWidth, bounds.width)
+        let frame = CGRect(x: 0, y: 0, width: width, height: textHeight)
+        if textView.frame != frame { textView.frame = frame }
+        let size = CGSize(width: width, height: bounds.height)
+        if contentSize != size {
+            contentSize = size
+            let maxX = max(0, width - bounds.width)
+            if contentOffset.x > maxX { contentOffset.x = maxX }
+        }
+        isScrollEnabled = width > bounds.width + 0.5
+        hint.update(in: self, barY: textHeight + 4)
     }
 }
+
+/// 代码区的系统文字框（第 206 条起不自己滚，由外面的 `CodeScrollView` 左右滑）。压力探针按这个类名找它（`RichStressProbe`）。
+private final class CodeTextView: UITextView {}
 
 private struct MarkdownCodeBlock: View {
     let language: String?
@@ -13252,7 +13328,9 @@ private struct MarkdownCodeBlock: View {
                         .scrollBounceBehavior(.basedOnSize)
                     }
                 }
-                .padding(.vertical, 16)
+                // 第 206 条：系统文字框那条路下面多出放滑动条的一截（`HorizontalScrollHint.space`），底下留白跟着少，总高不变。
+                .padding(.top, 16)
+                .padding(.bottom, Self.codeInTextView ? 16 - HorizontalScrollHint.space : 16)
                 .frame(height: Self.viewportHeight(code: code, fontSize: codeFontSize), alignment: .top)
             }
         }
@@ -15785,6 +15863,53 @@ private struct MarkdownTable: View {
     }
 }
 
+/// 左右滑提示（10-20 用户："自适应如果太多就左右滑动 记得给个提示 比如滑动条啥的"）：内容下面一条细滑动条
+///（长短 = 看得到多少，位置 = 看到哪儿），还能往右滑时右边渐隐、已经往右滑过时左边渐隐。
+/// 第 206 条（11-16）从表格里拿出来，表格和代码块共用（用户："就仿照表格搞就行"）。
+@MainActor
+private final class HorizontalScrollHint {
+    /// 滑动条占的高度（内容下面留出来的那一截）。
+    nonisolated static let space: CGFloat = 10
+    private let track = UIView()
+    private let thumb = UIView()
+    private let fadeMask = CAGradientLayer()
+
+    /// 滑动条加在滚动框最上面，装完内容再调。
+    func install(in scrollView: UIScrollView) {
+        for (bar, color) in [(track, UIColor.systemGray5), (thumb, UIColor.systemGray2)] {
+            bar.backgroundColor = color
+            bar.layer.cornerRadius = 1.5
+            bar.isHidden = true
+            scrollView.addSubview(bar)
+        }
+        fadeMask.startPoint = CGPoint(x: 0, y: 0.5)
+        fadeMask.endPoint = CGPoint(x: 1, y: 0.5)
+    }
+
+    /// 滚动框排版、滑动时调。`barY`：滑动条在内容坐标里的上沿。
+    func update(in scrollView: UIScrollView, barY: CGFloat) {
+        let bounds = scrollView.bounds, contentSize = scrollView.contentSize, offsetX = scrollView.contentOffset.x
+        let scrolls = contentSize.width > bounds.width + 0.5
+        track.isHidden = !scrolls
+        thumb.isHidden = !scrolls
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        scrollView.layer.mask = scrolls ? fadeMask : nil
+        guard scrolls else { return }
+        let trackWidth = bounds.width - 4
+        track.frame = CGRect(x: offsetX + 2, y: barY, width: trackWidth, height: 3)
+        let thumbWidth = max(24, trackWidth * bounds.width / contentSize.width)
+        let progress = min(1, max(0, offsetX / max(1, contentSize.width - bounds.width)))
+        thumb.frame = CGRect(x: offsetX + 2 + (trackWidth - thumbWidth) * progress, y: barY, width: thumbWidth, height: 3)
+        let fade = min(0.2, 20 / max(1, bounds.width))
+        let solid = UIColor.black.cgColor, clear = UIColor.clear.cgColor
+        fadeMask.frame = bounds
+        fadeMask.colors = [progress > 0.01 ? clear : solid, solid, solid, progress < 0.99 ? clear : solid]
+        fadeMask.locations = [0, NSNumber(value: Double(fade)), NSNumber(value: Double(1 - fade)), 1]
+    }
+}
+
 /// SwiftUI's lazy stacks virtualize one axis at a time. A table with thousands
 /// of rows *or* columns can therefore instantiate an entire opposite axis just
 /// to measure its content. This collection view uses a fixed extreme-table
@@ -15867,9 +15992,7 @@ private final class MarkdownTableScrollView: UIScrollView, ChunkedDrawing {
     private var foldStates: [Int: FoldState] = [:]
     /// 算好的折行结果按"所有行 + 宽度 + 样式"跨视图记住。
     nonisolated(unsafe) private static var foldMemo: [Int: FoldState] = [:]
-    private let hintTrack = UIView()
-    private let hintThumb = UIView()
-    private let fadeMask = CAGradientLayer()
+    private let hint = HorizontalScrollHint()
     /// 上一次真正排到屏幕上的列宽、行高。
     private var laidOut: (widths: [CGFloat], heights: [CGFloat]) = ([], [])
     private var chunkRows = 12
@@ -15892,7 +16015,7 @@ private final class MarkdownTableScrollView: UIScrollView, ChunkedDrawing {
     /// 前面的行反而动得更多（每次换得晚、换得多）；只在写完时看，写的时候不动，但写完那一下整张表跳一次。
     static let changeCharacters: CGFloat = 2
     /// 左右滑提示（滑动条）占的高度。
-    static let hintSpace: CGFloat = 10
+    static let hintSpace = HorizontalScrollHint.space
     /// 折行后格子的高度按"这一行内容 + 第几列 + 宽度"记住（跨视图：写完换成封存的表格时不重量）。
     nonisolated(unsafe) private static var wrappedHeights: [Int: CGFloat] = [:]
     static let horizontalPadding: CGFloat = 9
@@ -15915,14 +16038,7 @@ private final class MarkdownTableScrollView: UIScrollView, ChunkedDrawing {
         border.fillColor = nil
         border.lineWidth = 0.5
         layer.addSublayer(border)
-        for (bar, color) in [(hintTrack, UIColor.systemGray5), (hintThumb, UIColor.systemGray2)] {
-            bar.backgroundColor = color
-            bar.layer.cornerRadius = 1.5
-            bar.isHidden = true
-            addSubview(bar)
-        }
-        fadeMask.startPoint = CGPoint(x: 0, y: 0.5)
-        fadeMask.endPoint = CGPoint(x: 1, y: 0.5)
+        hint.install(in: self)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: MarkdownTableScrollView, _) in
             view.border.strokeColor = Self.separator(opacity: 0.5, traits: view.traitCollection).cgColor
             view.chunks.forEach { $0.invalidate() }
@@ -16370,28 +16486,9 @@ private final class MarkdownTableScrollView: UIScrollView, ChunkedDrawing {
     }
     #endif
 
-    /// 左右滑时的提示（10-20 用户："自适应如果太多就左右滑动 记得给个提示 比如滑动条啥的"）：表格下面一条细滑动条（长短 = 看得到多少，位置 = 看到哪儿），
-    /// 还能往右滑时右边渐隐、已经往右滑过时左边渐隐。
+    /// 左右滑时的提示：表格下面一条细滑动条、两边渐隐（`HorizontalScrollHint`，第 206 条起和代码块共用）。
     private func updateScrollHint() {
-        let scrolls = contentSize.width > bounds.width + 0.5
-        hintTrack.isHidden = !scrolls
-        hintThumb.isHidden = !scrolls
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        layer.mask = scrolls ? fadeMask : nil
-        guard scrolls else { return }
-        let trackWidth = bounds.width - 4
-        let y = content.frame.maxY + 4
-        hintTrack.frame = CGRect(x: contentOffset.x + 2, y: y, width: trackWidth, height: 3)
-        let thumbWidth = max(24, trackWidth * bounds.width / contentSize.width)
-        let progress = min(1, max(0, contentOffset.x / max(1, contentSize.width - bounds.width)))
-        hintThumb.frame = CGRect(x: contentOffset.x + 2 + (trackWidth - thumbWidth) * progress, y: y, width: thumbWidth, height: 3)
-        let fade = min(0.2, 20 / max(1, bounds.width))
-        let solid = UIColor.black.cgColor, clear = UIColor.clear.cgColor
-        fadeMask.frame = bounds
-        fadeMask.colors = [progress > 0.01 ? clear : solid, solid, solid, progress < 0.99 ? clear : solid]
-        fadeMask.locations = [0, NSNumber(value: Double(fade)), NSNumber(value: Double(1 - fade)), 1]
+        hint.update(in: self, barY: content.frame.maxY + 4)
     }
 
     // MARK: 离屏幕远的块扔掉画好的图（第 50 条，10-19，用户："假设1000行 …… 再向上滑动会卡顿吗"）

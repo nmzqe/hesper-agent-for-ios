@@ -50,8 +50,9 @@
 // - 每次调用：正文最多 1.2 万字（默认 6 千，第 54 条 10-22 用户定）、可交互元素最多 60 个 + 图片 15 个（文字合计不超过 1.2 万字）、动作最多 10 步、加载最多 40 秒（第 101 条，原来 20 秒；到时间页面已有字就先给读得到的）。
 // - 工具权限默认"询问"（每次调用先在输入框上面出一条问用户，见 ChatStore.toolPermissionGranted；"始终允许"只管这次对话），
 //   可在设置里改成"始终"；request_user_takeover 本身就是问，不再问。
-// - 已知做不到的：域名指向局域网、DNS 重绑定都防不住（不预检域名）；自绘键盘、图片里的"支付"字样、只在 iframe 里的密码框认不出来（主页面才看）；
-//   通用链接的压法只在模拟器上试过（见 RESULTS）。
+// - 已知做不到的：域名指向局域网、DNS 重绑定都防不住（不预检域名）；自绘键盘、图片里的"支付"字样、只在 iframe 里的密码框认不出来
+//   （停下交给用户、元素清单都只看主页面；模型也点不到 iframe 里的东西）；通用链接的压法只在模拟器上试过（见 RESULTS）。
+//   截图前遮挡密码、验证码、卡号框（第 204 条）主页面和每个 iframe 都做；网页自己画出来的输入框（不是 input）认不出、遮不了。
 
 import Foundation
 import UIKit
@@ -1133,6 +1134,14 @@ final class WebBrowserTool: NSObject, ObservableObject {
     static var testStoredDomains: Set<String> = []
     /// 回归用：截图失败时记下为什么。
     static var lastSnapshotError: String?
+    /// 回归用（第 204 条）：上一次截图前盖住了几个敏感输入框、截完还剩几个没恢复（应为 0）。
+    /// 11-15 晚补：主页面那次（连同它够得着的同源 iframe）盖了几个、报到过的子框架里一共盖了几个；
+    /// 有没有先盖定格画面（用户全屏看着时）、从开始遮挡到揭开一共多少毫秒。
+    static var lastSnapshotMaskedCount = -1
+    static var lastSnapshotMaskedInSubframes = -1
+    static var lastSnapshotMaskLeftovers = -1
+    static var lastSnapshotCovered = false
+    static var lastSnapshotMaskMillis = -1
     /// 回归用：这些网址一直不回（模拟一直没加载完的广告、统计），和缩短的加载时限一起测"超时先给读得到的"（第 101 条）。
     static var testHangingURLs: Set<String> = []
     static var testLoadTimeout: TimeInterval?
@@ -1267,13 +1276,18 @@ final class WebBrowserTool: NSObject, ObservableObject {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.userContentController.add(rules)
+        let navigation = Navigation()
+        // 第 204 条：每个子框架（iframe）一建好文档就报到，截图前在每个框架里都遮一遍（跨域的 iframe 主页面的脚本够不着）。
+        // 脚本和接收方都在 App 专用环境里，网页自己的脚本看不到也调不到。
+        configuration.userContentController.addUserScript(WKUserScript(source: Self.frameCheckInScript, injectionTime: .atDocumentStart,
+                                                                       forMainFrameOnly: false, in: .defaultClient))
+        configuration.userContentController.add(navigation, contentWorld: .defaultClient, name: Self.frameCheckInName)
         #if DEBUG
         if Self.allowTestScheme { configuration.setURLSchemeHandler(TestSchemeHandler(), forURLScheme: Self.testScheme) }
         #endif
         let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: configuration)
         webView.allowsLinkPreview = false
         webView.allowsBackForwardNavigationGestures = false
-        let navigation = Navigation()
         navigation.sessionID = sessionID
         navigation.sandbox = sandbox
         webView.navigationDelegate = navigation
@@ -1314,6 +1328,7 @@ final class WebBrowserTool: NSObject, ObservableObject {
         page.webView.stopLoading()
         page.webView.navigationDelegate = nil
         page.webView.uiDelegate = nil
+        page.webView.configuration.userContentController.removeAllScriptMessageHandlers()
         page.navigation.takeoverPresenter = nil
         page.webView.removeFromSuperview()
         pages.removeAll { $0 === page }
@@ -2261,6 +2276,12 @@ final class WebBrowserTool: NSObject, ObservableObject {
         present(sessionID: sessionID, selected: current, mode: .watch, accent: accent)
     }
 
+    /// 回归用（第 204 条）：直接截一张当前网页（走遮挡、定格那一套），截成了没有。
+    func debugSnapshot(sessionID: UUID) async -> Bool {
+        guard let page = currentPage(in: sessionID) else { return false }
+        return await takeSnapshot(of: page) != nil
+    }
+
     /// 回归用：代替用户点"好了，交还"/"取消"。
     func debugFinishTakeover(handedBack: Bool) {
         if takeoverController != nil { finishTakeover(handedBack: handedBack) } else { resolveTakeover(handedBack: handedBack) }
@@ -2286,7 +2307,7 @@ final class WebBrowserTool: NSObject, ObservableObject {
         guard callContext?.imagesAllowed ?? false else {
             return failure(toolCall, code: "images_not_supported", error: "当前模型不支持图片输入，截图没法给它看。", guidance: "改用 web_page_text 读文字。")
         }
-        guard let media = await takeSnapshot(of: page.webView) else {
+        guard let media = await takeSnapshot(of: page) else {
             return failure(toolCall, code: "snapshot_failed", error: "截图失败。", guidance: "可以等一下再试，或改读文字。")
         }
         touch(page)
@@ -2299,16 +2320,51 @@ final class WebBrowserTool: NSObject, ObservableObject {
     }
 
     /// 给模型看的截图：页面本来的宽度（390pt × 屏幕倍率），JPEG；编不成 JPEG 就用 PNG。
-    private func takeSnapshot(of webView: WKWebView) async -> ToolMediaPayload? {
-        let configuration = WKSnapshotConfiguration()
-        configuration.rect = webView.bounds
-        configuration.afterScreenUpdates = true
-        let outcome = await JavaScriptSandbox.withTimeout(seconds: WebBrowserPolicy.scriptTimeout) { finish in
-            webView.takeSnapshot(with: configuration) { image, _ in finish(image) }
+    private func takeSnapshot(of page: Page) async -> ToolMediaPayload? {
+        let webView = page.webView
+        #if DEBUG
+        let started = ContinuousClock.now
+        #endif
+        // 第 204 条：用户正全屏看着这个网页（小窗点开的）时，先盖一张当前画面的定格，遮挡、截图、恢复都在定格下面做，
+        // 用户看不到框里的字闪一下；恢复后等网页重画一下再揭开。网页停在窗口外（平常模型在用）时不用盖。
+        var cover: UIView?
+        if let window = webView.window, !webView.isHidden, webView.alpha > 0,
+           window.bounds.intersects(webView.convert(webView.bounds, to: window)),
+           let frozen = webView.snapshotView(afterScreenUpdates: false) {
+            frozen.frame = webView.frame
+            webView.superview?.insertSubview(frozen, aboveSubview: webView)
+            cover = frozen
         }
-        guard case let .finished(snapshot?) = outcome else {
+        // 第 204 条：先盖住密码、验证码、银行卡框里的字再截（主页面和每个 iframe），截完马上恢复；有一处盖不上就不截
+        // （宁可没有图，也不把明文给模型）。盖没盖成都要恢复一遍。
+        let masked = await runSensitiveMask("mask", on: page)
+        var outcome: JavaScriptSandbox.TimeoutOutcome<UIImage?>?
+        if masked != nil {
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = webView.bounds
+            configuration.afterScreenUpdates = true
+            outcome = await JavaScriptSandbox.withTimeout(seconds: WebBrowserPolicy.scriptTimeout) { finish in
+                webView.takeSnapshot(with: configuration) { image, _ in finish(image) }
+            }
+        }
+        let restored = await runSensitiveMask("restore", on: page)
+        if let cover {
+            if (masked?.main ?? 1) + (masked?.subframes ?? 0) > 0 { try? await Task.sleep(for: .milliseconds(150)) }
+            cover.removeFromSuperview()
+        }
+        #if DEBUG
+        Self.lastSnapshotMaskedCount = masked?.main ?? -1
+        Self.lastSnapshotMaskedInSubframes = masked?.subframes ?? -1
+        Self.lastSnapshotMaskLeftovers = restored.map { $0.main + $0.subframes } ?? -1
+        Self.lastSnapshotCovered = cover != nil
+        Self.lastSnapshotMaskMillis = Int(((ContinuousClock.now - started) / .milliseconds(1)).rounded())
+        if masked == nil { Self.lastSnapshotError = "mask sensitive fields failed" }
+        #else
+        _ = restored
+        #endif
+        guard masked != nil, case let .finished(snapshot?) = outcome else {
             #if DEBUG
-            Self.lastSnapshotError = "takeSnapshot: \(outcome)"
+            if masked != nil { Self.lastSnapshotError = "takeSnapshot: \(String(describing: outcome))" }
             #endif
             return nil
         }
@@ -2502,7 +2558,7 @@ final class WebBrowserTool: NSObject, ObservableObject {
         if let takeoverReason {
             object["user_took_over"] = takeoverReason
             object["takeover_note"] = "这一步由用户自己在浏览器里完成了（也可能换了网址或切到了别的网页）；下面是交还后的页面。"
-            if callContext?.imagesAllowed ?? false, let shot = await takeSnapshot(of: page.webView) {
+            if callContext?.imagesAllowed ?? false, let shot = await takeSnapshot(of: page) {
                 media = shot
                 object["image_ref"] = shot.imageRef
                 object["screenshot_note"] = "交还后的页面截图随本次结果一起给你看。"
@@ -2826,7 +2882,36 @@ final class WebBrowserTool: NSObject, ObservableObject {
 
     // MARK: 页面脚本
 
-    private static let extractScript = #"""
+    /// 第 204 条（11-15 Codex 审核 C1）：认哪些输入框里的值不能给 AI。原来只认 `type=password`、`autocomplete` 以 `cc-` 开头和文件框；
+    /// 用户在接手时点了"显示密码"（变成 `type=text`）、验证码框里还留着数字时，值会进到给模型的元素清单。现在再按 `autocomplete`
+    /// （current-password / new-password / one-time-code）和名字、id、占位字、aria-label、关联的 label 文字认密码、验证码、银行卡框。
+    /// 提取（`extractScript`）和截图前遮挡（`sensitiveMaskScript`）共用这一份，认法只写一处；关键词和 `BrowserStepClassifier` 的同一组对齐。
+    private static let sensitiveFieldScript = #"""
+    const SENSITIVE_PASSWORD = /(password|passwd|passcode|pwd|密码|口令)/i;
+    const SENSITIVE_OTP = /(one-time-code|one.?time|otp|verification.?code|verify.?code|sms.?code|auth.?code|验证码|校验码|短信码|动态码|口令码)/i;
+    const SENSITIVE_CARD = /(card.?number|card.?no|cardno|cc-|ccnum|cvv|cvc|cvn|security.?code|expir|exp-date|卡号|银行卡|信用卡|安全码|有效期|cardholder|持卡人)/i;
+    const SENSITIVE_TEXT_TYPES = ['text', 'tel', 'number', 'search', 'email', 'url', ''];
+    const sensitiveKind = (el) => {
+      if (!el || !el.tagName || el.tagName.toLowerCase() !== 'input') return '';
+      const type = String(el.type || 'text').toLowerCase();
+      if (type === 'password') return 'password';
+      if (type === 'file') return 'file';
+      const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+      if (ac.startsWith('cc-')) return 'payment';
+      if (/(^|\s)(current-password|new-password)(\s|$)/.test(ac)) return 'password';
+      if (/(^|\s)one-time-code(\s|$)/.test(ac)) return 'otp';
+      if (!SENSITIVE_TEXT_TYPES.includes(type)) return '';
+      const labels = el.labels ? Array.from(el.labels).map((l) => l.innerText || '').join(' ') : '';
+      const meta = [el.name, el.id, el.getAttribute('placeholder'), el.getAttribute('aria-label'), labels].join(' ');
+      if (SENSITIVE_OTP.test(meta)) return 'otp';
+      if (SENSITIVE_PASSWORD.test(meta)) return 'password';
+      if (SENSITIVE_CARD.test(meta)) return 'payment';
+      return '';
+    };
+
+    """#
+
+    private static let extractScript = sensitiveFieldScript + #"""
     const MAX = __MAX__;
     const MAX_IMAGES = 15;
     const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
@@ -2848,14 +2933,12 @@ final class WebBrowserTool: NSObject, ObservableObject {
       const label = clean(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('data-tooltip') || el.getAttribute('alt') || (tag === 'input' && (el.type === 'submit' || el.type === 'button') ? el.value : ''));
       if (label) item.text = label.slice(0, 80);
       if (tag === 'a') item.href = String(el.href || '').slice(0, 300);
-      const autocomplete = String(el.getAttribute('autocomplete') || '').toLowerCase();
       if (tag === 'input') {
         item.type = el.type || 'text';
         if (el.name) item.name = String(el.name).slice(0, 40);
         if (el.placeholder) item.placeholder = clean(el.placeholder).slice(0, 60);
-        if (autocomplete.startsWith('cc-')) item.sensitive = 'payment';
-        if (el.type === 'password') item.sensitive = 'password';
-        if (el.type === 'file') item.sensitive = 'file';
+        const kind = sensitiveKind(el);
+        if (kind) item.sensitive = kind;
         if (!item.sensitive && el.type !== 'hidden' && el.value) item.value = String(el.value).slice(0, 60);
       }
       if (tag === 'textarea') {
@@ -2884,13 +2967,65 @@ final class WebBrowserTool: NSObject, ObservableObject {
     return JSON.stringify({ url: location.href, title: clean(document.title), text, elements, elementsTruncated: truncated, frames, hasPasswordField });
     """#
 
+    /// 第 204 条：截图前把密码、验证码、银行卡框里的字临时盖住（`mode` = mask，返回盖了几个），截完恢复（`mode` = restore，返回没恢复掉的个数，应为 0）。
+    /// 用 CSSOM 改行内样式（网页的 CSP 不拦），改之前的原值存在 `data-wxmask` 里，恢复时原样放回。
+    /// 连同够得着的同源 iframe（about:blank 里由网页脚本写出来的那种，报到脚本不一定进得去）一起做；跨域的 iframe 由 `runSensitiveMask` 逐个框架再跑一遍。
+    /// 已经盖过的跳过，所以同一个框架被跑两遍也没事。
+    private static let sensitiveMaskScript = sensitiveFieldScript + #"""
+    const PROPS = ['-webkit-text-security', '-webkit-text-fill-color', 'color', 'text-shadow'];
+    const docs = [];
+    const collect = (d, depth) => {
+      if (!d || depth > 4 || docs.includes(d)) return;
+      docs.push(d);
+      for (const f of d.querySelectorAll('iframe, frame')) { let child = null; try { child = f.contentDocument; } catch (e) {} collect(child, depth + 1); }
+    };
+    collect(document, 0);
+    if (mode === 'mask') {
+      let count = 0;
+      for (const d of docs) {
+        for (const el of d.querySelectorAll('input')) {
+          const kind = sensitiveKind(el);
+          if (!kind || kind === 'file' || !el.value || el.hasAttribute('data-wxmask')) continue;
+          el.setAttribute('data-wxmask', JSON.stringify(PROPS.map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)])));
+          el.style.setProperty('-webkit-text-security', 'disc', 'important');
+          el.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
+          el.style.setProperty('color', 'transparent', 'important');
+          el.style.setProperty('text-shadow', 'none', 'important');
+          count += 1;
+        }
+      }
+      return String(count);
+    }
+    let left = 0;
+    for (const d of docs) {
+      for (const el of d.querySelectorAll('[data-wxmask]')) {
+        try {
+          for (const [p, v, pr] of JSON.parse(el.getAttribute('data-wxmask') || '[]')) {
+            if (v) el.style.setProperty(p, v, pr); else el.style.removeProperty(p);
+          }
+        } catch (e) {}
+        el.removeAttribute('data-wxmask');
+      }
+      left += d.querySelectorAll('[data-wxmask]').length;
+    }
+    return String(left);
+    """#
+
+    /// 第 204 条：每个子框架（iframe）的文档一建好就向 App 报到（`Navigation.subframes` 记下它），截图前好在每个框架里都跑一遍遮挡。
+    /// 在 App 专用环境里跑，网页自己的脚本看不到 `wxFrame`。主页面不用报到。
+    static let frameCheckInName = "wxFrame"
+    private static let frameCheckInScript = "if (window !== window.top) { try { window.webkit.messageHandlers.wxFrame.postMessage(''); } catch (e) {} }"
+    /// 一个网页最多记多少个报到过的子框架：同一个框架换一次内容就多报到一次（WKFrameInfo 认不出是同一个，重复的跑两遍也没事），
+    /// 已经没了的框架在截图时去掉；超过这个数先丢最早的。
+    static let maxTrackedFrames = 200
+
     private static let actionScript = #"""
     const el = ref ? document.querySelector('[data-wxref="' + ref + '"]') : null;
     const needsElement = action === 'click' || action === 'type' || action === 'select' || action === 'press_enter' || action === 'inspect';
     if (needsElement && !el) return JSON.stringify({ error: 'element_not_found' });
     const clean = (s) => (s || '').replace(/\s+/g, ' ').trim();
     const attr = (e, n) => String((e && e.getAttribute && e.getAttribute(n)) || '');
-    const formHasPassword = (e) => { const f = e && e.closest ? e.closest('form') : null; return !!(f && f.querySelector('input[type="password"]')); };
+    const formHasPassword = (e) => { const f = e && e.closest ? e.closest('form') : null; return !!(f && f.querySelector('input[type="password"], input[autocomplete~="current-password"], input[autocomplete~="new-password"]')); };
     const isFile = (e) => e && e.tagName && e.tagName.toLowerCase() === 'input' && e.type === 'file';
     const fire = (e, type) => e.dispatchEvent(new Event(type, { bubbles: true }));
     if (action === 'inspect') {
@@ -3070,8 +3205,10 @@ final class WebBrowserTool: NSObject, ObservableObject {
     // MARK: 导航代理：每一次跳转都按字面再查一遍（不解析域名）；不下载；弹窗只在接手时给用户看；不开新窗口；HTTP 认证只让用户自己填；唤起别的 App 先问
 
     @MainActor
-    final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Navigation: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         var onFinish: (@MainActor (Result<Void, Error>) -> Void)?
+        /// 第 204 条：报到过的子框架（iframe），截图前在每个里面都跑一遍遮挡（见 `frameCheckInScript`、`runSensitiveMask`）。
+        var subframes: [WKFrameInfo] = []
         var blockedReason: String?
         /// 这个页面属于哪个对话（查这次对话同意过哪些数字地址）。
         var sessionID: UUID?
@@ -3264,6 +3401,14 @@ final class WebBrowserTool: NSObject, ObservableObject {
                 }
                 takeoverPresenter?.pageDidChange()
                 onFinish?(.failure(error)); onFinish = nil
+            }
+        }
+
+        nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            MainActor.assumeIsolated {
+                guard message.name == WebBrowserTool.frameCheckInName, !message.frameInfo.isMainFrame else { return }
+                if subframes.count >= WebBrowserTool.maxTrackedFrames { subframes.removeFirst() }
+                subframes.append(message.frameInfo)
             }
         }
 
@@ -3715,11 +3860,31 @@ extension WebBrowserTool {
         return result
     }
 
-    /// 在网页的 App 专用环境（不是网页自己的脚本环境）里跑一段脚本，拿回一个字符串。
-    private func pageCall(_ script: String, _ arguments: [String: Any], on webView: WKWebView,
+    /// 第 204 条：在主页面（连同它够得着的同源 iframe）和每个报到过的子框架里跑一遍遮挡 / 恢复脚本，分别加起来。
+    /// 子框架已经没了（invalidFrameTarget）就从登记里去掉、不算失败；别处跑失败了照样把其余的跑完，最后返回 nil（遮挡时 = 不截）。
+    private func runSensitiveMask(_ mode: String, on page: Page) async -> (main: Int, subframes: Int)? {
+        var failed = false
+        var main = 0, subframes = 0
+        switch await pageCall(Self.sensitiveMaskScript, ["mode": mode], on: page.webView) {
+        case let .success(value): main = Int(value) ?? 0
+        case .failure: failed = true
+        }
+        for frame in page.navigation.subframes {
+            // 子框架给 3 秒（脚本很小；卡住的广告框架不能拖住截图 20 秒）。
+            switch await pageCall(Self.sensitiveMaskScript, ["mode": mode], on: page.webView, frame: frame, timeout: 3) {
+            case let .success(value): subframes += Int(value) ?? 0
+            case let .failure(failure) where failure.code == "frame_gone": page.navigation.subframes.removeAll { $0 === frame }
+            case .failure: failed = true
+            }
+        }
+        return failed ? nil : (main, subframes)
+    }
+
+    /// 在网页的 App 专用环境（不是网页自己的脚本环境）里跑一段脚本，拿回一个字符串。`frame` 不填就是主页面。
+    private func pageCall(_ script: String, _ arguments: [String: Any], on webView: WKWebView, frame: WKFrameInfo? = nil,
                           timeout: TimeInterval = WebBrowserPolicy.scriptTimeout) async -> Result<String, DownloadFailure> {
         let outcome = await JavaScriptSandbox.withTimeout(seconds: timeout) { finish in
-            webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .defaultClient) { result in
+            webView.callAsyncJavaScript(script, arguments: arguments, in: frame, in: .defaultClient) { result in
                 switch result {
                 case let .success(value): finish(Result<String, Error>.success((value as? String) ?? ""))
                 case let .failure(error): finish(Result<String, Error>.failure(error))
@@ -3728,7 +3893,12 @@ extension WebBrowserTool {
         }
         switch outcome {
         case let .finished(.success(value)): return .success(value)
-        case let .finished(.failure(error)): return .failure(DownloadFailure(code: "script_failed", message: "页面脚本出错：\((error as NSError).localizedDescription.prefix(160))"))
+        case let .finished(.failure(error)):
+            let nsError = error as NSError
+            if nsError.domain == WKError.errorDomain, nsError.code == WKError.javaScriptInvalidFrameTarget.rawValue {
+                return .failure(DownloadFailure(code: "frame_gone", message: "这个框架已经不在了。"))
+            }
+            return .failure(DownloadFailure(code: "script_failed", message: "页面脚本出错：\(nsError.localizedDescription.prefix(160))"))
         case .timedOut: return .failure(DownloadFailure(code: "timeout", message: "网页太久没回应。"))
         case .cancelled: return .failure(DownloadFailure(code: "cancelled", message: "用户已停止。"))
         }

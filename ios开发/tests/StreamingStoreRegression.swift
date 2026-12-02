@@ -84,6 +84,49 @@ extension ChatStore {
         return checks
     }
 
+    /// 第 197 条（2026-11-15）：库里这份对话被存成了更新的版本（回答收尾改了工具状态时库里会自己 +1），
+    /// 同时内存这份也改过（版本号同样 +1）。合并时不能再整个跳过，不然之后每次存都被版本检查拒掉，
+    /// 发送报"本地会话状态已变化，本次未发送"。
+    func regressionRevisionRace(sessionID: UUID) async -> [String: Bool] {
+        guard await persistSessionAsync(id: sessionID),
+              let index = sessions.firstIndex(where: { $0.id == sessionID }) else {
+            return ["revision race: baseline save succeeds": false]
+        }
+        let requested = sessions[index]
+        var newer = requested
+        newer.title = requested.title + " durable"
+        touchSession(&newer)
+        let saved = await persistence.saveSessionAsync(newer)
+        guard saved.succeeded, let durable = saved.persistedSession,
+              durable.persistenceRevision > requested.persistenceRevision else {
+            return ["revision race: a newer durable version is written": false]
+        }
+        var current = sessions[index]
+        current.title = requested.title + " memory"
+        touchSession(&current)
+        sessions[index] = current
+        var checks: [String: Bool] = [:]
+        checks["revision race: memory and durable collide before reconcile"] =
+            current.persistenceRevision <= durable.persistenceRevision
+        reconcilePersistedSessionIfNeeded(requested: requested, durable: durable)
+        let adopted = sessions.first(where: { $0.id == sessionID })
+        checks["revision race: memory moves past the durable revision and keeps its edit"] =
+            (adopted?.persistenceRevision ?? 0) > durable.persistenceRevision
+                && adopted?.title == requested.title + " memory"
+        let accepted = await persistSessionAsync(id: sessionID)
+        let reloaded = await persistence.loadSessionAsync(id: sessionID)
+        checks["revision race: the next save is accepted with the in-memory edit"] =
+            accepted && reloaded?.title == requested.title + " memory"
+        if let restoreIndex = sessions.firstIndex(where: { $0.id == sessionID }) {
+            var restored = sessions[restoreIndex]
+            restored.title = requested.title
+            touchSession(&restored)
+            sessions[restoreIndex] = restored
+            _ = await persistSessionAsync(id: sessionID)
+        }
+        return checks
+    }
+
     func regressionPersistedSession(_ id: UUID) async -> ChatSession? {
         await persistence.loadSessionAsync(id: id)
     }

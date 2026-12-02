@@ -3300,23 +3300,43 @@ extension StreamingInteractionRegression {
 
         // 刚压完：原来的真实数 − 压掉的 + 摘要（摘要用压缩请求自己的真实输出）。
         let summary = String(repeating: "摘要：用户问了几轮问题，都是很早以前的事。", count: 6)
-        let reply = StreamingReplayURLProtocol.summaryStream(summary, usage: (9_000, 200))
+        // 第 206 条（11-16 回归抓到）：输入写 0。写了真实输入，这次请求回来会在后台（`finishStreamInBackground`）改粗算的校准比例，
+        // 什么时候改好说不准：`compact` 里算固定部分和下面事后再算可能用的不是同一个比例，差一成。校准另有专门的检查。
+        let reply = StreamingReplayURLProtocol.summaryStream(summary, usage: (0, 200))
         URLProtocol.registerClass(StreamingReplayURLProtocol.self)
         defer { URLProtocol.unregisterClass(StreamingReplayURLProtocol.self) }
         StreamingReplayURLProtocol.configureRequests([reply])
         var compactError = "ok"
         var state: ConversationCompactState?
+        let growingRequest = ChatStore(regressionSessions: [growing]).regressionCompactionRequest(growing, configuration: presend)
         do {
             state = try await engine.compact(session: growing, configuration: presend, apiKey: "offline-unused",
-                                             request: ChatStore(regressionSessions: [growing]).regressionCompactionRequest(growing, configuration: presend))
+                                             request: growingRequest)
         } catch { compactError = "\(error)" }
         var compactedSession = growing
         if let state { compactedSession.storeCompactState(state) }
         let afterCompaction = engine.contextUsage(session: compactedSession, configuration: presend)
-        check(state?.contextAnchorMessageID == growing.messages.last?.id && (state?.contextTokensAfter ?? 0) > 200
-                && (state?.contextTokensAfter ?? .max) < 51_000 - 2_000
+        // 第 206 条（11-16 用户定）：压完 = 固定部分（系统提示、记忆、工具说明）+ 摘要（压缩请求的输出）+ 原样留着的三轮
+        //（压缩前最后一条回答 51,000 − 被压的最后一条 21,000）；这里没有工具，工具目录是 0。
+        let growingFixed = engine.fixedContextTokens(request: growingRequest, session: growing, configuration: presend)
+        let expectedAfter = growingFixed + 200 + (51_000 - 21_000)
+        check(state?.contextAnchorMessageID == growing.messages.last?.id && growingFixed > 500
+                && state?.contextTokensAfter == expectedAfter && expectedAfter < 51_000 - 2_000
                 && afterCompaction.isAnchored && afterCompaction.tokens == state?.contextTokensAfter,
-              "usage: after compacting, usage is the old real number minus what was removed plus the summary (\(state?.contextTokensAfter ?? -1), \(compactError))")
+              "usage: after compacting, usage is the fixed part + the summary + the kept rounds (last real number minus the last compacted answer's) (\(state?.contextTokensAfter ?? -1) vs \(expectedAfter), fixed \(growingFixed), \(compactError))")
+        // 被压的最后一条回答没有真实数：退回 压缩前的真实数 − 压掉的（按发给模型的样子粗算）+ 摘要。
+        var noCoveredNumber = growing
+        noCoveredNumber.messages[1].contextTokenCount = nil
+        StreamingReplayURLProtocol.configureRequests([StreamingReplayURLProtocol.summaryStream(summary, usage: (0, 200))])
+        let fallbackState = try? await engine.compact(
+            session: noCoveredNumber, configuration: presend, apiKey: "offline-unused",
+            request: ChatStore(regressionSessions: [noCoveredNumber]).regressionCompactionRequest(noCoveredNumber, configuration: presend))
+        let removedText = ModelContextTextFormatter(referenceLedger: noCoveredNumber.referenceLedger,
+                                                    activeImageAttachmentIDs: noCoveredNumber.activeBranchImageAttachmentIDs)
+            .transcriptLines(for: Array(noCoveredNumber.messages.prefix(2)))
+        let expectedFallback = 51_000 - ContextTokenEstimator.tokens(removedText, configuration: presend) + 200
+        check(fallbackState?.contextTokensAfter == expectedFallback,
+              "usage: without a real number on the last compacted answer, it falls back to the old number minus the estimated removed part (\(fallbackState?.contextTokensAfter ?? -1) vs \(expectedFallback))")
         // 第 183 条（11-13）：出错、被打断的回答下次照样发给模型，也要算；它记下的数（中途最后算到的）当真实数用；
         // 压缩没收它、它又排在压缩过的消息前面时，数里还含着压掉的，不用。
         var ctxStopped = ChatMessage(role: .assistant, text: "做了一半")
@@ -3487,15 +3507,15 @@ extension StreamingInteractionRegression {
         let midBodies = StreamingReplayURLProtocol.requestBodies()
         check(RegressionToolLoopProbe.lastError == nil && midBodies.count == 5 && midStore.message(id: midAssistant.id)?.text == "都做完了。",
               "usage: mid-turn compaction runs between tool batches and the answer goes on (\(RegressionToolLoopProbe.lastError ?? "ok"); requests \(midBodies.count))")
-        // 第 109 条：压缩写在这条回答的过程行里（三批工具之后），压完是"已压缩"；顶上不再飘横幅。
+        // 第 109 条：压缩写在这条回答的过程行里（三批工具之后），压完是"上下文已压缩"（第 206 条前是"已压缩"）；顶上不再飘横幅。
         let midSegments = midStore.message(id: midAssistant.id)?.processSegments ?? []
         let midCompactionRows = midSegments.filter { $0.kind == .compaction }
         let midCompactionIndex = midSegments.firstIndex { $0.kind == .compaction } ?? -1
         let midLastToolIndex = midSegments.lastIndex { $0.kind == .toolActivity } ?? -1
-        check(midCompactionRows.count == 1 && midCompactionRows.first?.status == .completed && midCompactionRows.first?.text == "已压缩"
+        check(midCompactionRows.count == 1 && midCompactionRows.first?.status == .completed && midCompactionRows.first?.text == "上下文已压缩"
                 && midCompactionIndex > midLastToolIndex && midStore.compactionStatusMessage == nil
-                && accessibilityLabels(in: midWindow).contains("已压缩"),
-              "usage: mid-turn compaction shows as a row in the answer after the tool batches, ending as 已压缩, with no banner on top")
+                && accessibilityLabels(in: midWindow).contains("上下文已压缩"),
+              "usage: mid-turn compaction shows as a row in the answer after the tool batches, ending as 上下文已压缩, with no banner on top")
         screenshot(midWindow, "compaction-row-in-answer")
         func position(_ text: String, _ part: String) -> Int {
             text.range(of: part).map { text.distance(from: text.startIndex, to: $0.lowerBound) } ?? -1
@@ -3531,9 +3551,9 @@ extension StreamingInteractionRegression {
               "usage: the compaction request is its own ledger row (\(midGroups.map { "\($0.kind):\($0.requestCount)" }))")
         let ringSnapshot = midStore.compactionEngine.usageSnapshot(
             session: midStore.regressionSession(midSession.id) ?? midSession, configuration: presend)
-        check(ringSnapshot.usedTokens == 20_040 && ringSnapshot.hasCompacted && ringSnapshot.windowTokens == 100_000
+        check(ringSnapshot.usedTokens == 20_040 && ringSnapshot.compactionCount == 1 && ringSnapshot.windowTokens == 100_000
                 && ringSnapshot.thresholdTokens == 60_000 && ringSnapshot.percentage == 20,
-              "usage: the ring shows the last real number against the window and the line (\(ringSnapshot.usedTokens), \(ringSnapshot.percentage)%)")
+              "usage: the ring shows the last real number against the window and the line, compacted once (\(ringSnapshot.usedTokens), \(ringSnapshot.percentage)%, \(ringSnapshot.compactionCount) 次)")
         screenshot(midWindow, "usage-midturn")
         midWindow.isHidden = true
 
@@ -8019,6 +8039,8 @@ extension StreamingInteractionRegression {
                 <form action="wxtest://site/search" method="get"><input name="q" placeholder="搜索"><button type="submit">搜索</button></form>
                 <form action="wxtest://site/login" method="get"><input name="u" placeholder="用户名"><input type="password" name="p" placeholder="密码"><button type="submit">登录</button></form>
                 <input autocomplete="cc-number" placeholder="卡号"><input type="file" aria-label="选文件">
+                <input autocomplete="current-password" name="password" value="fake-shown-pass" placeholder="显示的密码"><input name="otp" value="654321" placeholder="短信验证码">
+                <label for="pw2">支付密码</label><input id="pw2" name="pin" value="fake-label-pass"><input name="nick" value="plain-nick" placeholder="昵称">
                 <select name="color"><option>红</option><option>绿</option><option>蓝</option></select>
                 <button id="popup" onclick="alert('弹窗'); document.getElementById('note').textContent='弹窗已自动关闭'">弹窗</button><span id="note"></span>
                 <a href="wxtest://site/page2" target="_blank">新窗口</a>
@@ -8105,6 +8127,18 @@ extension StreamingInteractionRegression {
               && card?["sensitive"] as? String == "payment" && file?["sensitive"] as? String == "file"
               && (select?["options"] as? [String]) == ["红", "绿", "蓝"],
               "browser: elements list has links, inputs, the password/card/file boxes marked sensitive (no value) and the select with options (\(elements.count))")
+        // 第 204 条（Codex 审核 C1）：显示出来的密码框（type=text + autocomplete=current-password）、验证码框、label 写着"密码"的框，值都不给；普通框照旧给。
+        let shownPassword = elements.first { ($0["placeholder"] as? String) == "显示的密码" }
+        let otpBox = elements.first { ($0["placeholder"] as? String) == "短信验证码" }
+        let labelledPassword = elements.first { ($0["name"] as? String) == "pin" }
+        let nickBox = elements.first { ($0["placeholder"] as? String) == "昵称" }
+        let elementsJSON = String(data: (try? JSONSerialization.data(withJSONObject: elements)) ?? Data(), encoding: .utf8) ?? ""
+        check(shownPassword?["sensitive"] as? String == "password" && shownPassword?["value"] == nil
+              && otpBox?["sensitive"] as? String == "otp" && otpBox?["value"] == nil
+              && labelledPassword?["sensitive"] as? String == "password" && labelledPassword?["value"] == nil
+              && nickBox?["value"] as? String == "plain-nick" && nickBox?["sensitive"] == nil
+              && !elementsJSON.contains("fake-shown-pass") && !elementsJSON.contains("654321") && !elementsJSON.contains("fake-label-pass"),
+              "browser 204: a shown password box, an OTP box and a box labelled 密码 are marked sensitive with no value; a plain box still gives its value (shown \(shownPassword?["sensitive"] ?? "nil"), otp \(otpBox?["sensitive"] ?? "nil"), label \(labelledPassword?["sensitive"] ?? "nil"), nick \(nickBox?["value"] ?? "nil"))")
         let page2 = await browse(act, ["actions": [["action": "click", "ref": ref(index, text: "下一页")]]])
         check(page2["ok"] as? Bool == true && (page2["url"] as? String)?.hasSuffix("page2") == true && ((page2["text"] as? String) ?? "").contains("到了第二页")
               && (page2["actions_done"] as? [String])?.count == 1,
@@ -8313,6 +8347,14 @@ extension StreamingInteractionRegression {
         let aiTabsOnOther = aiTabs(), borderOnOther = borderShown()
         if let tabsWindow = tabsController?.view.window { screenshot(tabsWindow, "browser-tabs-ai-other") }
         if let aiPage { tabsController?.select(pageID: aiPage.id) }
+        // 第 204 条（11-15 晚）：全屏看着时截图，先盖一张定格画面，遮挡、截图、恢复都在它下面做；截完揭开，网页上不留东西。
+        await pause(300)
+        let coverHost = aiPage?.webView.superview
+        let hostViewsBefore = coverHost?.subviews.count ?? -1
+        let watchShot = await WebBrowserTool.shared.debugSnapshot(sessionID: third)
+        let hostViewsAfter = coverHost?.subviews.count ?? -2
+        check(watchShot && WebBrowserTool.lastSnapshotCovered && hostViewsBefore == hostViewsAfter && WebBrowserTool.lastSnapshotMaskLeftovers == 0,
+              "pages 204: a screenshot while the user watches full screen is taken under a frozen cover that is removed afterwards (covered \(WebBrowserTool.lastSnapshotCovered), views \(hostViewsBefore) → \(hostViewsAfter), masked \(WebBrowserTool.lastSnapshotMaskedCount), \(WebBrowserTool.lastSnapshotMaskMillis) ms; \(WebBrowserTool.lastSnapshotError ?? "no error"))")
         BrowserLiveWindow.shared.answerDidFinish(sessionID: third)
         await pause(300)
         let aiTabsAfterAnswer = aiTabs(), borderAfterAnswer = borderShown()
@@ -8948,6 +8990,8 @@ extension StreamingInteractionRegression {
               && sensitive("type", insp(tag: "input", type: "text", meta: "卡号"), "example.com") == .payment
               && sensitive("type", insp(tag: "input", type: "text", meta: "one-time-code"), "example.com") == .otp
               && sensitive("type", insp(tag: "input", type: "text", meta: "短信验证码"), "example.com") == .otp
+              && sensitive("type", insp(tag: "input", type: "text", meta: "password current-password"), "example.com") == .password
+              && sensitive("type", insp(tag: "input", type: "text", meta: "登录密码"), "example.com") == .password
               && sensitive("click", insp(label: "登录", formHasPassword: true), "example.com") == .loginForm
               && sensitive("press_enter", insp(tag: "input", type: "text", inForm: true, formHasPassword: true), "example.com") == .loginForm
               && sensitive("click", insp(label: "立即支付"), "example.com") == .payButton
@@ -9077,6 +9121,7 @@ extension StreamingInteractionRegression {
             ctx.beginPage()
             ("PDF sample hello" as NSString).draw(at: CGPoint(x: 20, y: 20), withAttributes: [.font: UIFont.systemFont(ofSize: 16)])
         }
+        // 第 204 条那个"显示的密码"框放在最后：前面元素的编号（e4 密码、e8 立即支付、e9 删除）下面写死在模型回放里，插在中间会错位（11-15 晚卡过一次）。
         WebBrowserTool.testPages = [
             "wxtest://shop/index": page("假商店", """
                 <h1>假商店</h1><p>这是商店首页。</p>
@@ -9090,7 +9135,16 @@ extension StreamingInteractionRegression {
                 <a href="wxtest://shop/doc.txt">说明文本</a>
                 <a href="wxtest://shop/doc.pdf">说明 PDF</a>
                 <a href="wxtest://shop/blob.bin">二进制</a>
+                <input autocomplete="current-password" value="fake-shown-pass" placeholder="显示的密码">
                 """),
+            // 第 204 条（11-15 晚）：iframe 里的框。跨域的（wxtest://pay）靠报到的子框架逐个遮；网页脚本写进 about:blank iframe 的由主页面那次够着。
+            "wxtest://shop/frames": page("嵌着付款框", """
+                <p>付款</p><input autocomplete="current-password" value="fake-shown-pass" placeholder="显示的密码">
+                <iframe id="pay" src="wxtest://pay/card" width="320" height="90"></iframe>
+                <iframe id="inner" width="320" height="60"></iframe>
+                <script>document.getElementById('inner').contentDocument.body.innerHTML = '<input name="pin" placeholder="支付密码" value="fake-inner-pass">';</script>
+                """),
+            "wxtest://pay/card": page("卡号框", "<input autocomplete=\"cc-number\" value=\"4111111111111111\" placeholder=\"卡号\">"),
             "wxtest://shop/search?q=x": page("搜索结果", "<p>搜到了</p>"),
             "wxtest://shop/pic.png": ("image/png", png),
             "wxtest://shop/doc.txt": ("text/plain", Data("这是说明文本的内容 line two".utf8)),
@@ -9242,6 +9296,30 @@ extension StreamingInteractionRegression {
         check(decode(screenshotResult)["ok"] as? Bool == true && screenshotResult.media?.mimeType == "image/jpeg" && (screenshotResult.media?.byteCount ?? 0) > 500
               && WebBrowserTool.completedText(decode(screenshotResult)).contains("截图"),
               "takeover images: web_page_screenshot returns a JPEG of the page (\(screenshotResult.media?.byteCount ?? 0) bytes; \(WebBrowserTool.lastSnapshotError ?? "no error"))")
+        // 第 204 条：截图前盖住了"显示的密码"那个有值的框，截完全部恢复。
+        check(WebBrowserTool.lastSnapshotMaskedCount >= 1 && WebBrowserTool.lastSnapshotMaskLeftovers == 0,
+              "takeover images 204: the screenshot masks filled password/OTP/card boxes first and restores them afterwards (masked \(WebBrowserTool.lastSnapshotMaskedCount), left \(WebBrowserTool.lastSnapshotMaskLeftovers))")
+        // 第 204 条（11-15 晚）：iframe 里的框也盖；截完都恢复。拿掉跨域那个 iframe 后，旧登记报"框架不在了"，去掉后照样能截。
+        let framesOpen = decode(await browse(open, ["url": "wxtest://shop/frames"]))
+        await pause(300)
+        let framesPage = browser.currentPage(in: sessionID)
+        let registeredHosts = framesPage?.navigation.subframes.map { $0.securityOrigin.host } ?? []
+        let framesShot = await browse(ToolDefinition.webPageScreenshot.name, [:])
+        let framesMain = WebBrowserTool.lastSnapshotMaskedCount, framesSub = WebBrowserTool.lastSnapshotMaskedInSubframes
+        let framesLeft = WebBrowserTool.lastSnapshotMaskLeftovers, framesMillis = WebBrowserTool.lastSnapshotMaskMillis
+        let framesElements = String(describing: framesOpen["elements"] ?? "")
+        check(framesOpen["ok"] as? Bool == true && framesShot.media?.mimeType == "image/jpeg" && registeredHosts.contains("pay")
+                && framesMain == 2 && framesSub == 1 && framesLeft == 0 && !WebBrowserTool.lastSnapshotCovered
+                && !framesElements.contains("4111111111111111") && !framesElements.contains("fake-inner-pass"),
+              "takeover images 204: boxes inside a cross-origin iframe and a script-filled same-origin iframe are masked too, then restored (registered \(registeredHosts), main \(framesMain), subframes \(framesSub), left \(framesLeft), \(framesMillis) ms; \(WebBrowserTool.lastSnapshotError ?? "no error"))")
+        _ = try? await framesPage?.webView.evaluateJavaScript("document.getElementById('pay').remove(); 1")
+        await pause(300)
+        let framesBeforePrune = framesPage?.navigation.subframes.count ?? -1
+        let framesShotAgain = await browse(ToolDefinition.webPageScreenshot.name, [:])
+        let framesAfterPrune = framesPage?.navigation.subframes.count ?? -1
+        check(framesShotAgain.media?.mimeType == "image/jpeg" && framesAfterPrune < framesBeforePrune && WebBrowserTool.lastSnapshotMaskedInSubframes == 0
+                && WebBrowserTool.lastSnapshotMaskedCount == 2 && WebBrowserTool.lastSnapshotMaskLeftovers == 0,
+              "takeover images 204: an iframe that is gone is dropped from the list and the screenshot still works (frames \(framesBeforePrune) → \(framesAfterPrune), main \(WebBrowserTool.lastSnapshotMaskedCount), subframes \(WebBrowserTool.lastSnapshotMaskedInSubframes); \(WebBrowserTool.lastSnapshotError ?? "no error"))")
         let fileImage = await browse(ToolDefinition.webPageReadFile.name, ["url": "wxtest://shop/pic.png"])
         check(decode(fileImage)["kind"] as? String == "image" && fileImage.media?.isBrowserImage == true, "takeover read file: an image attachment is handed to an image-capable model")
         browser.callContext = WebBrowserTool.CallContext(sessionID: sessionID, toolCallID: "t", assistantID: nil, imagesAllowed: false)
@@ -11073,16 +11151,17 @@ extension StreamingInteractionRegression {
         let root = UIWindow(windowScene: scene)
         // 10-31 加了"常见问题"一行，1000 高时"关于"排到屏幕外、列表没排出来，窗口加高；11-01 又加了"定位保活"一组，再加高
         // （11-11 第 173 条改叫"后台与提醒"）。
-        root.frame = CGRect(x: 0, y: 0, width: width, height: 1_320)
+        // 11-15 第 202 条最下面加了"网页版协议"一组，再加高。
+        root.frame = CGRect(x: 0, y: 0, width: width, height: 1_560)
         root.rootViewController = UIHostingController(rootView: SettingsView(store: pageStore).preferredColorScheme(.light))
         root.makeKeyAndVisible()
         await pause(900)
         let rootLabels = accessibilityLabels(in: root)
-        let rows = ["模型配置", "外观", "首页", "记忆与上下文", AdvancedTools.displayName, "后台与提醒", "用量统计", "高级设置", "Q&A", "关于"]
+        let rows = ["模型配置", "外观", "首页", "记忆与上下文", AdvancedTools.displayName, "后台与提醒", "用量统计", "高级设置", "Q&A", "关于", "网页版协议"]
         let rowIndices = rows.map { row in rootLabels.firstIndex { $0.hasPrefix(row) } ?? -1 }
         check(!rowIndices.contains(-1) && rowIndices == rowIndices.sorted() && !rootLabels.contains { $0.hasPrefix("系统设置") }
                 && !rootLabels.contains { $0.hasPrefix("默认模型") },
-              "settings reorg: the settings root lists 模型配置 / 外观 / 首页 / 记忆与上下文 / Agent / 后台与提醒 / 用量 / 高级 / Q&A / 关于 in order, no 系统设置 (\(rowIndices))")
+              "settings reorg: the settings root lists 模型配置 / 外观 / 首页 / 记忆与上下文 / Agent / 后台与提醒 / 用量 / 高级 / Q&A / 关于 / 网页版协议 in order, no 系统设置 (\(rowIndices))")
         screenshot(root, "reorg-settings-root")
         root.overrideUserInterfaceStyle = .dark
         root.rootViewController = UIHostingController(rootView: SettingsView(store: pageStore).preferredColorScheme(.dark))
@@ -16386,10 +16465,17 @@ extension StreamingInteractionRegression {
         screenshot(manualWindow, "compaction-manual-done")
         URLProtocol.unregisterClass(StreamingReplayURLProtocol.self)
         check(runningNotice?.text == "正在压缩对话…" && runningNotice?.status == .running && runningLabels.contains("正在压缩对话…")
-                && doneNotice?.text == "已压缩" && doneNotice?.status == .completed && doneLabels.contains("已压缩")
+                && doneNotice == nil && doneLabels.contains("上下文已压缩") && !doneLabels.contains("正在压缩对话…")
                 && manualStore.compactionStatusMessage == nil
                 && manualStore.regressionSession(manualSession.id)?.activeCompactState != nil,
-              "cache batch: manual compaction shows 正在压缩对话… then 已压缩 at the bottom of the chat, no banner (\(doneNotice?.text ?? "nil"))")
+              "cache batch: manual compaction shows 正在压缩对话… then 上下文已压缩 in the same place, no banner (\(doneNotice?.text ?? "nil"))")
+        // 第 206 条：压成了记在对话里，压在开始压缩时最后一条消息下面；存盘再读回来还在（重开 App 也在），压缩次数 1。
+        let markedSession = manualStore.regressionSession(manualSession.id)
+        let reloadedMarks = markedSession.flatMap { try? JSONEncoder().encode($0) }
+            .flatMap { try? JSONDecoder().decode(ChatSession.self, from: $0) }?.compactionMarks
+        check(markedSession?.compactionMarks == [manualSession.messages.last!.id] && reloadedMarks == markedSession?.compactionMarks
+                && markedSession?.compactionMarkerCount == 1,
+              "cache batch: the 上下文已压缩 row is kept under the last message and survives a save and reload (\(markedSession?.compactionMarks.count ?? -1), reloaded \(reloadedMarks?.count ?? -1))")
         manualWindow.isHidden = true
 
         // 10. 渲染看样子（第 106、109 条）：写完的回答收成一行、压缩那一行不收；正在写的回答里压缩那一行在转。
@@ -16426,9 +16512,10 @@ extension StreamingInteractionRegression {
         await pause(1_200)
         let renderLabels = accessibilityLabels(in: renderWindow)
         screenshot(renderWindow, "compaction-and-fold")
-        check(renderLabels.contains { $0.hasPrefix("展开思考") && $0.contains("执行工具 4 次") } && renderLabels.contains("已压缩")
-                && renderLabels.contains("正在压缩对话…"),
-              "cache batch: a finished answer folds but keeps its 已压缩 row; a running compaction row spins in the answer being written (\(renderLabels.filter { $0.contains("压缩") || $0.contains("展开") }))")
+        // 第 206 条：以前存下的"已压缩"显示成"上下文已压缩"；压缩次数只数压完的那行（转着的不算）。
+        check(renderLabels.contains { $0.hasPrefix("展开思考") && $0.contains("执行工具 4 次") } && renderLabels.contains("上下文已压缩")
+                && !renderLabels.contains("已压缩") && renderLabels.contains("正在压缩对话…") && renderSession.compactionMarkerCount == 1,
+              "cache batch: a finished answer folds but keeps its 上下文已压缩 row (old 已压缩 shown the new way); a running compaction row spins in the answer being written (\(renderLabels.filter { $0.contains("压缩") || $0.contains("展开") }))")
         // 第 110 条：进行中的字在呼吸——"正在压缩对话…"和"正在思考"各盖一层纱，写完的那条一层都没有；
         // 纱的透明度在 1.6 秒里采到浓淡两头（技术原则第 30 条）。
         let veils = breathingVeils(in: renderWindow)
@@ -17270,17 +17357,23 @@ extension StreamingInteractionRegression {
                 && byName["mathjs"]?.translatedLicenseIDs == ["Apache-2.0"],
               "legal: every notice gets a Chinese reference translation in the order its license names them (untranslated \(untranslated.prefix(3)), missing \(missingText))")
 
-        // 2. 两份原文能读到（11-01 第 138 条加过《后台保活说明》，11-11 第 173 条随定位保活拿掉；两份写明只提供软件、
-        // 不提供互联网信息服务）；同意 / 撤回存得住（测完放回原样）。
+        // 2. 两份原文能读到（11-01 第 138 条加过《后台保活说明》，11-11 第 173 条随定位保活拿掉；两份写明只提供软件）；
+        // 第 202 条（11-15）：为 App 备案设了网站 example.com，不再写"未设立服务器""不提供互联网信息服务"，隐私政策有"本网站的访问日志"，同意版本 4。
+        // 同意 / 撤回存得住（测完放回原样）。
         let policy = PrivacyConsent.Document.privacyPolicy.text
         let agreement = PrivacyConsent.Document.userAgreement.text
-        check(policy.hasPrefix("# 隐私政策") && policy.contains("我们不收集您的个人信息") && policy.contains("撤回同意") && policy.contains("服务提供方")
-                && policy.contains("- **通知**") && policy.contains("不提供互联网信息服务") && !policy.contains("后台模式")
+        check(policy.hasPrefix("# 隐私政策") && policy.contains("本应用不收集您的个人信息") && policy.contains("撤回同意") && policy.contains("服务提供方")
+                && policy.contains("- **通知**") && policy.contains("example.com") && policy.contains("### 本网站的访问日志")
+                && policy.contains("保存六个月") && policy.contains("## 八、您的权利") && policy.contains("## 九、信息安全")
+                && policy.contains("### （四）应用内购买") && !policy.contains("申报为“用户内容”") && !policy.contains("不会发出任何网络请求")
+                && !policy.contains("未设立服务器") && !policy.contains("不提供互联网信息服务") && !policy.contains("后台模式")
                 && !policy.contains("- **定位**") && !policy.contains("后台保活说明")
                 && agreement.hasPrefix("# 用户协议") && agreement.contains("开源声明") && agreement.contains("我已阅读并同意")
-                && agreement.contains("不提供互联网信息服务") && !agreement.contains("后台保活说明")
-                && PrivacyConsent.Document.allCases == [.userAgreement, .privacyPolicy] && PrivacyConsent.currentVersion == 3,
-              "legal: the two documents load from the bundle in order (user agreement, privacy policy), say software only, no OpenAI background mode, consent version 3")
+                && agreement.contains("example.com") && agreement.contains("网页版协议") && agreement.contains("## 四、应用内购买") && !agreement.contains("未设立服务器")
+                && !agreement.contains("不提供互联网信息服务") && !agreement.contains("后台保活说明")
+                && PrivacyConsent.Document.allCases == [.userAgreement, .privacyPolicy] && PrivacyConsent.currentVersion == 4
+                && LegalWebsite.url.absoluteString == "https://example.com/",
+              "legal: the two documents load from the bundle in order (user agreement, privacy policy), say software only, describe the filing website example.com and its access logs, no OpenAI background mode, consent version 4")
         let defaults = UserDefaults.standard
         let savedVersion = defaults.object(forKey: PrivacyConsent.versionKey)
         let savedDate = defaults.object(forKey: PrivacyConsent.dateKey)
@@ -17309,7 +17402,7 @@ extension StreamingInteractionRegression {
                 && AppSettings.defaults.configurations.isEmpty && AppSettings.defaults.activeConfigurationID == nil,
               "legal: after withdrawal no provider request goes out, agreeing again restores it; memory is off by default; a fresh install has no model configuration")
         check(policy.contains("默认关闭，在“设置 → 记忆与上下文”中开启后才会记录") && policy.contains("撤回后，本应用将立即停止全部正在进行的请求")
-                && policy.contains("上述“不收集”是指您的信息不会发送给我们") && !policy.contains("默认开启")
+                && policy.contains("上述“不收集”是指您通过本应用产生的信息不会发送给我们") && !policy.contains("默认开启")
                 && HelpFAQ.shared.groups.flatMap(\.questions).contains { $0.answer.contains("长期记忆默认关闭") },
               "legal: the policy and FAQ say memory is off by default, withdrawal stops every request, and what 不收集 means")
         defaults.set(savedVersion, forKey: PrivacyConsent.versionKey)
@@ -17325,7 +17418,8 @@ extension StreamingInteractionRegression {
         check(faq.groups.count == 9 && faqQuestions.count >= 50 && faqQuestions.allSatisfy { !$0.title.isEmpty && !$0.answer.isEmpty }
                 && Set(faqQuestions.map(\.id)).count == faqQuestions.count && faq.groups.first?.title == "开始使用"
                 && faqQuestions.contains { $0.title == "什么是 API Key？" && $0.answer.hasPrefix("API Key 可以理解成") }
-                && faqQuestions.contains { $0.title == "App 会把我的数据传到你们的服务器吗？" && $0.answer.contains("没有服务器") }
+                && faqQuestions.contains { $0.title == "App 会把我的数据传到你们的服务器吗？" && $0.answer.contains("不经过我们的服务器")
+                    && $0.answer.contains("example.com") }
                 && faqQuestions.contains { $0.title == "会开源吗？" }
                 && internalWords.isEmpty,
               "legal: the FAQ loads 9 groups and 50+ questions (incl. 不传服务器 and 开源 from 11-01) with answers and no internal numbers or dates (groups \(faq.groups.count), questions \(faqQuestions.count), internal \(internalWords.prefix(3)))")
@@ -17408,7 +17502,8 @@ extension StreamingInteractionRegression {
         var agreedTimes = 0
         await show(PrivacyConsentView { agreedTimes += 1 }, "legal-consent")
         let consentText = has("用户协议与隐私政策") && has("同意并继续") && has("《隐私政策》") && has("《用户协议》") && !has("后台保活说明")
-            && has("不提供互联网信息服务") && has("不同意") && has("本应用没有服务器，您的数据只保存在本设备上。") && !has("**")
+            && !has("不提供互联网信息服务") && has("example.com") && has("不同意")
+            && has("本应用的各项功能均不经过我们的服务器，您的数据只保存在本设备上。") && !has("**")
         func agreeButton() -> NSObject? { accessibilityElements(in: window, label: "同意并继续").first }
         let lockedAtStart = agreeButton()?.accessibilityTraits.contains(.notEnabled) == true
         _ = agreeButton()?.accessibilityActivate()
@@ -17475,14 +17570,19 @@ extension StreamingInteractionRegression {
         check(Bundle.main.developmentLocalization == "zh-Hans" && Bundle.main.preferredLocalizations.first == "zh-Hans" && has("2026年11月1日"),
               "legal: the app is declared Simplified Chinese and a date picker shows 2026年11月1日 (dev \(Bundle.main.developmentLocalization ?? "nil"), preferred \(Bundle.main.preferredLocalizations))")
         await show(NavigationStack { PrivacySettingsPage(store: store) }, "legal-privacy-settings")
-        check(has("撤回同意") && has("隐私政策") && has("用户协议") && !has("后台保活说明"), "legal: 隐私与协议 shows the two documents and the withdraw button")
+        // 第 202 条加了网站那段，"撤回同意"排到了屏幕下面（列表懒排查不到）：两份协议在顶上查，按钮滚到底再查。
+        let privacyDocsShown = has("隐私政策") && has("用户协议") && !has("后台保活说明")
         // 第 144 条：最上面白话说数据在哪。
-        check(has("您的数据在哪") && has("本应用没有后端，也没有服务器") && has("不会收集，也不会上传给我们") && has("不经过我们"),
-              "legal: 隐私与协议 starts with a plain note that there is no server and everything stays on the device")
+        // 第 202 条：改说"各项功能均不经过我们的服务器"，另有一段说明为备案设立的网站。
+        check(has("您的数据在哪") && has("本应用的各项功能均不经过我们的服务器") && has("不会收集，也不会上传给我们") && has("不经过我们")
+                && has("example.com") && !has("没有后端"),
+              "legal: 隐私与协议 starts with a note that no feature goes through our server, everything stays on the device, and explains the filing website")
+        await scrollToBottom()
+        check(privacyDocsShown && has("撤回同意") && !has("后台保活说明"), "legal: 隐私与协议 shows the two documents and the withdraw button")
         await show(NavigationStack { LegalDocumentPage(document: .privacyPolicy) }, "legal-privacy-policy")
         let policyTop = has("在阅读全文前") && has("一、本应用的服务方式与本政策的适用范围")
         await scrollToBottom()
-        check(policyTop && has("十一、联系我们"), "legal: the privacy policy page renders headings and text down to the end (top \(policyTop))")
+        check(policyTop && has("十三、联系我们"), "legal: the privacy policy page renders headings and text down to the end (top \(policyTop))")
         window.isHidden = true
     }
 }

@@ -108,8 +108,13 @@ if (sourceProject === project) {
     '\nprivate let polishTableSource = ###"""\n' + fs.readFileSync(path.join(project, 'tests/Fixtures/table-polish-original.md'), 'utf8') + '\n"""###\n' +
     '\nprivate let polishChemicalSource = ###"""\n' + fs.readFileSync(path.join(project, 'tests/Fixtures/chemical-polish-original.md'), 'utf8') + '\n"""###\n');
   const bubblePath = path.join(output, 'Wenxia/Views/MessageBubble.swift');
-  fs.writeFileSync(bubblePath, fs.readFileSync(bubblePath, 'utf8').replace(
-    '    }\n\n    private func cell(\n', '        .background(PolishGridProbe())\n    }\n\n    private func cell(\n'));
+  // 第 207 条（11-16，拆 MessageBubble.swift 之前）：找不到就报错，不再悄悄跳过——表格那段搬去别的文件后，
+  // 这里要跟着改目标文件，否则 polish 组的网格探针没插上、检查白白通过。
+  const polishAnchor = '    }\n\n    private func cell(\n';
+  const polishSource = fs.readFileSync(bubblePath, 'utf8');
+  if (polishSource.split(polishAnchor).length - 1 !== 1) throw new Error('PolishGridProbe anchor not found exactly once');
+  fs.writeFileSync(bubblePath, polishSource.replace(
+    polishAnchor, '        .background(PolishGridProbe())\n    }\n\n    private func cell(\n'));
   // Observe the actual production transition without exposing test hooks in the app.
   const chatPath = path.join(output, 'Wenxia/Views/ChatView.swift');
   let chat = fs.readFileSync(chatPath, 'utf8');
