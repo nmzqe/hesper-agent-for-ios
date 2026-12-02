@@ -91,7 +91,8 @@ enum ChemicalTablePolishRegression {
     }
 }
 
-private struct PolishGridProbe: UIViewRepresentable {
+// 第 207 条第 3 步（11-16）：表格搬去 MarkdownTableViews.swift，探针插在那里，所以这里不能再是 private。
+struct PolishGridProbe: UIViewRepresentable {
     func makeUIView(context: Context) -> Probe { Probe() }
     func updateUIView(_ view: Probe, context: Context) {}
     final class Probe: UIView {

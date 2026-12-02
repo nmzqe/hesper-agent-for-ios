@@ -1,137 +1,170 @@
 <p align="center">
-  <img src="文档/截图/icon.png" width="128" height="128" alt="Hesper 图标">
+  <img src="文档/截图/icon.png" width="128" height="128" alt="Hesper icon">
 </p>
 
 <h1 align="center">Hesper</h1>
 
 <p align="center">
-  <b>AI 不该只会聊天。</b><br>
-  改表格、写文档、查网页、算数据、画图、定闹钟，说完就动手，做完给你看。动手之前，先问过你。
+  原生 iOS 的 AI 助手与 Agent 客户端，使用你自己配置的模型服务。<br>
+  A native iOS AI assistant and agent client that works with the model service you configure.
 </p>
 
 <p align="center">
-  iPhone 上的 AI 助手 · 接你自己的模型 · 开发者没有服务器 · GPL-3.0 开源
+  iOS 17+ · Swift / SwiftUI · 无后端服务 No backend · GPL-3.0-or-later
 </p>
 
 <p align="center">
-  <a href="https://apps.apple.com/cn/app/id6830583336">App Store：Hesper Agent</a> ·
-  <a href="#自己编译">自己编译</a> ·
-  <a href="THIRD-PARTY-NOTICES.md">开源组件与致谢</a> ·
-  <a href="#english">English</a>
+  <a href="#中文">中文</a> · <a href="#english">English</a>
 </p>
 
-## App Store 上的 Hesper Agent
+本页先是中文说明，后面是完整的英文翻译，两部分内容相同。App 界面和项目文档目前只有中文。
 
-App Store 上的 **Hesper Agent** 就是用这个仓库的代码做的，和这个仓库是**同一个作者**。不想自己编译，直接去 App Store 下载就行（目前在中国区上架）：
+This page is in Chinese first, followed by a complete English translation with the same content. The app UI and the project documentation are currently in Chinese only.
 
-**[App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)**
-
-- 基础对话、长期记忆、生图免费用。
-- 「Agent 模式」（运行代码和画图、小部件和小游戏、浏览器、对话文件夹、提醒和闹钟、跨对话搜索）在 App 里一次性购买，永久使用。买它就是对作者最直接的支持。
-- 需要自备 API Key，费用由你选的服务商收取。
-
-## 截图
-
-| | |
+| 中文目录 | English contents |
 | --- | --- |
-| ![说一句，做个游戏、画幅画](文档/截图/01.jpg) | ![画面还能动起来](文档/截图/02.jpg) |
-| ![改文件、算数据，交给它](文档/截图/03.jpg) | ![合同、报价单，它读得懂](文档/截图/04.jpg) |
-| ![说一句，记进提醒事项](文档/截图/05.jpg) | ![说一句，帮你定闹钟](文档/截图/06.jpg) |
-| ![拿不准先问，动手前也问](文档/截图/07.jpg) | ![看得见、能接手的浏览器](文档/截图/08.jpg) |
-| ![越聊越懂你](文档/截图/09.jpg) | ![拖一下，数就重算](文档/截图/10.jpg) |
+| [简介](#简介) | [Overview](#overview) |
+| [App Store 版](#app-store-版) | [App Store edition](#app-store-edition) |
+| [协议网站](#协议网站) | [Legal website](#legal-website) |
+| [功能](#功能) | [Features](#features) |
+| [技术要点](#技术要点) | [Technical highlights](#technical-highlights) |
+| [编译](#编译) | [Building](#building) |
+| [开发版与 App Store 版](#开发版与-app-store-版) | [Development build vs. App Store edition](#development-build-vs-app-store-edition) |
+| [开发记录](#开发记录) | [Development records](#development-records) |
+| [参与](#参与) | [Contributing](#contributing) |
+| [许可证](#许可证) | [License](#license) |
+| [致谢](#致谢) | [Acknowledgements](#acknowledgements) |
 
-## 能做什么
+---
 
-**动手之前，先问过你**
-- 读文件、改文件、打开网页、建提醒前，先问你
-- 登录、支付、验证码，交给你自己来
-- 拿不准时先问你，给出选项让你选
+# 中文
 
-**文件：读得懂，也改得动**
-- 表格、文档、幻灯片、PDF 等十多种格式，能读、能改、能生成新文件
-- 在手机上本地解析文档，用代码精确计算
-- 写好自动检查，能预览、能导出
+## 简介
 
-**提醒和闹钟，说一句就定好**
-- 写进系统「提醒事项」
-- 定系统闹钟，到点就响（闹钟需要 iOS 26 及以上）
+Hesper 接入用户自己的模型服务（官方接口、中转服务、自建服务，或同一局域网内电脑上运行的本地模型）。除对话外，它可以在手机上调用工具完成任务：运行代码、读写文件、操作内置浏览器、创建提醒和闹钟、检索历史对话。读写文件、打开网页、创建提醒等操作默认在执行前请求用户确认。
 
-**画出来的东西，能动，也能玩**
-- 曲线、图表、示意图，SVG 矢量图放大不糊
-- 能拖、能点的交互图，拖一下就有反应
-- 再进一步就是小游戏，还能做动画在对话里播放
+App 不经过开发者的服务器：消息只发送给用户自己设置的模型服务商，对话、记忆和文件都保存在本机。
 
-**浏览器你看得见，也接得住**
-- AI 自动打开网页、点按钮、填表、翻页
-- 每一步都看得见，随时可以接手
+### App Store 版
 
-**越聊越懂你**
-- 长期记忆存在本机，可改可删
-- 跨对话搜索，找回以前聊过的内容
-- 长对话自动压缩，原文一条不删
-- 编辑、重发，保留多个版本的回答
+App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并发布，**只在中国大陆 App Store 上架**。它已通过苹果审核，目前正在办理 App 备案，备案完成前在 App Store 上还下载不到。
 
-**你的模型，你做主**
-- 接官方接口、中转站、自建服务，支持十种请求格式
-- 也能接自己电脑上的本地模型（例如 LM Studio、Ollama），不用云端服务
-- 自动探测模型能不能看图、深度思考、联网
-- 接图像模型，对话里直接出图
-- 多个对话同时进行
+- 基础对话、长期记忆、图片生成免费；Agent 模式为一次性内购。
+- 需要自备 API Key，模型调用费用由所选服务商收取。
+- 开源版放出的是已经稳定的版本，目前到 1.3（1）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
 
-## 没有服务器，东西都在你手机上
+[App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)（备案完成后可下载）
 
-- 开发者没有服务器，不收集你的数据。消息只发给你自己设置的 AI 服务商。
-- API Key 存在系统钥匙串。
-- AI 写的代码在断网的沙箱里运行。
-- AI 生成的内容可能有误，重要信息请自己核实。
+### 协议网站
 
-## 自己编译
+为依照国家规定办理 App 备案，App Store 版设立了网站 [example.com](https://example.com/)，仅用于发布《用户协议》和《隐私政策》的网页版本。App 的各项功能都不经过这个网站，只有用户在「设置」中主动打开「网页版协议」时，设备才会访问它。
 
-需要一台 Mac 和 Xcode 27.2（iOS 27.2 SDK）。App 最低支持 iOS 17。
+- 网站只记录必要的访问日志，共四项：访问时间、IP 地址、访问的页面路径（不含查询参数）和状态码；不记录 Cookie、浏览器标识（User-Agent）和来源页面。
+- 访问日志仅用于保障网站安全运行和依法留存，按《网络安全法》关于网络日志留存不少于六个月的要求保存 184 天，期满自动删除。
+- 除这个网站外，项目没有任何后端服务。App 不收集用户的个人信息，对话内容只发送给用户自己设置的模型服务商。
+- 开源版代码中的网站地址已替换为 `example.com`，自行发布时请换成你自己的网址（`ios开发/Wenxia/Models/AppLegal.swift` 中的 `LegalWebsite`）。
 
-1. 打开 `ios开发/Wenxia.xcodeproj`（工程内部叫 Wenxia，是早期的名字）。Swift 包 swift-markdown 会自动下载；`ios开发/FormulaEngine` 是本地的公式排版包。
-2. 在 Signing & Capabilities 里选你自己的开发团队，把 Bundle ID 换成你自己的。
-3. 选你的 iPhone 或模拟器，运行。
+## 功能
+
+### 模型接入
+
+- 支持 10 种请求格式：OpenAI Responses、OpenAI Chat Completions、Anthropic Messages、Gemini GenerateContent、百炼（DashScope）文本与多模态，以及 OpenAI、Gemini、百炼千问、百炼万相的图片生成接口。
+- 可接入官方接口、中转服务、自建服务和本地模型（如 LM Studio、Ollama）。
+- 自动探测模型是否支持图片输入、深度思考、联网搜索等能力。
+- 多个对话可以同时生成。
+
+### Agent 工具
+
+- **代码执行**：模型编写的 JavaScript 在隔离、断网的沙箱中运行，内置 math.js、simple-statistics 等库，用于精确计算和数据分析。
+- **图表与交互内容**：SVG 矢量图、Chart.js 图表，以及可拖动、可点击的交互组件和小游戏，直接显示在对话中。
+- **文件处理**：读取、修改和生成 Excel、Word、PowerPoint、PDF、CSV 等十余种格式的文件，支持预览和导出。
+- **内置浏览器**：模型可以打开网页、点击、填写表单、翻页；每一步对用户可见，用户可随时接手。登录、支付和验证码由用户自己完成。
+- **提醒与闹钟**：写入系统「提醒事项」；设置系统闹钟（需要 iOS 26 及以上）。
+- **对话管理**：对话文件夹、跨对话搜索。
+
+### 对话与记忆
+
+- 长期记忆保存在本机，可以查看、修改和删除。
+- 长对话自动压缩上下文，原始消息完整保留。
+- 消息可以编辑后重新发送，回答可以重新生成，并保留多个版本。
+- Markdown、LaTeX 公式、代码高亮和表格在流式输出过程中实时排版。
+
+### 安全与隐私
+
+- 工具权限可以按类别设置为「询问」或「始终允许」；设为始终允许的工具，第一次使用时仍会确认。
+- API Key 保存在系统钥匙串。
+- 没有后端服务。除[协议网站](#协议网站)的访问日志外，开发者不收集任何数据。
+- AI 生成的内容可能有误，重要信息请自行核实。
+
+## 技术要点
+
+- **界面**：以 SwiftUI 为主；长文本、表格、代码块等对性能敏感的部分用 UIKit 和 TextKit 2 实现，按块绘制，只保留屏幕附近内容的绘制结果。
+- **Markdown 与公式**：Markdown 由 swift-markdown（cmark-gfm）解析；LaTeX 公式由仓库内的本地包 `FormulaEngine` 自行解析、排版和绘制（Core Text / Core Graphics），不依赖网页引擎。
+- **代码沙箱**：基于系统 WKWebView，在独立进程中运行；内容规则拦截全部网络请求，并以 CSP 兜底；使用非持久化数据存储，超时即销毁。所用 JavaScript 库随 App 打包，离线可用。
+- **存储**：对话保存在本机 SQLite 数据库；API Key 保存在钥匙串。
+- **依赖**：Swift 包只有 swift-markdown 和 swift-cmark；不含统计分析或广告 SDK。
+- **测试**：`ios开发/tests/` 下是回归测试，在模拟器中运行，覆盖流式显示、交互和富文本排版等。
+
+## 编译
+
+环境：macOS、Xcode 27.2（iOS 27.2 SDK）。App 最低支持 iOS 17。
+
+1. 打开 `ios开发/Wenxia.xcodeproj`（工程内部名称 Wenxia 是早期名字）。Swift 包 swift-markdown 会自动下载；`ios开发/FormulaEngine` 是本地公式排版包。
+2. 在 Signing & Capabilities 中选择你自己的开发团队，并把 Bundle ID 改成你自己的。
+3. 选择 iPhone 或模拟器，运行。
 
 说明：
 
-- 仓库里是开发版配置：`ios开发/Wenxia/Services/AgentPurchase.swift` 里 `AppEdition.releaseBuild = false`，不显示购买页，另有诊断开关。Debug 配置还带一个只给开发版用的后台定位保活。App Store 版由 `ios开发/scripts/make-release.py` 从同一份代码生成：打开 `releaseBuild` 开关、换上正式的 Bundle ID 和名字，用 Release 配置编译（不带 Debug 里的代码）。
-- `ios开发/scripts/` 里的编译、装机、回归脚本按作者自己的环境写，里面的 `<项目根目录>`、`<设备 UDID>` 等要换成你自己的。
-- 回归测试在 `ios开发/tests/`，用 `ios开发/scripts/run-verification.py` 跑。
+- 仓库中是开发版配置，与 App Store 版的区别见下一节。App Store 版由 `ios开发/scripts/make-release.py` 从同一份代码生成：打开 `AppEdition.releaseBuild`、换上正式的 Bundle ID 和名称，以 Release 配置编译（不含 Debug 代码）。
+- `ios开发/scripts/` 中的编译、安装和回归脚本按作者本机环境编写，其中的 `<项目根目录>`、`<设备 UDID>` 等需替换为你自己的值。
+- 回归测试用 `ios开发/scripts/run-verification.py` 运行。
 
-## 一路怎么做过来的
+### 开发版与 App Store 版
 
-从第一天起的需求、问题和决定都记在 [`文档/`](文档/) 里，原样放出来，只删了涉及个人信息的行：
+| | 开发版（本仓库默认配置） | App Store 版 |
+| --- | --- | --- |
+| Agent 模式 | 无需购买 | 一次性内购 |
+| 后台保活 | 有（仅 Debug 配置） | 无 |
+| 诊断开关 | 有 | 无 |
+| Bundle ID | `local.wenxia.app` | 正式 ID |
 
-- [项目总览](文档/README.md)：做到哪了，每批交付了什么
-- [问题清单](文档/问题清单.md)：每个需求和问题从提出到做完的全过程
-- [决策目录](文档/决策目录.md)：每一条是哪天定的、为什么
-- [待解决](文档/待解决.md)：现在还没解决的事
-- [开源说明](文档/开源说明.md)：开源版和作者本机那份差在哪、去掉了什么
-- [版本说明](文档/版本说明/)：每个上架版本改了什么
+**后台保活**：iOS 一般只允许切到后台的 App 继续运行约 30 秒，之后会将其挂起，正在生成的回答随之中断。开发版在「设置 → 后台与提醒」中提供定位保活开关（默认开启）：回答生成过程中 App 离开前台时，开启精度最低（约 3 公里）的定位，使系统不挂起 App；回到前台或回答完成后立即关闭。位置数据不使用、不保存、不发送。
 
-文档里指向测试记录、备份、上架材料的链接打不开，因为这些没放进仓库。
+**App Store 版为什么没有**：App Store 审核指南 2.5.4 规定，后台服务只能用于其本来的用途（后台定位只能服务于与位置相关的功能）。App Store 版在审核中被要求移除后台定位，因此不含这项功能：相关代码全部在 `#if DEBUG` 中，后台定位权限只写在 Debug 用的 `ios开发/Wenxia/Info-Dev.plist`，Release 配置编译出的 App 不含任何定位代码和定位权限说明。App Store 版切到后台约 30 秒后停止生成；「回答时屏幕不锁」默认开启，回答生成期间屏幕不会自动锁定。如果你要发布自己编译的版本，同样需要注意这条审核规则。
+
+## 开发记录
+
+项目从第一天起的需求、问题和决策都记录在 [`文档/`](文档/) 中，原样公开，仅删去涉及个人信息的内容：
+
+- [项目总览](文档/README.md)：当前进度和各批次交付内容
+- [问题清单](文档/问题清单.md)：每个需求和问题从提出到完成的过程
+- [决策目录](文档/决策目录.md)：每项决定的日期、原因和状态
+- [待解决](文档/待解决.md)：尚未解决的问题
+- [开源说明](文档/开源说明.md)：开源版与作者本机版本的差异、删去的内容
+- [版本说明](文档/版本说明/)：每个上架版本的改动
+
+文档中指向测试记录、备份和上架材料的链接无法打开，这些内容没有放进仓库。
 
 ## 参与
 
-- 欢迎在 Issues 里提问题、报 bug、提建议。
-- 目前**不合并别人写的代码**（Pull Request）：App Store 版也用这份代码，收别人的代码要另外取得授权。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 欢迎通过 Issues 提问、报告问题或提出建议。
+- 目前不合并外部代码（Pull Request）：App Store 版也使用这份代码，接收外部代码需要另行取得授权。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可证
 
-本仓库里作者自己写的代码和文档，按 **GNU 通用公共许可证第 3 版或任何更新版本（GPL-3.0-or-later）** 发布，全文见 [LICENSE](LICENSE)。
+本仓库中作者自己编写的代码和文档以 **GNU 通用公共许可证第 3 版或任何更新版本（GPL-3.0-or-later）** 发布，全文见 [LICENSE](LICENSE)。
 
-简单说：可以用、改、再发布，也可以收费；但只要再发布（包括改过的版本），就必须同样按 GPL 开源并附上源码。
+简要说明：可以使用、修改和再发布，也可以收费；但再发布（包括修改后的版本）时，必须同样以 GPL 开源并提供源代码。
 
 - App Store 上的 Hesper Agent 由作者本人发布，作者拥有这些代码的全部版权。
 - 第三方组件按各自的许可证使用，见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
-- 名称和图标：按 GPL-3.0 第 7 条第 (e) 项，本许可证不授予使用「Hesper」「Hesper Agent」名称和 App 图标的权利。发布改版请换一个名字和图标。
+- 名称和图标：依据 GPL-3.0 第 7 条第 (e) 项，本许可证不授予使用「Hesper」「Hesper Agent」名称及 App 图标的权利。发布修改版请更换名称和图标。
 
 ## 致谢
 
-感谢下面这些开源项目和它们的作者、维护者。完整的 141 个组件（含各自带进来的依赖）、许可证和版权声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)，App 里「设置 → 开源声明」也能看到。
+感谢以下开源项目及其作者和维护者。完整的 141 个组件（含各自带入的依赖）、许可证和版权声明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)，App 内「设置 → 开源声明」中也可查看。
 
-| 项目 | 许可证 | 在 App 里做什么 |
+| 项目 | 许可证 | 用途 |
 | --- | --- | --- |
 | [swift-markdown](https://github.com/swiftlang/swift-markdown) | Apache-2.0 | Markdown 解析 |
 | [swift-cmark（cmark-gfm）](https://github.com/swiftlang/swift-cmark) | BSD-2-Clause（部分文件为 MIT） | Markdown 解析 |
@@ -146,13 +179,150 @@ App Store 上的 **Hesper Agent** 就是用这个仓库的代码做的，和这�
 | [JSZip](https://www.npmjs.com/package/jszip) | MIT（原为 MIT 或 GPL-3.0-or-later，选用 MIT） | ZIP 读写 |
 | [sql.js](https://www.npmjs.com/package/sql.js) | MIT | SQLite 读写 |
 | [js-yaml](https://www.npmjs.com/package/js-yaml) | MIT | YAML 读写 |
-| [Emscripten](https://github.com/emscripten-core/emscripten)、[musl libc](https://musl.libc.org) | MIT 或 NCSA；MIT | 编译 sql.js 时带进来 |
+| [Emscripten](https://github.com/emscripten-core/emscripten)、[musl libc](https://musl.libc.org) | MIT 或 NCSA；MIT | 编译 sql.js 时带入 |
 
-## English
+---
 
-**Hesper** is an AI assistant app for iPhone, written in SwiftUI. You bring your own model: official APIs, relay services, self-hosted servers, or local models on your own computer (e.g. LM Studio, Ollama). In Agent mode it runs code in an offline sandbox, draws charts and interactive widgets, reads and writes files (Excel, Word, PowerPoint, PDF), drives a built-in browser you can watch and take over, creates reminders and alarms, and searches past chats. It asks before it acts. There is no server: the developer collects no data, and API keys stay in the iOS Keychain. The app UI and the docs are in Chinese.
+# English
 
-- **Hesper Agent** on the App Store (China region) is built from this repository by the same author.
-- Licensed under **GPL-3.0-or-later**, see [LICENSE](LICENSE). Under GPL-3.0 section 7(e), the names "Hesper" and "Hesper Agent" and the app icon are not licensed; please rename and re-icon any fork you distribute.
-- Third-party components keep their own licenses, see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Many thanks to their authors.
-- Issues are welcome. Pull requests are not merged for now.
+## Overview
+
+Hesper connects to the model service you configure yourself: official APIs, relay services, self-hosted servers, or local models running on a computer on the same local network. Beyond chat, it can use tools on the phone to get things done: run code, read and write files, operate a built-in browser, create reminders and alarms, and search past conversations. By default, it asks for your confirmation before actions such as reading or writing files, opening web pages, or creating reminders.
+
+The app does not go through any server run by the developer: messages are sent only to the model provider you set up, and conversations, memories and files stay on the device.
+
+### App Store edition
+
+**Hesper Agent** on the App Store is built and published by the author of this repository from the same code, and is available **only on the China mainland App Store**. It has passed App Review; the China app filing (ICP) is in progress, and the app cannot be downloaded from the App Store until the filing is complete.
+
+- Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
+- You need your own API key; model usage is billed by the provider you choose.
+- Open-source releases are stable versions; the latest is 1.3 (build 1). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
+
+[App Store: Hesper Agent](https://apps.apple.com/cn/app/id6830583336) (available for download once the filing is complete)
+
+### Legal website
+
+To complete the app filing required by Chinese regulations, the App Store edition has a website, [example.com](https://example.com/), used only to publish web versions of the User Agreement and the Privacy Policy. None of the app's features go through this website; a device visits it only when the user opens the web version of the agreements (「网页版协议」) in Settings.
+
+- The website keeps only the necessary access logs, with four fields: access time, IP address, requested page path (without query parameters) and status code. Cookies, the browser identifier (User-Agent) and the referring page are not logged.
+- The access logs are used only to keep the website running securely and to meet legal retention requirements. Under the Cybersecurity Law of the PRC, which requires network logs to be kept for no less than six months, they are kept for 184 days and then deleted automatically.
+- Apart from this website, the project has no backend service of any kind. The app does not collect users' personal information; conversation content is sent only to the model provider the user sets up.
+- In the open-source code, the website address is replaced with `example.com`. If you publish your own build, replace it with your own address (`LegalWebsite` in `ios开发/Wenxia/Models/AppLegal.swift`).
+
+## Features
+
+### Model services
+
+- 10 request formats: OpenAI Responses, OpenAI Chat Completions, Anthropic Messages, Gemini GenerateContent, DashScope (Alibaba Cloud Model Studio) text and multimodal chat, plus the image generation APIs of OpenAI, Gemini, DashScope Qwen Image and DashScope Wan.
+- Works with official APIs, relay services, self-hosted servers and local models (such as LM Studio and Ollama).
+- Automatically detects whether a model supports image input, extended thinking, web search and other capabilities.
+- Several conversations can generate at the same time.
+
+### Agent tools
+
+- **Code execution**: JavaScript written by the model runs in an isolated, offline sandbox with bundled libraries such as math.js and simple-statistics, for exact calculation and data analysis.
+- **Charts and interactive content**: SVG vector graphics, Chart.js charts, and draggable, tappable interactive widgets and mini-games, shown directly in the conversation.
+- **Files**: reads, edits and creates files in more than ten formats, including Excel, Word, PowerPoint, PDF and CSV, with preview and export.
+- **Built-in browser**: the model can open web pages, click, fill in forms and turn pages. Every step is visible, and you can take over at any time. Sign-ins, payments and verification codes are left to you.
+- **Reminders and alarms**: adds items to the system Reminders app and sets system alarms (alarms require iOS 26 or later).
+- **Conversation management**: conversation folders and search across conversations.
+
+### Conversations and memory
+
+- Long-term memory is stored on the device and can be viewed, edited and deleted.
+- Long conversations are compacted automatically, while the original messages are kept in full.
+- Messages can be edited and resent, and answers can be regenerated, with multiple versions kept.
+- Markdown, LaTeX formulas, code highlighting and tables are laid out live while the answer streams.
+
+### Security and privacy
+
+- Tool permissions can be set per category to "Ask" or "Always allow"; a tool set to always allow still asks for confirmation the first time it is used.
+- API keys are stored in the iOS Keychain.
+- There is no backend service. Apart from the access logs of the [legal website](#legal-website), the developer collects no data.
+- AI-generated content may contain errors; please verify important information yourself.
+
+## Technical highlights
+
+- **UI**: mainly SwiftUI. Performance-sensitive parts such as long text, tables and code blocks are built with UIKit and TextKit 2, drawn in chunks, and only content near the screen keeps its rendered result.
+- **Markdown and formulas**: Markdown is parsed with swift-markdown (cmark-gfm). LaTeX formulas are parsed, typeset and drawn by `FormulaEngine`, a local package in this repository (Core Text / Core Graphics), without a web engine.
+- **Code sandbox**: based on the system WKWebView and run in a separate process. Content rules block all network requests, with a Content Security Policy as a second layer; storage is non-persistent, and the sandbox is torn down on timeout. The JavaScript libraries ship with the app and work offline.
+- **Storage**: conversations are stored in an on-device SQLite database; API keys are stored in the Keychain.
+- **Dependencies**: the only Swift packages are swift-markdown and swift-cmark. No analytics or advertising SDKs.
+- **Tests**: regression tests live in `ios开发/tests/` and run in the simulator, covering streaming display, interaction and rich-text layout.
+
+## Building
+
+Requirements: macOS with Xcode 27.2 (iOS 27.2 SDK). The app supports iOS 17 and later.
+
+1. Open `ios开发/Wenxia.xcodeproj` (Wenxia is the project's early internal name). The swift-markdown package is downloaded automatically; `ios开发/FormulaEngine` is the local formula typesetting package.
+2. In Signing & Capabilities, choose your own development team and change the Bundle ID to your own.
+3. Select an iPhone or a simulator and run.
+
+Notes:
+
+- The repository uses the development configuration; see the next section for how it differs from the App Store edition. The App Store edition is generated from the same code by `ios开发/scripts/make-release.py`, which turns on `AppEdition.releaseBuild`, switches to the official Bundle ID and name, and builds with the Release configuration (no Debug code).
+- The build, install and regression scripts in `ios开发/scripts/` were written for the author's own machine; replace placeholders such as `<项目根目录>` (project root) and `<设备 UDID>` (device UDID) with your own values.
+- Run the regression tests with `ios开发/scripts/run-verification.py`.
+
+### Development build vs. App Store edition
+
+| | Development build (this repository's default) | App Store edition |
+| --- | --- | --- |
+| Agent mode | No purchase needed | One-time in-app purchase |
+| Background keep-alive | Yes (Debug configuration only) | No |
+| Diagnostic switches | Yes | No |
+| Bundle ID | `local.wenxia.app` | Official ID |
+
+**Background keep-alive**: iOS usually lets an app keep running for only about 30 seconds after it moves to the background, then suspends it, which interrupts any answer being generated. The development build has a location-based keep-alive switch under Settings → Background & Notifications (「后台与提醒」, on by default): when the app leaves the foreground while an answer is being generated, it turns on the lowest-accuracy location updates (about 3 km) so that the system does not suspend the app, and turns them off as soon as the app returns to the foreground or the answer finishes. The location data is never used, stored or sent.
+
+**Why the App Store edition does not have it**: App Store Review Guideline 2.5.4 says background services may only be used for their intended purposes (background location only for location-related features). App Review asked for background location to be removed from the App Store edition, so it does not include this feature. All related code is inside `#if DEBUG`; the background location permission is declared only in `ios开发/Wenxia/Info-Dev.plist`, which the Debug configuration uses; an app built with the Release configuration contains no location code and no location permission text. In the App Store edition, generation stops about 30 seconds after the app moves to the background; "Keep screen on while answering" (「回答时屏幕不锁」) is on by default, so the screen does not lock automatically while an answer is being generated. If you publish your own build, keep this review rule in mind as well.
+
+## Development records
+
+All requirements, issues and decisions since day one are recorded in [`文档/`](文档/) and published as they are, with only content involving personal information removed. The documents are in Chinese.
+
+- [Project overview](文档/README.md): current progress and what each batch delivered
+- [Issue list](文档/问题清单.md): how each requirement and issue went from first report to completion
+- [Decision index](文档/决策目录.md): the date, reason and status of each decision
+- [Open issues](文档/待解决.md): issues not yet resolved
+- [Open-source notes](文档/开源说明.md): how the open-source edition differs from the author's local copy, and what was removed
+- [Release notes](文档/版本说明/): changes in each released version
+
+Links in the documents that point to test records, backups and App Store submission materials do not work, because those are not included in the repository.
+
+## Contributing
+
+- Questions, bug reports and suggestions are welcome in Issues.
+- Outside code (pull requests) is not merged for now: the App Store edition uses this same code, and accepting outside code would require separate permission. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+
+## License
+
+The code and documentation written by the author in this repository are released under the **GNU General Public License, version 3 or any later version (GPL-3.0-or-later)**. See [LICENSE](LICENSE) for the full text.
+
+In short: you may use, modify and redistribute it, including for a fee; but if you redistribute it (including modified versions), you must also release it under the GPL and provide the source code.
+
+- Hesper Agent on the App Store is published by the author, who holds the full copyright to this code.
+- Third-party components are used under their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- Name and icon: under GPL-3.0 section 7(e), this license does not grant the right to use the names "Hesper" and "Hesper Agent" or the app icon. Please use a different name and icon if you publish a modified version.
+
+## Acknowledgements
+
+Many thanks to the following open-source projects and their authors and maintainers. The full list of 141 components (including their own dependencies), licenses and copyright notices is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), and can also be viewed in the app under Settings → Open-source notices (「开源声明」).
+
+| Project | License | Used for |
+| --- | --- | --- |
+| [swift-markdown](https://github.com/swiftlang/swift-markdown) | Apache-2.0 | Markdown parsing |
+| [swift-cmark (cmark-gfm)](https://github.com/swiftlang/swift-cmark) | BSD-2-Clause (some files MIT) | Markdown parsing |
+| [math.js](https://www.npmjs.com/package/mathjs) | Apache-2.0 | Math |
+| [Chart.js](https://www.npmjs.com/package/chart.js) | MIT | Charts |
+| [simple-statistics](https://www.npmjs.com/package/simple-statistics) | ISC | Statistics |
+| [Papa Parse](https://www.npmjs.com/package/papaparse) | MIT | CSV reading and writing |
+| [ExcelJS](https://www.npmjs.com/package/exceljs) | MIT | Excel reading and writing |
+| [docx](https://www.npmjs.com/package/docx) | MIT | Word document generation |
+| [PptxGenJS](https://www.npmjs.com/package/pptxgenjs) | MIT | PowerPoint generation |
+| [pdf-lib](https://www.npmjs.com/package/pdf-lib) | MIT | PDF processing |
+| [JSZip](https://www.npmjs.com/package/jszip) | MIT (dual-licensed MIT or GPL-3.0-or-later; MIT chosen) | ZIP reading and writing |
+| [sql.js](https://www.npmjs.com/package/sql.js) | MIT | SQLite reading and writing |
+| [js-yaml](https://www.npmjs.com/package/js-yaml) | MIT | YAML reading and writing |
+| [Emscripten](https://github.com/emscripten-core/emscripten), [musl libc](https://musl.libc.org) | MIT or NCSA; MIT | Included when building sql.js |

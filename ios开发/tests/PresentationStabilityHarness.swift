@@ -527,12 +527,14 @@ struct PresentationStabilityHarness {
             renderer.contains(".highlight(nestedContent)"),
             "mark pair folds into a highlight node"
         )
+        // 第 207 条第 1 步（2026-11-16）：行内渲染从 MessageBubble.swift 原样搬到了 MarkdownInlineRenderer.swift，这两条跟着去那里找。
+        let inlineRenderer = try readProjectFile("Wenxia/Views/MarkdownInlineRenderer.swift")
         expect(
-            messageBubble.contains("isHighlighted"),
+            inlineRenderer.contains("isHighlighted"),
             "highlight carries into rendering traits"
         )
         expect(
-            messageBubble.contains("systemYellow") && messageBubble.contains("withAlphaComponent(0.32)"),
+            inlineRenderer.contains("systemYellow") && inlineRenderer.contains("withAlphaComponent(0.32)"),
             "highlight renders a soft yellow background"
         )
         // Streaming tail must not re-parse Markdown on every delta.

@@ -345,6 +345,10 @@ if (process.env.WENXIA_AB_FORMULA_REVERT === '1') {
 // bridgedText 让流式正文退回桥接字符串；inlinePages 让写完的页退回不封存（直接挂在整篇那棵树上）。
 {
   const storePath = path.join(output, 'Wenxia/Services/ChatStore.swift');
+  // 第 207 条第 3 步（11-16）：表格搬到了 MarkdownTableViews.swift，表格那 5 个开关跟着去那里改；
+  // 拆之前的旧源码（A/B 对照的备份）没有这个文件，还在 MessageBubble.swift 里改。
+  const tableFile = path.join(output, 'Wenxia/Views/MarkdownTableViews.swift');
+  const tablePath = fs.existsSync(tableFile) ? tableFile : bubblePath;
   const edits = [
     [storePath, '        var value = textStorage.copy() as! String\n        value.makeContiguousUTF8()\n        return value\n',
       (a) => a.replace('        value.makeContiguousUTF8()\n', '        if AnswerPathAB.bridgedText { return value }\n        value.makeContiguousUTF8()\n')],
@@ -369,19 +373,19 @@ if (process.env.WENXIA_AB_FORMULA_REVERT === '1') {
     [bubblePath, '    static let codeInTextView = true\n',
       (a) => a.replace('static let codeInTextView = true', 'static let codeInTextView = !AnswerPathAB.codeInText')],
     // 2026-10-18 第 50 条：gridTable 让表格退回系统网格。
-    [bubblePath, '    static let adaptiveLayout = true\n',
+    [tablePath, '    static let adaptiveLayout = true\n',
       (a) => a.replace('static let adaptiveLayout = true', 'static let adaptiveLayout = !AnswerPathAB.gridTable')],
     // 2026-10-19 第 50 条：noRowMemo 关掉表格量过的行跨视图记忆。
-    [bubblePath, '    static let crossViewMemo = true\n',
+    [tablePath, '    static let crossViewMemo = true\n',
       (a) => a.replace('static let crossViewMemo = true', 'static let crossViewMemo = !AnswerPathAB.noRowMemo')],
     // 2026-10-21 第 50 条：表格进 App 改成 UIKit 画（12 行一块、扔远处图、看大多数折行）；swiftUITable 退回 SwiftUI 表格，
     // uikitOneChunk / uikitChunk8 / 12 / 32 一块几行，uikitNoCap 放开 400 行的小框门槛。10-19～10-21 比列宽规则用过的开关
     // （tableNoMin、tableWrap、tableAdaptive、tableFold、tableMajority 等）对应的做法已删，数据见 tests/实验.md 第 17～29 项。
-    [bubblePath, '    static let uikitTable = true\n',
+    [tablePath, '    static let uikitTable = true\n',
       (a) => a.replace('static let uikitTable = true', 'static let uikitTable = !AnswerPathAB.swiftUITable')],
-    [bubblePath, '    static let uikitTableChunkRows = 12\n',
+    [tablePath, '    static let uikitTableChunkRows = 12\n',
       (a) => a.replace('static let uikitTableChunkRows = 12', 'static let uikitTableChunkRows = AnswerPathAB.uikitChunkRows ?? 12')],
-    [bubblePath, '    static let boundedRowLimit = 400\n',
+    [tablePath, '    static let boundedRowLimit = 400\n',
       (a) => a.replace('static let boundedRowLimit = 400', 'static let boundedRowLimit = AnswerPathAB.uikitNoCap ? 100_000 : 400')],
     // 2026-10-21 第 51 条：聊天框左右各 22、头像在正文上面进 App；narrowChat 退回原来的排法。
     [bubblePath, '    static let wideChat = true\n',

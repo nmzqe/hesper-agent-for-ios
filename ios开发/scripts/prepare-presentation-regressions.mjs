@@ -107,13 +107,15 @@ if (sourceProject === project) {
     fs.readFileSync(path.join(project, 'tests/ChemicalTablePolishRegression.swift'), 'utf8') +
     '\nprivate let polishTableSource = ###"""\n' + fs.readFileSync(path.join(project, 'tests/Fixtures/table-polish-original.md'), 'utf8') + '\n"""###\n' +
     '\nprivate let polishChemicalSource = ###"""\n' + fs.readFileSync(path.join(project, 'tests/Fixtures/chemical-polish-original.md'), 'utf8') + '\n"""###\n');
-  const bubblePath = path.join(output, 'Wenxia/Views/MessageBubble.swift');
-  // 第 207 条（11-16，拆 MessageBubble.swift 之前）：找不到就报错，不再悄悄跳过——表格那段搬去别的文件后，
-  // 这里要跟着改目标文件，否则 polish 组的网格探针没插上、检查白白通过。
+  // 第 207 条（11-16，拆 MessageBubble.swift 之前）：找不到就报错，不再悄悄跳过。
+  // 第 207 条第 3 步（11-16）：表格搬到了 MarkdownTableViews.swift，探针跟着插到那里（`PolishGridProbe` 因此不再 private）；
+  // 拆之前的旧源码没有这个文件，还插在 MessageBubble.swift。
+  const tableFile = path.join(output, 'Wenxia/Views/MarkdownTableViews.swift');
+  const polishPath = fs.existsSync(tableFile) ? tableFile : path.join(output, 'Wenxia/Views/MessageBubble.swift');
   const polishAnchor = '    }\n\n    private func cell(\n';
-  const polishSource = fs.readFileSync(bubblePath, 'utf8');
+  const polishSource = fs.readFileSync(polishPath, 'utf8');
   if (polishSource.split(polishAnchor).length - 1 !== 1) throw new Error('PolishGridProbe anchor not found exactly once');
-  fs.writeFileSync(bubblePath, polishSource.replace(
+  fs.writeFileSync(polishPath, polishSource.replace(
     polishAnchor, '        .background(PolishGridProbe())\n    }\n\n    private func cell(\n'));
   // Observe the actual production transition without exposing test hooks in the app.
   const chatPath = path.join(output, 'Wenxia/Views/ChatView.swift');
@@ -162,7 +164,7 @@ const sources = ['Views/MessageBubble.swift', 'Views/RichMarkdownRenderer.swift'
   'Views/MathView.swift', 'Views/ChatView.swift', 'Views/ContentView.swift',
   'Services/OpenAIClient.swift', 'Services/PresentationArchiveStore.swift', 'Services/ChatStore.swift',
   ...(sourceProject === project ? ['Services/CodeSyntaxHighlighter.swift', 'Services/ChatImagePresentationCache.swift',
-    'Views/PreparedConversationList.swift', 'Views/MessageBubbleChrome.swift',
+    'Views/PreparedConversationList.swift', 'Views/MessageBubbleChrome.swift', 'Views/MarkdownInlineRenderer.swift', 'Views/PlainTextBlocks.swift', 'Views/MarkdownTableViews.swift',
     'Services/DevelopmentDiagnostics.swift', 'Services/GeminiAPIClient.swift', 'Views/SettingsView.swift'] : [])];
 const manifest = Object.fromEntries(sources.map(name => [`Wenxia/${name}`,
   crypto.createHash('sha256').update(fs.readFileSync(path.join(sourceProject, 'Wenxia', name))).digest('hex')]));
