@@ -1,0 +1,26 @@
+{
+  "installed_at": "2026-09-09T23:49:35+08:00",
+  "device_name": "<设备名>",
+  "device_model": "iPhone 14 Pro Max",
+  "bundle_id": "local.wenxia.app",
+  "display_name": "开发测试",
+  "configuration": "Release",
+  "xcode": "27.0 / 27A5218g",
+  "install": "success",
+  "launch": "success",
+  "binary_sha256": "057abd22284c2f69a6dcab76ce1cb1190c9f773db5cf301f3eb19a87391b925e",
+  "source_changed_for_install": false,
+  "legacy_swiftmath_source_or_pin_found": false,
+  "legacy_swiftmath_bundle_resource_found": false,
+  "legacy_swiftmath_symbols_found": false,
+  "code_signature_verified": true,
+  "source_backup": "backups/20260909-225913-before-reviewed-formula-source-replacement",
+  "backup_hashes_reverified": 130,
+  "old_engine_backup_hashes_reverified": 116,
+  "logs": [
+    "tmp/formula-replacement-review/device-release-build.log",
+    "tmp/formula-replacement-review/device-install.json",
+    "tmp/formula-replacement-review/device-launch.json"
+  ],
+  "pending": "User real-device visual and interaction testing; no claim of exhaustive compatibility."
+}

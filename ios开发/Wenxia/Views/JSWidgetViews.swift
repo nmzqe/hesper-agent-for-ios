@@ -1,0 +1,307 @@
+// 2026-10-21（问题清单第 52 条②）：聊天气泡里的 JS 小部件卡片（run_javascript 的 display 为 static / interactive 时）。
+//
+// 显示规则（兼顾"列表要提前知道行高"和"滑动不卡"，用户 10-21 同意"先放截图、点了才动"；10-23 第 74 条改成出现就动）：
+// - 卡片大小 = 记录里的 width/height（工具跑的时候按实际渲染出来的内容量好的，10-22）等比缩到气泡宽度以内，一开始就固定，不随内容变化
+//   → 行高第一次排版就是真的（技术原则第 64 条）。可交互的跑起来后内容再长出卡片，允许在卡片里上下滑，不切掉。
+// - 默认只放一张静态截图（普通 Image，和生成图一样便宜）。
+// - display == interactive 的卡片出现在屏幕上就自己换成真的 WKWebView（同样大小，行高不变），不用点（第 74 条，10-23 用户：
+//   "为啥要点击开始才能交互 … 直接交互呗"；原来右上角有播放 / 停止按钮）。页面跑好之前截图盖在上面，免得先闪一下白。
+// - 同一时间最多一个活的：屏幕上有两个时先出现的那个跑，点另一个换它跑；滑出屏幕（视图销毁）或内存警告时自动停掉，不留 WebView。
+// - 页面里的 localStorage 是这个小部件自己的一份，存在手机上，下次打开放回去（第 74 条"记住交互"）；存了东西后截一张现在的样子换掉截图。
+// - 截图按深浅色各一张：在没有那一种截图的深浅色下出现时，排队在屏幕外重跑页面补截，补好前先放占位（大小不变）。
+
+import SwiftUI
+import UIKit
+import WebKit
+
+struct JSWidgetCard: View {
+    let sessionID: UUID
+    let callID: String
+    @ObservedObject private var store = JSWidgetStore.shared
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.preparedRowViewport) private var rowViewport
+    /// 活的页面跑好了没有；没好之前截图盖在上面。
+    @State private var liveReady = false
+    /// 第 166 条：后台读好的截图（在屏幕上时卡片自己拿着，缓存扔了也不消失）和它是哪种深浅色的。
+    @State private var loaded: UIImage?
+    @State private var loadedDarkMode: Bool?
+    /// 读了一小会儿还没好就转圈（和聊天里的图一样，第 92 条）。
+    @State private var waiting = false
+    /// 第 94 条：刚画好的第一次出来淡入一次；翻回旧消息、重新打开对话、开了"减弱动态效果"时直接显示。
+    @State private var fadingIn: Bool
+
+    init(sessionID: UUID, callID: String) {
+        self.sessionID = sessionID
+        self.callID = callID
+        _fadingIn = State(initialValue: !UIAccessibility.isReduceMotionEnabled
+            && JSWidgetStore.shared.isDrawing(sessionID: sessionID, callID: callID))
+    }
+
+    var body: some View {
+        // 第 118 条：这条回答还没结束，AI 可能还要改——画好了也先不给看，回答结束才出卡片。
+        // 第 134 条（10-31 用户："或者干脆不显示 直接就光显示调用工具 思考 调用工具 思考"）：扣着的时候什么都不放（原来放"正在渲染"的框）。
+        // 被新版本换掉的（第 78 条③）什么都不显示（第 88 条②，用户："这个已经替换 不用写 直接原来的位置替换就行 不用告知"，
+        // 选了"只去掉那行字、新图照旧出在最新那一轮下面"）。原来留一行"已换成下面的新版本"。
+        if !store.isHeld(sessionID: sessionID, callID: callID), let widget = store.cardWidget(sessionID: sessionID, callID: callID) {
+            // 卡片最宽 = 聊天里实际能用的宽度（第 78 条⑤；原来写死 340）。新画的按这个宽度建，正好放下；
+            // 比它宽的（旧的、内容撑宽的、换了屏幕）整张等比缩小，截图和活页面一个样子。
+            let width = min(CGFloat(widget.width), JavaScriptSandbox.chatCardWidth())
+            let scale = width / CGFloat(widget.width)
+            let height = (CGFloat(widget.height) * scale).rounded()
+            let isLive = store.isLive(callID)
+            let darkMode = colorScheme == .dark
+            VStack(alignment: .leading, spacing: 4) {
+                if !widget.title.isEmpty {
+                    Text(widget.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                ZStack {
+                    if isLive {
+                        // 活页面按记录里的大小排版（和截图时一样），再整体缩到卡片里；原来直接塞进卡片宽，
+                        // 比卡片宽的页面会按卡片宽重新排版、右边被切（第 78 条⑤，手机上那个三维图就是这样）。
+                        JSWidgetLiveView(widget: widget, darkMode: darkMode,
+                                         savedState: store.state(sessionID: sessionID, callID: callID),
+                                         onReady: { liveReady = true },
+                                         onTerminate: {
+                                             liveReady = false
+                                             store.liveTerminated(sessionID: sessionID, callID: callID)
+                                         })
+                            .frame(width: CGFloat(widget.width), height: CGFloat(widget.height))
+                            .scaleEffect(scale, anchor: .topLeading)
+                            .frame(width: width, height: height, alignment: .topLeading)
+                            .accessibilityIdentifier("js-widget-live-\(callID)")
+                    }
+                    if !isLive || !liveReady {
+                        // 第 166 条：框一直按记下的大小留着；图在后台读、或者这种深浅色要重画时框里转圈，好了淡入。
+                        let snapshot = store.cachedSnapshot(sessionID: sessionID, callID: callID, darkMode: darkMode)
+                            ?? (loadedDarkMode == darkMode ? loaded : nil)
+                        ZStack {
+                            if let snapshot {
+                                Image(uiImage: snapshot)
+                                    .resizable()
+                                    .transition(.opacity)
+                            } else if waiting || store.isSnapshotPending(sessionID: sessionID, callID: callID, darkMode: darkMode) {
+                                ProgressView()
+                            } else if store.isSnapshotFailed(sessionID: sessionID, callID: callID, darkMode: darkMode) {
+                                Text(widget.kind == .interactive ? "点一下运行" : "没有截到图")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: snapshot != nil)
+                        .frame(width: width, height: height)
+                        .contentShape(Rectangle())
+                        // 屏幕上同时有两个可交互的、这个没在跑：点一下换它跑。手势只挂在截图上，不碰活的页面。
+                        .onTapGesture {
+                            if widget.kind == .interactive {
+                                store.activate(sessionID: sessionID, callID: callID)
+                            }
+                        }
+                        .allowsHitTesting(!isLive)
+                    }
+                }
+                // 第 94 条：刚画好的图在框的浅底上淡入，中间不空一下（截图本身不透明，平时看不到这层底）。
+                .opacity(fadingIn ? 0 : 1)
+                .frame(width: width, height: height)
+                .background(Color.secondary.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color(.separator).opacity(0.55), lineWidth: 0.5)
+                }
+            }
+            .padding(.leading, 8)
+            .padding(.vertical, 2)
+            .task(id: darkMode) {
+                waiting = false
+                guard store.cachedSnapshot(sessionID: sessionID, callID: callID, darkMode: darkMode) == nil else { return }
+                let spinner = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    if !Task.isCancelled { waiting = true }
+                }
+                defer { spinner.cancel() }
+                let image = await store.snapshot(sessionID: sessionID, callID: callID, darkMode: darkMode)
+                guard !Task.isCancelled else { return }
+                if let image {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        loaded = image; loadedDarkMode = darkMode; waiting = false
+                    }
+                } else {
+                    // 这种深浅色下还没有截图：排队在屏幕外重画一张，等的时候照样转圈（补好了缓存里就有，卡片跟着刷新）。
+                    waiting = false
+                    store.requestSnapshot(widget, darkMode: darkMode)
+                }
+            }
+            .background {
+                // 第 166 条：上屏时报一下在不在对话最底下两屏（那里的图一直留着）。
+                GeometryReader { proxy in
+                    Color.clear.onAppear {
+                        let frame = proxy.frame(in: .named(PreparedRowViewport.coordinateSpace))
+                        let bottom = rowViewport?.keep.map { $0.overlaps(frame.minY...max(frame.minY, frame.maxY)) } ?? false
+                        store.cardAppeared(sessionID: sessionID, callID: callID, bottom: bottom)
+                    }
+                }
+            }
+            .onAppear {
+                if widget.kind == .interactive {
+                    store.interactiveCardAppeared(sessionID: sessionID, callID: callID)
+                }
+            }
+            .onDisappear {
+                // 滑出屏幕就停：不让看不见的 WebView 继续跑。
+                store.interactiveCardDisappeared(sessionID: sessionID, callID: callID)
+            }
+            .onChange(of: isLive) { _, _ in liveReady = false }
+            .onAppear {
+                store.takeDrawing(sessionID: sessionID, callID: callID)
+                if fadingIn { withAnimation(.easeOut(duration: 0.2)) { fadingIn = false } }
+            }
+        }
+    }
+}
+
+/// 真的跑起来的小部件：同一套加固配置（断网、不留数据、不放行导航），加载同一份 html，再跑同一段 code。
+struct JSWidgetLiveView: UIViewRepresentable {
+    let widget: JSWidgetStore.Widget
+    let darkMode: Bool
+    /// 这个小部件存过的 localStorage（第 74 条），建页面时放进去。
+    let savedState: [String: String]
+    /// 页面加载完、代码跑完（或跑了 1.5 秒还没完）时叫一次。
+    let onReady: () -> Void
+    /// 页面进程被系统杀了（第 166 条：原来没管，页面变白、框里什么都没有）。
+    let onTerminate: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(widget: widget, darkMode: darkMode, onReady: onReady, onTerminate: onTerminate) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let webView = JavaScriptSandbox.makeWebView(
+            size: CGSize(width: widget.width, height: widget.height),
+            darkMode: darkMode,
+            handler: nil,
+            libraries: widget.libraries,
+            savedState: savedState,
+            stateHandler: context.coordinator,
+            grabHandler: context.coordinator
+        )
+        webView.navigationDelegate = context.coordinator
+        context.coordinator.webView = webView
+        // 用户操作后内容长出卡片：在卡片里上下滑，不切掉（10-22）。
+        webView.scrollView.isScrollEnabled = true
+        // 没有断网规则就不加载（正常不会发生：▶ 按钮先等规则编好；回归里 setLive 之前工具已经跑过）。
+        if JavaScriptSandbox.hasBlockRules {
+            webView.loadHTMLString(JavaScriptSandbox.pageHTML(body: widget.html, darkMode: darkMode, scrollable: true), baseURL: nil)
+        }
+        return webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.stopLoading()
+        uiView.navigationDelegate = nil
+        // 页面拿着 coordinator（消息接收方），不拆会一直留着。
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "wxState", contentWorld: .page)
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "wxGrab", contentWorld: .page)
+        JSWidgetStore.shared.clearGrabRegions(webView: uiView)
+        coordinator.snapshotTask?.cancel()
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        let widget: JSWidgetStore.Widget
+        let darkMode: Bool
+        let onReady: () -> Void
+        let onTerminate: () -> Void
+        weak var webView: WKWebView?
+        var snapshotTask: Task<Void, Never>?
+        private var didReportReady = false
+
+        init(widget: JSWidgetStore.Widget, darkMode: Bool, onReady: @escaping () -> Void, onTerminate: @escaping () -> Void) {
+            self.widget = widget
+            self.darkMode = darkMode
+            self.onReady = onReady
+            self.onTerminate = onTerminate
+        }
+
+        nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            MainActor.assumeIsolated { onTerminate() }
+        }
+
+        private func reportReady() {
+            guard !didReportReady else { return }
+            didReportReady = true
+            guard let webView else { onReady(); return }
+            // 先和截图时一样把被压窄的 SVG 等比缩好（第 78 条⑤），再拿掉上面的截图，不露出没缩好的那一下；
+            // 代码跑完才登记拖动事件的（没改页面结构，MutationObserver 不会叫）：这时再报一次自己处理拖动的地方（第 78 条②）。
+            Task { @MainActor in
+                _ = await JavaScriptSandbox.evaluate(JavaScriptSandbox.fitScript, in: webView)
+                self.onReady()
+                webView.evaluateJavaScript("window.__wxReportGrab && window.__wxReportGrab()", completionHandler: nil)
+            }
+        }
+
+        nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            MainActor.assumeIsolated {
+                let code = widget.code
+                guard !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    // 只有 html：等两帧画出来再拿掉上面的截图。
+                    webView.evaluateJavaScript("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))") { [weak self] _, _ in
+                        MainActor.assumeIsolated { self?.reportReady() }
+                    }
+                    return
+                }
+                let body = """
+                const __wxUser = async () => {
+                \(code)
+                };
+                await __wxUser();
+                return null;
+                """
+                webView.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.reportReady() }
+                }
+                // 代码一直不结束（等用户点、一直在动）也不能一直盖着。
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    self?.reportReady()
+                }
+            }
+        }
+
+        /// 页面里 localStorage 改了（第 74 条）：交给 JSWidgetStore 存；停 0.8 秒后截一张现在的样子换掉截图。
+        /// 页面报上来自己处理拖动的地方（第 78 条②，`wxGrab`）：交给 JSWidgetStore，聊天列表开始滑之前问它。
+        nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            MainActor.assumeIsolated {
+                if message.name == "wxGrab" {
+                    guard let webView, let items = message.body as? [Any] else { return }
+                    let regions = items.compactMap { item -> CGRect? in
+                        let numbers = (item as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []
+                        return numbers.count == 4 ? CGRect(x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3]) : nil
+                    }
+                    JSWidgetStore.shared.setGrabRegions(regions, webView: webView)
+                    return
+                }
+                guard let body = message.body as? [String: Any], let op = body["op"] as? String else { return }
+                JSWidgetStore.shared.updateState(sessionID: widget.sessionID, callID: widget.callID, op: op,
+                                                 key: body["key"] as? String, value: body["value"] as? String)
+                snapshotTask?.cancel()
+                snapshotTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(800))
+                    guard let self, !Task.isCancelled, let webView = self.webView else { return }
+                    let image = try? await webView.takeSnapshot(configuration: nil)
+                    guard !Task.isCancelled, let image else { return }
+                    JSWidgetStore.shared.replaceSnapshot(image, sessionID: self.widget.sessionID,
+                                                         callID: self.widget.callID, darkMode: self.darkMode)
+                }
+            }
+        }
+
+        nonisolated func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            MainActor.assumeIsolated {
+                decisionHandler(JavaScriptSandbox.isOwnPageLoad(navigationAction) ? .allow : .cancel)
+            }
+        }
+    }
+}

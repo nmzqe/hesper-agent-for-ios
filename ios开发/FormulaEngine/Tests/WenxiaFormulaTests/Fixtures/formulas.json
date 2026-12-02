@@ -1,0 +1,306 @@
+[
+  {
+    "id": "ideal-gas",
+    "source": "\\boxed{pV=nRT=NkT}"
+  },
+  {
+    "id": "electric-work",
+    "source": "\\boxed{W_{\\text{电}}=-\\frac{3kq^2}{a}}"
+  },
+  {
+    "id": "partial-box",
+    "source": "0+\\frac{kq^2}{a}+\\frac{2kq^2}{a}=\\boxed{\\frac{3kq^2}{a}}."
+  },
+  {
+    "id": "vector-unicode",
+    "source": "\\vec τ=\\vec r\\times\\vec F"
+  },
+  {
+    "id": "vector-command",
+    "source": "\\vec{\\tau}=\\vec{r}\\times\\vec{F}"
+  },
+  {
+    "id": "quadratic",
+    "source": "x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}"
+  },
+  {
+    "id": "euler",
+    "source": "e^{i\\pi}+1=0"
+  },
+  {
+    "id": "nested-frac",
+    "source": "\\frac{1}{1+\\frac{1}{1+\\frac{1}{x}}}"
+  },
+  {
+    "id": "fractions",
+    "source": "\\dfrac{a}{b}+\\tfrac{c}{d}+\\cfrac{1}{x}"
+  },
+  {
+    "id": "frac-unbraced",
+    "source": "\\frac12+\\frac3{x^2}"
+  },
+  {
+    "id": "root",
+    "source": "\\sqrt[3]{x^2+y^2}"
+  },
+  {
+    "id": "root-nested",
+    "source": "\\sqrt{1+\\sqrt{1+\\sqrt{1+x}}}"
+  },
+  {
+    "id": "empty-frac",
+    "source": "\\frac{}{x}+\\frac{x}{}"
+  },
+  {
+    "id": "sum",
+    "source": "\\sum_{k=1}^{n}k=\\frac{n(n+1)}{2}"
+  },
+  {
+    "id": "integral",
+    "source": "\\int_0^\\infty e^{-x^2}\\,dx=\\frac{\\sqrt{\\pi}}2"
+  },
+  {
+    "id": "double-integral",
+    "source": "\\iint_D f(x,y)\\,dx\\,dy"
+  },
+  {
+    "id": "triple-integral",
+    "source": "\\iiint_V\\rho\\,dV"
+  },
+  {
+    "id": "quad-integral",
+    "source": "\\iiiint_R f\\,dV"
+  },
+  {
+    "id": "limit",
+    "source": "\\lim_{x\\to0}\\frac{\\sin x}{x}=1"
+  },
+  {
+    "id": "limits",
+    "source": "\\int\\limits_0^1 x\\,dx+\\sum\\nolimits_{i=1}^n i"
+  },
+  {
+    "id": "log",
+    "source": "\\log_2x+\\ln x+\\sin x+\\cos x"
+  },
+  {
+    "id": "matrix",
+    "source": "\\begin{matrix}a&b\\\\c&d\\end{matrix}"
+  },
+  {
+    "id": "pmatrix",
+    "source": "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}"
+  },
+  {
+    "id": "bmatrix",
+    "source": "\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}"
+  },
+  {
+    "id": "Bmatrix",
+    "source": "\\begin{Bmatrix}a&b\\\\c&d\\end{Bmatrix}"
+  },
+  {
+    "id": "vmatrix",
+    "source": "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}"
+  },
+  {
+    "id": "Vmatrix",
+    "source": "\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}"
+  },
+  {
+    "id": "smallmatrix",
+    "source": "\\left(\\begin{smallmatrix}1&0\\\\0&1\\end{smallmatrix}\\right)"
+  },
+  {
+    "id": "cases-two",
+    "source": "f(x)=\\begin{cases}x^2&x>0\\\\0&x\\le0\\end{cases}"
+  },
+  {
+    "id": "cases-three",
+    "source": "\\begin{cases}a&b&c\\\\d&e&f\\end{cases}"
+  },
+  {
+    "id": "aligned",
+    "source": "\\begin{aligned}x+y&=2\\\\x-y&=0\\end{aligned}"
+  },
+  {
+    "id": "align-star",
+    "source": "\\begin{align*}a&=b+c\\\\&=d\\end{align*}"
+  },
+  {
+    "id": "alignedat",
+    "source": "\\begin{alignedat}{2}a&=b&c&=d\\\\e&=f&g&=h\\end{alignedat}"
+  },
+  {
+    "id": "gathered",
+    "source": "\\begin{gathered}a=b+c\\\\d=e\\end{gathered}"
+  },
+  {
+    "id": "equation",
+    "source": "\\begin{equation}E=mc^2\\end{equation}"
+  },
+  {
+    "id": "nested-matrix",
+    "source": "\\begin{pmatrix}\\frac12&\\sqrt{x}\\\\x_1^2&\\begin{smallmatrix}a&b\\\\c&d\\end{smallmatrix}\\end{pmatrix}"
+  },
+  {
+    "id": "array",
+    "source": "\\begin{array}{rl}a&b\\\\c&d\\end{array}"
+  },
+  {
+    "id": "overset",
+    "source": "a\\overset{\\mathrm{def}}{=}b"
+  },
+  {
+    "id": "underset",
+    "source": "\\underset{x\\to0}{\\lim}f(x)"
+  },
+  {
+    "id": "chem-dots",
+    "source": "H-\\overset{\\cdot\\cdot}{N}-H"
+  },
+  {
+    "id": "stackrel",
+    "source": "a\\stackrel{!}{=}b"
+  },
+  {
+    "id": "fbox",
+    "source": "\\fbox{x^2+y^2}"
+  },
+  {
+    "id": "nested-box",
+    "source": "a+\\boxed{b+\\boxed{c}}"
+  },
+  {
+    "id": "accents",
+    "source": "\\hat{x}+\\bar{y}+\\dot{z}+\\ddot{w}+\\tilde{a}"
+  },
+  {
+    "id": "wide-accents",
+    "source": "\\widehat{ABC}+\\overrightarrow{AB}+\\overleftarrow{CD}"
+  },
+  {
+    "id": "lines",
+    "source": "\\overline{a+b}+\\underline{x+y}"
+  },
+  {
+    "id": "scripts",
+    "source": "x_1^2+x^2_1+x^{y^z}+a_{b_c}"
+  },
+  {
+    "id": "primes",
+    "source": "f\\prime+f\\prime\\prime+f^{\\prime\\prime}"
+  },
+  {
+    "id": "apostrophes",
+    "source": "f'(x)+f''(x)"
+  },
+  {
+    "id": "binom",
+    "source": "\\binom{n}{k}=\\frac{n!}{k!(n-k)!}"
+  },
+  {
+    "id": "choose",
+    "source": "{n\\choose k}+{a\\atop b}"
+  },
+  {
+    "id": "delimiters",
+    "source": "\\left\\langle\\frac ab,\\sqrt{x}\\right\\rangle"
+  },
+  {
+    "id": "invisible-delimiter",
+    "source": "\\left.\\frac{df}{dx}\\right|_{x=0}"
+  },
+  {
+    "id": "big-delimiters",
+    "source": "\\bigl( x\\bigr)+\\Bigl[\\frac ab\\Bigr]"
+  },
+  {
+    "id": "greek",
+    "source": "\\alpha+\\beta+\\gamma+\\delta+\\epsilon+\\varepsilon+\\theta+\\vartheta+\\lambda+\\mu+\\xi+\\pi+\\varpi+\\rho+\\sigma+\\varsigma+\\phi+\\varphi+\\psi+\\omega"
+  },
+  {
+    "id": "greek-capital",
+    "source": "\\Gamma+\\Delta+\\Theta+\\Lambda+\\Xi+\\Pi+\\Sigma+\\Upsilon+\\Phi+\\Psi+\\Omega"
+  },
+  {
+    "id": "sets",
+    "source": "A\\subseteq B\\cup C\\cap D\\setminus\\varnothing"
+  },
+  {
+    "id": "logic",
+    "source": "\\forall x\\in\\mathbb{R},\\exists y:\\neg P\\implies Q"
+  },
+  {
+    "id": "relations",
+    "source": "a\\ne b\\le c\\ge d\\approx e\\equiv f\\sim g\\propto h"
+  },
+  {
+    "id": "arrows",
+    "source": "\\leftarrow\\rightarrow\\leftrightarrow\\Leftarrow\\Rightarrow\\Leftrightarrow\\mapsto\\longrightarrow"
+  },
+  {
+    "id": "fonts",
+    "source": "\\mathbf{x}+\\boldsymbol{\\alpha}+\\mathit{ABC}+\\mathrm{sin}+\\mathsf{abc}+\\mathtt{abc}+\\mathcal{ABC}+\\mathbb{R}+\\mathfrak{g}"
+  },
+  {
+    "id": "font-declaration",
+    "source": "{\\bf x+y}+{\\rm abc}+z"
+  },
+  {
+    "id": "operatorname",
+    "source": "\\operatorname{rank}(A)+\\operatorname*{argmax}_{x} f(x)"
+  },
+  {
+    "id": "mods",
+    "source": "a\\equiv b\\pmod n+ x\\bmod y"
+  },
+  {
+    "id": "bra-ket",
+    "source": "\\bra{\\psi}\\ket{\\phi}+\\braket{\\psi|\\phi}"
+  },
+  {
+    "id": "substack",
+    "source": "\\sum_{\\substack{i=1\\\\j=2}}^n x_{ij}"
+  },
+  {
+    "id": "phantom",
+    "source": "a\\phantom{xxx}b+\\vphantom{\\frac ab}c+\\hphantom{x}d"
+  },
+  {
+    "id": "cancel",
+    "source": "\\cancel{x}+\\bcancel{y}+\\xcancel{z}"
+  },
+  {
+    "id": "spaces",
+    "source": "a\\!b\\,c\\:d\\;e\\quad f\\qquad g"
+  },
+  {
+    "id": "chinese",
+    "source": "W_{\\text{电}}+E_{\\text{总}}"
+  },
+  {
+    "id": "cjk",
+    "source": "\\text{中文 日本語 한국어}"
+  },
+  {
+    "id": "unicode",
+    "source": "α+β=γ,\\text{café naïve é}"
+  },
+  {
+    "id": "color",
+    "source": "\\color{red}{x}+\\textcolor{blue}{y}"
+  },
+  {
+    "id": "colorbox",
+    "source": "\\colorbox{#F2F3F7}{x+1}"
+  },
+  {
+    "id": "fcolorbox",
+    "source": "\\fcolorbox{red}{yellow}{x+1}"
+  },
+  {
+    "id": "tag",
+    "source": "\\begin{equation}x+y=z\\tag{1}\\end{equation}"
+  }
+]

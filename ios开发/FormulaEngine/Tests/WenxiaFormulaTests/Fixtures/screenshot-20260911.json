@@ -1,0 +1,732 @@
+[
+  {
+    "id": "phone-screenshot-1",
+    "source": "\\lim_{x\\to x_0}f(x)=A \\iff \\lim_{x\\to x_0^+}f(x)=\\lim_{x\\to x_0^-}f(x)=A",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-2",
+    "source": "\\lim_{x\\to 0}\\frac{\\sin x}{x}=1,\\qquad \\lim_{x\\to\\infty}\\left(1+\\frac1x\\right)^x=e",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-3",
+    "source": "x\\to0",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-4",
+    "source": "\\sin x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-5",
+    "source": "\\sim x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-6",
+    "source": "\\tan x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-7",
+    "source": "\\sim x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-8",
+    "source": "\\arcsin x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-9",
+    "source": "\\sim x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-10",
+    "source": "\\arctan x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-11",
+    "source": "\\sim x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-12",
+    "source": "1-\\cos x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-13",
+    "source": "\\sim \\dfrac{x^2}{2}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-14",
+    "source": "e^x-1",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-15",
+    "source": "\\sim x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-16",
+    "source": "\\ln(1+x)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-17",
+    "source": "\\sim x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-18",
+    "source": "(1+x)^\\alpha-1",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-19",
+    "source": "\\sim \\alpha x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-20",
+    "source": "a^x-1",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-21",
+    "source": "\\sim x\\ln a",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-22",
+    "source": "x-\\ln(1+x)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-23",
+    "source": "\\sim \\dfrac{x^2}{2}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-24",
+    "source": "\\dfrac00,\\ \\dfrac\\infty\\infty,\\ 0\\cdot\\infty,\\ \\infty-\\infty,\\ 1^\\infty,\\ 0^0,\\ \\infty^0",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-25",
+    "source": "1^\\infty\\ \\text{型速算}:\\quad \\lim u^v = e^{\\lim v(u-1)}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-26",
+    "source": "f(x)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-27",
+    "source": "f'(x)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-28",
+    "source": "f(x)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-29",
+    "source": "f'(x)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-30",
+    "source": "C",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-31",
+    "source": "0",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-32",
+    "source": "x^\\mu",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-33",
+    "source": "\\mu x^{\\mu-1}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-34",
+    "source": "a^x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-35",
+    "source": "a^x\\ln a",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-36",
+    "source": "e^x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-37",
+    "source": "e^x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-38",
+    "source": "\\log_a x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-39",
+    "source": "\\dfrac{1}{x\\ln a}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-40",
+    "source": "\\ln x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-41",
+    "source": "\\dfrac1x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-42",
+    "source": "\\sin x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-43",
+    "source": "\\cos x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-44",
+    "source": "\\cos x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-45",
+    "source": "-\\sin x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-46",
+    "source": "\\tan x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-47",
+    "source": "\\sec^2x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-48",
+    "source": "\\cot x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-49",
+    "source": "-\\csc^2x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-50",
+    "source": "\\sec x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-51",
+    "source": "\\sec x\\tan x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-52",
+    "source": "\\csc x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-53",
+    "source": "-\\csc x\\cot x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-54",
+    "source": "\\arcsin x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-55",
+    "source": "\\dfrac{1}{\\sqrt{1-x^2}}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-56",
+    "source": "\\arccos x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-57",
+    "source": "-\\dfrac{1}{\\sqrt{1-x^2}}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-58",
+    "source": "\\arctan x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-59",
+    "source": "\\dfrac{1}{1+x^2}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-60",
+    "source": "\\text{arccot}\\,x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-61",
+    "source": "-\\dfrac{1}{1+x^2}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-62",
+    "source": "\\left(\\frac{u}{v}\\right)'=\\frac{u'v-uv'}{v^2}\\ (v\\neq0),\\qquad \\frac{dy}{dx}=\\frac{dy}{du}\\cdot\\frac{du}{dx}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-63",
+    "source": "\\frac{dx}{dy}=\\frac{1}{\\ y'\\ },\\qquad \\frac{dy}{dx}=\\frac{\\dot y}{\\dot x},\\qquad \\frac{d^2y}{dx^2}=\\frac{\\ddot y\\dot x-\\dot y\\ddot x}{\\dot x^3}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-64",
+    "source": "F(x,y)=0",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-65",
+    "source": "\\displaystyle \\frac{dy}{dx}=-\\frac{F_x}{F_y}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-66",
+    "source": "(uv)^{(n)}=\\sum_{k=0}^{n}\\binom{n}{k}u^{(n-k)}v^{(k)}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-67",
+    "source": "[a,b]",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-68",
+    "source": "(a,b)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-69",
+    "source": "f(a)=f(b)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-70",
+    "source": "\\exists\\xi,\\ f'(\\xi)=0",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-71",
+    "source": "[a,b]",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-72",
+    "source": "(a,b)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-73",
+    "source": "f(b)-f(a)=f'(\\xi)(b-a)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-74",
+    "source": "g'(x)\\neq0",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-75",
+    "source": "\\dfrac{f(b)-f(a)}{g(b)-g(a)}=\\dfrac{f'(\\xi)}{g'(\\xi)}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-76",
+    "source": "f(x)=\\sum_{k=0}^{n}\\frac{f^{(k)}(x_0)}{k!}(x-x_0)^k+\\frac{f^{(n+1)}(\\xi)}{(n+1)!}(x-x_0)^{n+1}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-77",
+    "source": "e^x=\\sum_{n=0}^\\infty\\frac{x^n}{n!},\\quad \\sin x=\\sum_{n=0}^\\infty\\frac{(-1)^nx^{2n+1}}{(2n+1)!},\\quad \\cos x=\\sum_{n=0}^\\infty\\frac{(-1)^nx^{2n}}{(2n)!}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-78",
+    "source": "\\ln(1+x)=\\sum_{n=1}^\\infty\\frac{(-1)^{n-1}x^n}{n}\\ (-1<x\\le1],\\quad \\frac{1}{1-x}=\\sum_{n=0}^\\infty x^n\\ (|x|<1)",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-79",
+    "source": "(1+x)^\\alpha=1+\\alpha x+\\frac{\\alpha(\\alpha-1)}{2!}x^2+\\cdots\\ (|x|<1)",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-80",
+    "source": "\\int x^\\mu dx=\\frac{x^{\\mu+1}}{\\mu+1}+C\\ (\\mu\\neq-1),\\qquad \\int\\frac{dx}{x}=\\ln|x|+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-81",
+    "source": "\\int e^x dx=e^x+C,\\qquad \\int a^x dx=\\frac{a^x}{\\ln a}+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-82",
+    "source": "\\int\\sin x\\,dx=-\\cos x+C,\\qquad \\int\\cos x\\,dx=\\sin x+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-83",
+    "source": "\\int\\sec^2x\\,dx=\\tan x+C,\\qquad \\int\\csc^2x\\,dx=-\\cot x+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-84",
+    "source": "\\int\\tan x\\,dx=-\\ln|\\cos x|+C,\\qquad \\int\\cot x\\,dx=\\ln|\\sin x|+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-85",
+    "source": "\\int\\sec x\\,dx=\\ln|\\sec x+\\tan x|+C,\\qquad \\int\\csc x\\,dx=\\ln|\\csc x-\\cot x|+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-86",
+    "source": "\\int\\frac{dx}{1+x^2}=\\arctan x+C,\\qquad \\int\\frac{dx}{\\sqrt{1-x^2}}=\\arcsin x+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-87",
+    "source": "\\int\\frac{dx}{a^2+x^2}=\\frac1a\\arctan\\frac xa+C,\\qquad \\int\\frac{dx}{\\sqrt{a^2-x^2}}=\\arcsin\\frac xa+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-88",
+    "source": "\\int\\frac{dx}{x^2-a^2}=\\frac{1}{2a}\\ln\\left|\\frac{x-a}{x+a}\\right|+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-89",
+    "source": "\\int\\frac{dx}{\\sqrt{x^2\\pm a^2}}=\\ln\\left|x+\\sqrt{x^2\\pm a^2}\\right|+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-90",
+    "source": "\\int\\sqrt{a^2-x^2}\\,dx=\\frac{a^2}{2}\\arcsin\\frac xa+\\frac x2\\sqrt{a^2-x^2}+C",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-91",
+    "source": "\\displaystyle\\int u\\,dv=uv-\\int v\\,du",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-92",
+    "source": "u",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-93",
+    "source": "u",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-94",
+    "source": "\\sqrt{a^2-x^2}\\to x=a\\sin t",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-95",
+    "source": "\\sqrt{a^2+x^2}\\to x=a\\tan t",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-96",
+    "source": "\\sqrt{x^2-a^2}\\to x=a\\sec t",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-97",
+    "source": "\\displaystyle\\int_a^b f(x)dx=F(b)-F(a)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-98",
+    "source": "\\frac{d}{dx}\\int_{\\varphi(x)}^{\\psi(x)}f(t)\\,dt=f[\\psi(x)]\\psi'(x)-f[\\varphi(x)]\\varphi'(x)",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-99",
+    "source": "\\int_0^{\\pi/2}\\sin^nx\\,dx=\\int_0^{\\pi/2}\\cos^nx\\,dx=\\begin{cases}\\dfrac{(n-1)!!}{n!!}\\cdot\\dfrac\\pi2,& n\\ \\text{偶}\\\\[2mm]\\dfrac{(n-1)!!}{n!!},& n\\ \\text{奇}\\end{cases}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-100",
+    "source": "\\int_0^\\infty e^{-x^2}dx=\\frac{\\sqrt\\pi}{2},\\qquad \\int_0^\\infty x^ne^{-x}dx=n!,\\qquad \\int_{-\\infty}^{+\\infty}\\frac{\\sin x}{x}dx=\\pi",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-101",
+    "source": "S=\\displaystyle\\int_a^b\\left[f(x)-g(x)\\right]dx",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-102",
+    "source": "S=\\dfrac12\\displaystyle\\int_\\alpha^\\beta \\rho^2(\\theta)d\\theta",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-103",
+    "source": "s=\\displaystyle\\int_a^b\\sqrt{1+y'^2}dx=\\int_\\alpha^\\beta\\sqrt{\\dot x^2+\\dot y^2}\\,dt",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-104",
+    "source": "x",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-105",
+    "source": "V=\\pi\\displaystyle\\int_a^b y^2dx",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-106",
+    "source": "S=2\\pi\\displaystyle\\int_a^b y\\sqrt{1+y'^2}\\,dx",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-107",
+    "source": "\\bar x=\\dfrac{\\int x\\,dA}{\\int dA}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-108",
+    "source": "dz=\\dfrac{\\partial z}{\\partial x}dx+\\dfrac{\\partial z}{\\partial y}dy",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-109",
+    "source": "\\dfrac{\\partial z}{\\partial x}=\\dfrac{\\partial z}{\\partial u}\\dfrac{\\partial u}{\\partial x}+\\dfrac{\\partial z}{\\partial v}\\dfrac{\\partial v}{\\partial x}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-110",
+    "source": "\\quad\\dfrac{\\partial y}{\\partial x}=-\\dfrac{F_x}{F_y}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-111",
+    "source": "h=\\Delta x,k=\\Delta y",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-112",
+    "source": "f(x_0+h,y_0+k)=\\sum_{n=0}^{\\infty}\\frac{1}{n!}\\left(h\\frac{\\partial}{\\partial x}+k\\frac{\\partial}{\\partial y}\\right)^nf(x_0,y_0)",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-113",
+    "source": "A=f_{xx},B=f_{xy},C=f_{yy}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-114",
+    "source": "\\Delta=AC-B^2\\ \\begin{cases}>0,\\ A>0\\Rightarrow\\text{极小值}\\\\[1mm]>0,\\ A<0\\Rightarrow\\text{极大值}\\\\[1mm]<0\\Rightarrow\\text{非极值（鞍点）}\\end{cases}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-115",
+    "source": "\\nabla f=\\lambda\\nabla g",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-116",
+    "source": "\\iint_\\Sigma f\\,dS=\\iint_D f\\left(x,y,\\sqrt{R^2-x^2-y^2}\\right)\\frac{R}{\\sqrt{R^2-x^2-y^2}}dxdy",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-117",
+    "source": "\\iiint_\\Omega f\\,dv=\\int\\!\\!\\int\\!\\!\\int f(\\rho,\\theta,z)\\,\\rho\\,d\\rho d\\theta dz\\ \\ (\\text{柱})\\quad\\quad \\iiint f\\,r^2\\sin\\varphi\\,dr d\\varphi d\\theta\\ \\ (\\text{球})",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-118",
+    "source": "\\text{grad}\\,u=\\nabla u=\\left(u_x,u_y,u_z\\right),\\qquad \\text{div}\\,\\vec A=\\nabla\\cdot\\vec A=\\frac{\\partial P}{\\partial x}+\\frac{\\partial Q}{\\partial y}+\\frac{\\partial R}{\\partial z}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-119",
+    "source": "\\text{rot}\\,\\vec A=\\nabla\\times\\vec A=\\begin{vmatrix}\\vec i&\\vec j&\\vec k\\\\[1mm]\\dfrac{\\partial}{\\partial x}&\\dfrac{\\partial}{\\partial y}&\\dfrac{\\partial}{\\partial z}\\\\[2mm]P&Q&R\\end{vmatrix}",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-120",
+    "source": "\\oint_L P\\,dx+Q\\,dy=\\iint_D\\left(\\frac{\\partial Q}{\\partial x}-\\frac{\\partial P}{\\partial y}\\right)dxdy\\quad(\\textbf{格林})",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-121",
+    "source": "\\oiint_\\Sigma P\\,dydz+Q\\,dzdx+R\\,dxdy=\\iiint_\\Omega\\left(\\frac{\\partial P}{\\partial x}+\\frac{\\partial Q}{\\partial y}+\\frac{\\partial R}{\\partial z}\\right)dv\\quad(\\textbf{高斯})",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-122",
+    "source": "\\oint_\\Gamma P\\,dx+Q\\,dy+R\\,dz=\\iint_\\Sigma\\begin{vmatrix}\\cos\\alpha&\\cos\\beta&\\cos\\gamma\\\\[1mm]\\partial_x&\\partial_y&\\partial_z\\\\[1mm]P&Q&R\\end{vmatrix}dS\\quad(\\textbf{斯托克斯})",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-123",
+    "source": "0\\le u_n\\le v_n",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-124",
+    "source": "\\sum v_n",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-125",
+    "source": "\\Rightarrow\\sum u_n",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-126",
+    "source": "\\lim\\dfrac{u_{n+1}}{u_n}=\\rho<1",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-127",
+    "source": ">1",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-128",
+    "source": "\\lim\\sqrt[n]{u_n}=\\rho<1",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-129",
+    "source": "\\sum f(n)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-130",
+    "source": "\\int_1^\\infty f(x)dx",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-131",
+    "source": "u_n",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-132",
+    "source": "0",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-133",
+    "source": "|S|\\le u_1",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-134",
+    "source": "p\\ \\text{级数}:\\ \\sum\\frac1{n^p}\\ \\begin{cases}p>1&\\text{收敛}\\\\p\\le1&\\text{发散}\\end{cases}\\qquad\\text{调和级数}\\ \\sum\\frac1n=\\infty",
+    "display": true
+  },
+  {
+    "id": "phone-screenshot-135",
+    "source": "R=\\lim\\left|\\dfrac{a_n}{a_{n+1}}\\right|=\\dfrac{1}{\\lim\\sqrt[n]{|a_n|}}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-136",
+    "source": "\\dfrac{dy}{dx}=f(x)g(y)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-137",
+    "source": "\\displaystyle\\int\\frac{dy}{g(y)}=\\int f(x)dx",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-138",
+    "source": "y'=\\varphi\\!\\left(\\frac yx\\right)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-139",
+    "source": "u=\\frac yx",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-140",
+    "source": "y'+P(x)y=Q(x)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-141",
+    "source": "y=e^{-\\int P dx}\\left(\\int Qe^{\\int P dx}dx+C\\right)",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-142",
+    "source": "y'+Py=Qy^n",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-143",
+    "source": "z=y^{1-n}",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-144",
+    "source": "y''=f(x,y')",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-145",
+    "source": "p=y'",
+    "display": false
+  },
+  {
+    "id": "phone-screenshot-146",
+    "source": "y''+py'+qy=0",
+    "display": false
+  }
+]

@@ -1,0 +1,1178 @@
+import SwiftUI
+import UIKit
+
+struct ProviderDetailPage: View {
+    @ObservedObject var store: ChatStore
+    let configurationID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @State private var isShowingAPIKey = false
+    @State private var isFetchingModels = false
+    @State private var isRefreshingExistingModels = false
+    @State private var modelFetchMessage: String?
+    @State private var probedModels: [DiscoveredModel] = []
+    @State private var isShowingModelSelection = false
+    @State private var isShowingProtocolSelection = false
+    @State private var isShowingMemoryModeSelection = false
+    @State private var draftSaveMessage: String?
+    // Model discovery is deliberately owned by the detail view.  A request
+    // may outlive the network round-trip after the user navigates away, so we
+    // keep a cancellable handle and a generation token.  The token is the
+    // final guard against a response that races cancellation and arrives on a
+    // recycled detail view.
+    @State private var modelFetchTask: Task<Void, Never>?
+    @State private var modelFetchGeneration = UUID()
+
+    private var isDraft: Bool {
+        store.isConfigurationDraft(configurationID)
+    }
+
+    private var configuration: APIConfiguration {
+        store.configurationDraft(for: configurationID)
+            ?? store.settings.configurations.first { $0.id == configurationID }
+            ?? store.activeConfiguration
+    }
+
+    private var draftMissingFields: [String] {
+        store.configurationDraftMissingFields(for: configurationID)
+    }
+
+    private var providerName: String {
+        ModelCatalog.providerName(for: configuration)
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 22) {
+                if configuration.localStorageState == .missing {
+                    MissingProviderConfigurationNotice()
+                }
+
+                ProviderDetailHeroCard(
+                    configuration: configuration,
+                    providerName: providerName
+                )
+
+                if isDraft {
+                    ConfigurationDraftNotice(
+                        missingFields: draftMissingFields,
+                        saveMessage: draftSaveMessage
+                    )
+                }
+
+                ProviderSettingsSection(title: "基本信息") {
+                    ProviderTextFieldRow(
+                        title: "配置名称",
+                        placeholder: "给这个配置起一个容易识别的名字",
+                        text: configBinding(\.name)
+                    )
+                }
+
+                ProviderSettingsSection(
+                    title: "连接",
+                    footer: "请求格式只决定 App 如何组装请求和解析响应，不代表与相关厂商存在合作关系；这里只显示与当前用途相同的兼容格式。"
+                ) {
+                    VStack(spacing: 0) {
+                        ProviderTextFieldRow(
+                            title: "Base URL",
+                            placeholder: "https://api.example.com/v1",
+                            text: configBinding(\.baseURL),
+                            keyboardType: .URL
+                        )
+
+                        ProviderCardDivider()
+
+                        ProviderConfigurationInfoRow(
+                            label: "配置用途",
+                            value: configuration.protocolMode.category.compactTitle,
+                            detail: configuration.protocolMode.category.subtitle,
+                            systemImage: configuration.protocolMode.category.systemImage,
+                            tint: configuration.protocolMode.category == .chat ? .blue : .purple
+                        )
+
+                        ProviderCardDivider()
+
+                        Button {
+                            isShowingProtocolSelection = true
+                        } label: {
+                            ProviderConfigurationInfoRow(
+                                label: "请求格式",
+                                value: configuration.hasSelectedRequestFormat
+                                    ? configuration.protocolMode.officialTitle
+                                    : "未选择",
+                                detail: configuration.hasSelectedRequestFormat
+                                    ? configuration.protocolMode.formatDescription
+                                    : "选择接口使用的兼容请求格式",
+                                systemImage: configuration.hasSelectedRequestFormat
+                                    ? configuration.protocolMode.systemImage
+                                    : "questionmark",
+                                tint: configuration.hasSelectedRequestFormat
+                                    ? (configuration.protocolMode.category == .chat ? .blue : .purple)
+                                    : .gray,
+                                showsChevron: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        if configuration.hasSelectedRequestFormat,
+                           configuration.protocolMode.category == .chat {
+                            ProviderCardDivider()
+
+                            if configuration.protocolMode == .responses {
+                                Button {
+                                    isShowingMemoryModeSelection = true
+                                } label: {
+                                    ProviderConfigurationInfoRow(
+                                        label: "上下文",
+                                        value: configuration.memoryMode.title,
+                                        detail: configuration.memoryMode.detail,
+                                        systemImage: configuration.memoryMode.systemImage,
+                                        tint: configuration.memoryMode.tint,
+                                        showsChevron: true
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .popover(
+                                    isPresented: $isShowingMemoryModeSelection,
+                                    attachmentAnchor: .rect(.bounds),
+                                    arrowEdge: .top
+                                ) {
+                                    ConversationMemoryModeMenu(
+                                        selection: configBinding(\.memoryMode)
+                                    )
+                                    .presentationCompactAdaptation(.popover)
+                                }
+                            } else {
+                                ProviderConfigurationInfoRow(
+                                    label: "上下文",
+                                    value: ConversationMemoryMode.manualTranscript.title,
+                                    detail: ConversationMemoryMode.manualTranscript.detail,
+                                    systemImage: ConversationMemoryMode.manualTranscript.systemImage,
+                                    tint: ConversationMemoryMode.manualTranscript.tint
+                                )
+                            }
+                        }
+                    }
+                }
+
+                ProviderSettingsSection(
+                    title: "API 密钥",
+                    footer: "API Key 按模型配置独立保存到 Keychain。"
+                ) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("API Key")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+
+                            Group {
+                                if isShowingAPIKey {
+                                    TextField("输入 API Key", text: apiKeyBinding)
+                                } else {
+                                    SecureField("输入 API Key", text: apiKeyBinding)
+                                }
+                            }
+                            .font(.body)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit {
+                                store.ensureParameterProbe(for: configuration)
+                            }
+                        }
+
+                        Button {
+                            isShowingAPIKey.toggle()
+                        } label: {
+                            Image(systemName: isShowingAPIKey ? "eye.slash" : "eye")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 44, height: 44)
+                                .background(Color.accentColor.opacity(0.10), in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isShowingAPIKey ? "隐藏 API Key" : "显示 API Key")
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+                }
+
+                ProviderSettingsSection(title: "模型") {
+                    VStack(spacing: 0) {
+                        ProviderTextFieldRow(
+                            title: "模型名称",
+                            placeholder: "例如 qwen-plus",
+                            text: configBinding(\.model)
+                        )
+                        .onSubmit {
+                            store.ensureParameterProbe(for: configuration)
+                        }
+
+                        ProviderCardDivider()
+
+                        Button {
+                            fetchModels()
+                        } label: {
+                            ProviderActionRow(
+                                title: isFetchingModels ? "正在获取模型" : "获取模型",
+                                systemImage: "arrow.down.circle",
+                                isWorking: isFetchingModels
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isFetchingModels)
+
+                        ProviderCardDivider()
+
+                        Button {
+                            refreshExistingModels()
+                        } label: {
+                            ProviderActionRow(
+                                title: isRefreshingExistingModels ? "正在重新探测已有模型" : "重新探测已有模型",
+                                systemImage: "arrow.clockwise.circle",
+                                isWorking: isRefreshingExistingModels
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(
+                            isFetchingModels
+                                || isRefreshingExistingModels
+                                || ModelCatalog.models(for: configuration).isEmpty
+                        )
+
+                        if let modelFetchMessage {
+                            ProviderCardDivider()
+                            Text(modelFetchMessage)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                        }
+
+                        ForEach(ModelCatalog.models(for: configuration)) { option in
+                            ProviderCardDivider()
+
+                            HStack(spacing: 0) {
+                                Button {
+                                    select(option)
+                                } label: {
+                                    ModelOptionRow(
+                                        option: option,
+                                        isSelected: configuration.model == option.value
+                                    )
+                                    .padding(.leading, 16)
+                                    .padding(.vertical, 8)
+                                }
+                                .buttonStyle(.plain)
+
+                                Menu {
+                                    Button(role: .destructive) {
+                                        removeModel(option.value)
+                                    } label: {
+                                        Label("删除模型", systemImage: "trash")
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 52, height: 60)
+                                        .contentShape(Rectangle())
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    removeModel(option.value)
+                                } label: {
+                                    Label("删除模型", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if configuration.hasSelectedRequestFormat,
+                   configuration.protocolMode.category == .chat {
+                    ProviderSettingsSection(
+                        title: "上下文限制",
+                        footer: "手动上限始终优先。中转站、本地模型或私有改名模型建议手动设置，避免上下文压缩过早或过晚触发。"
+                    ) {
+                        VStack(spacing: 0) {
+                            ContextWindowLimitControl(
+                                configuration: configuration,
+                                value: contextWindowBinding,
+                                compactionPercentage: configBinding(\.automaticCompactionUsagePercentage),
+                                compactionTokenLimit: configBinding(\.automaticCompactionTokenLimit)
+                            )
+                            .padding(16)
+                            ProviderCardDivider()
+                            // 第 159 条：这个模型的最大输出，自动识别 / 手动填写。
+                            MaxOutputTokensControl(
+                                configuration: configuration,
+                                value: configBinding(\.manualMaxOutputTokens)
+                            )
+                            .padding(16)
+                            ProviderCardDivider()
+                            // 第 148 条：上下文用量按服务商返回还是本机估算（这个模型自己的）。
+                            ContextTokenSourcePicker(selection: Binding {
+                                configuration.contextTokenSource
+                            } set: { source in
+                                store.updateContextTokenSource(source, for: configuration)
+                            })
+                            .padding(16)
+                        }
+                    }
+                }
+
+                if configuration.hasSelectedRequestFormat,
+                   configuration.protocolMode.isImageGeneration {
+                    ProviderSettingsSection(title: "生图") {
+                        VStack(spacing: 0) {
+                            ProviderTextFieldRow(
+                                title: "尺寸",
+                                placeholder: "例如 1024x1024",
+                                text: imageBinding(\.size)
+                            )
+
+                            if configuration.protocolMode == .imageGenerations {
+                                ProviderCardDivider()
+                                ProviderTextFieldRow(title: "质量", placeholder: "例如 high", text: imageBinding(\.quality))
+                                ProviderCardDivider()
+                                ProviderTextFieldRow(title: "背景", placeholder: "例如 auto", text: imageBinding(\.background))
+                                ProviderCardDivider()
+                                ProviderTextFieldRow(title: "输出格式", placeholder: "例如 png", text: imageBinding(\.outputFormat))
+                            }
+
+                            ProviderCardDivider()
+
+                            if configuration.protocolMode == .geminiImageGeneration
+                                || (configuration.protocolMode == .dashScopeQwenImage
+                                    && !configuration.model.lowercased().contains("qwen-image-2.0")) {
+                                ProviderConfigurationInfoRow(
+                                    label: "数量",
+                                    value: configuration.protocolMode == .geminiImageGeneration ? "由模型决定" : "固定 1 张",
+                                    detail: "当前请求格式不支持手动修改数量",
+                                    systemImage: "photo.stack",
+                                    tint: .purple
+                                )
+                            } else {
+                                Stepper(
+                                    value: imageCountBinding,
+                                    in: configuration.protocolMode == .dashScopeQwenImage ? 1...6 : 1...4
+                                ) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("生成数量")
+                                            .font(.body.weight(.medium))
+                                        Text("每次生成 \(configuration.imageSettings.count) 张")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(16)
+                            }
+                        }
+                    }
+                }
+
+                ProviderSettingsSection(title: "管理") {
+                    Button(role: .destructive) {
+                        deleteProvider()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "trash")
+                                .frame(width: 26)
+
+                            Text("删除模型配置")
+                                .font(.body.weight(.medium))
+
+                            Spacer()
+                        }
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+            .padding(.bottom, 30)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(isDraft ? "新建配置" : "编辑配置")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isDraft {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        saveDraft()
+                    }
+                    .disabled(
+                        !store.isConfigurationDraftComplete(configurationID)
+                            || isFetchingModels
+                            || isRefreshingExistingModels
+                    )
+                }
+            }
+        }
+        .onDisappear {
+            // A dismissed detail page must never receive a late model-list
+            // result.  Do this before deciding whether the draft is committed
+            // so both an explicit save and a destructive delete invalidate the
+            // in-flight task.
+            cancelModelFetch()
+
+            if isDraft {
+                // Presenting a sheet/popover can temporarily hide the detail
+                // view. Keep the draft for those transient presentations, but
+                // only commit it when every required field is complete. This
+                // preserves the old “edit then go back” flow without ever
+                // writing a partial configuration.
+                guard !isShowingModelSelection,
+                      !isShowingProtocolSelection,
+                      !isShowingMemoryModeSelection else {
+                    return
+                }
+                if store.isConfigurationDraftComplete(configurationID) {
+                    _ = store.commitConfigurationDraft(configurationID)
+                } else {
+                    store.discardConfigurationDraft(configurationID)
+                }
+            } else {
+                // `deleteProvider()` and `commitConfigurationDraft()` remove
+                // the draft before calling dismiss().  In those cases the
+                // computed `configuration` can fall back to the active
+                // provider; probing that unrelated provider here would be a
+                // surprising side effect.  Only probe a configuration that is
+                // actually present in the persisted list.
+                guard let persisted = store.settings.configurations.first(where: { $0.id == configurationID }) else {
+                    return
+                }
+                store.ensureParameterProbe(for: persisted)
+            }
+        }
+        .sheet(isPresented: $isShowingModelSelection) {
+            ModelSelectionSheet(
+                providerName: providerName,
+                models: probedModels,
+                existing: Set(configuration.discoveredModels)
+            ) { selected in
+                store.applySelectedModels(selected, for: configuration)
+                modelFetchMessage = "已添加 \(selected.count) 个模型。"
+            }
+        }
+        .sheet(isPresented: $isShowingProtocolSelection) {
+            RequestFormatSelectionSheet(
+                selection: protocolModeBinding,
+                category: configuration.protocolMode.category,
+                usesOfficialNames: true,
+                isSelectionSet: configuration.hasSelectedRequestFormat
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var apiKeyBinding: Binding<String> {
+        Binding {
+            store.apiKey(for: configuration)
+        } set: { newValue in
+            store.updateAPIKey(newValue, for: configuration)
+        }
+    }
+
+    private var protocolModeBinding: Binding<APIProtocolMode> {
+        Binding {
+            configuration.protocolMode
+        } set: { newValue in
+            guard store.updateModelProtocolMode(newValue, for: configuration) else {
+                return
+            }
+            store.resetParameterProbeAndReprobe(
+                for: configuration,
+                resetNativeWebSearch: true
+            )
+        }
+    }
+
+    private func select(_ option: ProviderModelOption) {
+        let updated = store.configurationSelectingModel(option.value, in: configuration)
+        guard store.updateConfiguration(updated) else {
+            return
+        }
+        store.ensureParameterProbe(for: updated)
+    }
+
+    private func removeModel(_ modelValue: String) {
+        store.deleteModel(modelValue, for: configuration)
+    }
+
+    private func fetchModels() {
+        guard !isFetchingModels, !isRefreshingExistingModels else {
+            return
+        }
+
+        let snapshot = configuration
+        let keySnapshot = store.apiKey(for: snapshot)
+        let generation = UUID()
+        modelFetchGeneration = generation
+        modelFetchTask?.cancel()
+        isFetchingModels = true
+        modelFetchMessage = nil
+
+        modelFetchTask = Task { @MainActor in
+            defer {
+                if modelFetchGeneration == generation {
+                    modelFetchTask = nil
+                    isFetchingModels = false
+                }
+            }
+
+            do {
+                let models = try await store.probeModels(
+                    for: snapshot,
+                    apiKey: keySnapshot
+                )
+                guard !Task.isCancelled,
+                      modelFetchGeneration == generation,
+                      store.isConfigurationSnapshotCurrent(snapshot, apiKey: keySnapshot) else {
+                    return
+                }
+                probedModels = models
+                isShowingModelSelection = true
+                modelFetchMessage = "探测到 \(models.count) 个模型，请勾选要添加的。"
+            } catch {
+                guard !Task.isCancelled,
+                      modelFetchGeneration == generation,
+                      store.isConfigurationSnapshotCurrent(snapshot, apiKey: keySnapshot) else {
+                    return
+                }
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                modelFetchMessage = "获取失败：\(message)"
+            }
+        }
+    }
+
+    private func refreshExistingModels() {
+        guard !isFetchingModels, !isRefreshingExistingModels else {
+            return
+        }
+
+        let snapshot = configuration
+        let keySnapshot = store.apiKey(for: snapshot)
+        let generation = UUID()
+        modelFetchGeneration = generation
+        modelFetchTask?.cancel()
+        isRefreshingExistingModels = true
+        modelFetchMessage = nil
+
+        modelFetchTask = Task { @MainActor in
+            defer {
+                if modelFetchGeneration == generation {
+                    modelFetchTask = nil
+                    isRefreshingExistingModels = false
+                }
+            }
+
+            do {
+                let result = try await store.refreshExistingModelMetadata(for: snapshot)
+                guard !Task.isCancelled,
+                      modelFetchGeneration == generation,
+                      store.isConfigurationSnapshotCurrent(snapshot, apiKey: keySnapshot) else {
+                    return
+                }
+                modelFetchMessage = "已重新探测 \(result.matchedCount) 个已有模型，更新 \(result.metadataCount) 个模型信息。"
+            } catch {
+                guard !Task.isCancelled,
+                      modelFetchGeneration == generation,
+                      store.isConfigurationSnapshotCurrent(snapshot, apiKey: keySnapshot) else {
+                    return
+                }
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                modelFetchMessage = "重新探测失败：\(message)"
+            }
+        }
+    }
+
+    private func deleteProvider() {
+        if store.deleteConfiguration(configuration) {
+            dismiss()
+        }
+    }
+
+    private func saveDraft() {
+        cancelModelFetch()
+        switch store.commitConfigurationDraft(configurationID) {
+        case .saved:
+            draftSaveMessage = nil
+            dismiss()
+        case let .incomplete(fields):
+            draftSaveMessage = "还缺少：\(fields.joined(separator: "、"))。"
+        case let .failed(message):
+            draftSaveMessage = message
+        }
+    }
+
+    private func cancelModelFetch() {
+        modelFetchGeneration = UUID()
+        modelFetchTask?.cancel()
+        modelFetchTask = nil
+        isFetchingModels = false
+        isRefreshingExistingModels = false
+    }
+
+    private func configBinding<Value>(_ keyPath: WritableKeyPath<APIConfiguration, Value>) -> Binding<Value> {
+        Binding {
+            configuration[keyPath: keyPath]
+        } set: { newValue in
+            var updated = configuration
+            updated[keyPath: keyPath] = newValue
+            if keyPath == \.model {
+                updated = store.configurationSelectingModel(updated.model, in: configuration)
+            }
+            let didUpdate = store.updateConfiguration(updated)
+            if didUpdate, keyPath == \.baseURL || keyPath == \.protocolMode || keyPath == \.model {
+                let committed = store.configurationSelectingModel(updated.model, in: updated)
+                store.resetParameterProbeAndReprobe(
+                    for: committed,
+                    resetNativeWebSearch: keyPath == \.baseURL
+                )
+            }
+        }
+    }
+
+    private var contextWindowBinding: Binding<Int> {
+        Binding {
+            configuration.contextWindowTokens
+        } set: { newValue in
+            var updated = configuration
+            updated.contextWindowTokens = newValue <= 0 ? 0 : updated.clampedManualContextWindow(newValue)
+            _ = store.updateConfiguration(updated)
+        }
+    }
+
+    private func imageBinding<Value>(_ keyPath: WritableKeyPath<ImageGenerationSettings, Value>) -> Binding<Value> {
+        Binding {
+            configuration.imageSettings[keyPath: keyPath]
+        } set: { newValue in
+            var updated = configuration
+            updated.imageSettings[keyPath: keyPath] = newValue
+            _ = store.updateConfiguration(updated)
+        }
+    }
+
+    private var imageCountBinding: Binding<Int> {
+        Binding {
+            configuration.imageSettings.count
+        } set: { newValue in
+            var updated = configuration
+            updated.imageSettings.count = newValue
+            _ = store.updateConfiguration(updated)
+        }
+    }
+}
+
+private struct ConfigurationDraftNotice: View {
+    let missingFields: [String]
+    let saveMessage: String?
+
+    private var message: String {
+        if let saveMessage, !saveMessage.isEmpty {
+            return saveMessage
+        }
+        if missingFields.isEmpty {
+            return "配置已完整，点击右上角“保存”或直接返回即可加入配置列表。"
+        }
+        return "完成以下项目后才能保存：\(missingFields.joined(separator: "、"))。离开此页不会留下未完成配置。"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: missingFields.isEmpty ? "checkmark.circle.fill" : "info.circle.fill")
+                .font(.headline)
+                .foregroundStyle(missingFields.isEmpty ? Color.green : Color.accentColor)
+
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            (missingFields.isEmpty ? Color.green : Color.accentColor).opacity(0.09),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(
+                    (missingFields.isEmpty ? Color.green : Color.accentColor).opacity(0.18),
+                    lineWidth: 1
+                )
+        }
+    }
+}
+
+private struct MissingProviderConfigurationNotice: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(Color.orange)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("供应商配置已丢失")
+                    .font(.body.weight(.semibold))
+                Text("本地配置无法读取，请重新设置。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.orange.opacity(0.22), lineWidth: 1)
+        }
+    }
+}
+
+private struct ProviderSettingsSection<Content: View>: View {
+    let title: String
+    let footer: String?
+    private let content: Content
+
+    init(
+        title: String,
+        footer: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.footer = footer
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    Color(.secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .stroke(Color.primary.opacity(0.05), lineWidth: 1)
+                }
+
+            if let footer, !footer.isEmpty {
+                Text(footer)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
+private struct ProviderTextFieldRow: View {
+    let title: String
+    let placeholder: String
+    @Binding var text: String
+    var keyboardType: UIKeyboardType = .default
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            TextField(placeholder, text: $text)
+                .font(.body)
+                .textInputAutocapitalization(.never)
+                .keyboardType(keyboardType)
+                .autocorrectionDisabled()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+    }
+}
+
+private struct ProviderCardDivider: View {
+    var body: some View {
+        Divider()
+            .padding(.horizontal, 16)
+    }
+}
+
+private struct ProviderConfigurationInfoRow: View {
+    let label: String
+    let value: String
+    let detail: String
+    let systemImage: String
+    let tint: Color
+    var showsChevron = false
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 26)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Text(value)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: 8)
+
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ProviderActionRow: View {
+    let title: String
+    let systemImage: String
+    let isWorking: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 26)
+
+            Text(title)
+                .font(.body.weight(.medium))
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            if isWorking {
+                ProgressView()
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ProviderDetailHeroCard: View {
+    let configuration: APIConfiguration
+    let providerName: String
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Image(systemName: ModelCatalog.providerIcon(for: providerName, configuration: configuration))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 26)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(configuration.name.isEmpty ? providerName : configuration.name)
+                    .font(.headline.weight(.semibold))
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    Text(configuration.protocolMode.category.compactTitle)
+                    Text("·")
+                    Text(
+                        configuration.hasSelectedRequestFormat
+                            ? configuration.protocolMode.officialTitle
+                            : "未选择请求格式"
+                    )
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+        }
+        .padding(15)
+        .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+        .background(
+            Color(.secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.primary.opacity(0.05), lineWidth: 1)
+        }
+    }
+}
+
+private struct ConversationMemoryModeMenu: View {
+    @Binding var selection: ConversationMemoryMode
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("上下文方式")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.bottom, 2)
+
+            ForEach(ConversationMemoryMode.allCases) { mode in
+                Button {
+                    selection = mode
+                    dismiss()
+                } label: {
+                    HStack(spacing: 11) {
+                        Image(systemName: mode.systemImage)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(mode.tint)
+                            .frame(width: 26)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(mode.menuTitle)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.88)
+
+                            Text(mode.menuSubtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 6)
+
+                        Image(systemName: selection == mode ? "checkmark.circle.fill" : "circle")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(
+                                selection == mode ? Color.accentColor : Color.secondary.opacity(0.28)
+                            )
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                    .background(
+                        selection == mode ? Color.accentColor.opacity(0.08) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .frame(width: 300)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(Color(.secondarySystemBackground))
+    }
+}
+
+private extension ConversationMemoryMode {
+    var detail: String {
+        switch self {
+        case .automatic:
+            return "默认携带本地历史，不使用 previous_response_id。"
+        case .manualTranscript:
+            return "每次请求都明确附带整理后的本地历史。"
+        case .previousResponseID:
+            return "只发送 previous_response_id，由服务端响应链衔接上下文。"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .automatic:
+            return "arrow.triangle.branch"
+        case .manualTranscript:
+            return "text.bubble.fill"
+        case .previousResponseID:
+            return "link.circle.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .automatic:
+            return .blue
+        case .manualTranscript:
+            return .teal
+        case .previousResponseID:
+            return .purple
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .automatic:
+            return "自动"
+        case .manualTranscript:
+            return "携带上下文"
+        case .previousResponseID:
+            return "previous_response_id"
+        }
+    }
+
+    var menuSubtitle: String {
+        switch self {
+        case .automatic:
+            return "默认携带本地历史"
+        case .manualTranscript:
+            return "始终发送本地历史"
+        case .previousResponseID:
+            return "只使用服务端响应链"
+        }
+    }
+}
+
+private struct ModelSelectionSheet: View {
+    let providerName: String
+    let models: [DiscoveredModel]
+    let existing: Set<String>
+    let onConfirm: ([DiscoveredModel]) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Set<String> = []
+    @State private var searchText = ""
+
+    private var filteredModels: [DiscoveredModel] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            return models
+        }
+        return models.filter { $0.model.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Button {
+                            selected.formUnion(filteredModels.map(\.model))
+                        } label: {
+                            Label("全选", systemImage: "checkmark.circle")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Button {
+                            selected.subtract(filteredModels.map(\.model))
+                        } label: {
+                            Label("取消全选", systemImage: "circle")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Spacer()
+                    }
+                    .buttonStyle(.bordered)
+                } footer: {
+                    Text(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                         ? "对全部模型操作"
+                         : "只对当前搜索结果（\(filteredModels.count) 个）操作")
+                }
+
+                Section {
+                    ForEach(filteredModels) { model in
+                        Button {
+                            toggle(model.model)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(model.model)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+
+                                    if let summary = metadataSummary(for: model.metadata) {
+                                        Text(summary)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: selected.contains(model.model) ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(selected.contains(model.model) ? Color.accentColor : Color(.tertiaryLabel))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text("共 \(models.count) 个，已选 \(selected.count) 个")
+                }
+            }
+            .searchable(text: $searchText, prompt: "搜索模型")
+            .navigationTitle("\(providerName) 模型")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("添加") {
+                        let ordered = models.filter { selected.contains($0.model) }
+                        onConfirm(ordered)
+                        dismiss()
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+            .onAppear {
+                // 默认全不选；若之前已添加过，则预勾选已有项，方便增删。
+                selected = existing.intersection(models.map(\.model))
+            }
+        }
+    }
+
+    private func metadataSummary(for metadata: DiscoveredModelMetadata) -> String? {
+        var parts: [String] = []
+        if let context = metadata.contextWindowTokens {
+            parts.append("上下文 \(APIConfiguration.formattedTokenLimit(context))")
+        }
+        if let output = metadata.outputTokenLimit {
+            parts.append("输出 \(APIConfiguration.formattedTokenLimit(output))")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func toggle(_ model: String) {
+        if selected.contains(model) {
+            selected.remove(model)
+        } else {
+            selected.insert(model)
+        }
+    }
+}

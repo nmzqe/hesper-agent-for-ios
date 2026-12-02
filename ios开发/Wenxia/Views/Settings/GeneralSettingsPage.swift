@@ -1,0 +1,972 @@
+import SwiftUI
+
+// MARK: - 设置的二级页（第 69 条，10-23 用户："设置比较乱 要求 高级设置单独提出来 … 设置里面不要一股脑全塞进去 可以设置二级菜单"）
+// 原来的"系统设置"一页拆开：外观（再下一级：回答下面的统计）、记忆与上下文、Agent 模式；自动重试、文件编码进高级设置。
+
+/// 外观：跟随系统 / 浅色 / 深色、配色、强调色、字号；"回答下面的统计"点进下一级。
+struct AppearanceSettingsPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        Form {
+            // 第 62 条：外观（跟随系统 / 浅色 / 深色）和配色分开选；每种配色都有浅色、深色两套。顶上原来那张带渐变的大卡片去掉。
+            Section {
+                Picker("外观", selection: themeBinding) {
+                    ForEach(AppTheme.allCases) { theme in
+                        Text(theme.title).tag(theme)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                    spacing: 10
+                ) {
+                    ForEach(AppPalette.allCases) { palette in
+                        Button {
+                            store.updatePalette(palette)
+                        } label: {
+                            PaletteSelectionCard(palette: palette, isSelected: store.settings.palette == palette)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("强调色")
+                        .font(.subheadline)
+
+                    HStack(spacing: 4) {
+                        ForEach(AppAccentColor.allCases) { accentColor in
+                            Button {
+                                accentColorBinding.wrappedValue = accentColor
+                            } label: {
+                                AccentColorSwatchButton(
+                                    accentColor: accentColor,
+                                    palette: store.settings.palette,
+                                    isSelected: store.settings.accentColor == accentColor
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text("外观与配色")
+            } footer: {
+                Text("小样图左边是浅色、右边是深色。换配色时强调色换回“跟随配色”。")
+            }
+
+            Section("字体") {
+                Picker("字号", selection: fontSizeBinding) {
+                    ForEach(AppFontSize.allCases) { fontSize in
+                        Text(fontSize.title).tag(fontSize)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("预览")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Text("\(AboutPage.appName) 会按这个字号显示聊天、设置和输入区。")
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 4)
+            }
+
+            Section {
+                NavigationLink(value: SettingsRoute.messageStats) {
+                    LabeledContent("回答下面的统计",
+                                   value: store.settings.showMessageStats ? "\(store.settings.messageStatItems.count) 项" : "不显示")
+                }
+                // 第 141 条（10-31 用户："设置里面可以关闭"）。
+                Toggle("输入框下显示 AI 提示", isOn: Binding {
+                    store.settings.showsComposerNote
+                } set: { isOn in
+                    store.updateShowsComposerNote(isOn)
+                })
+            } footer: {
+                Text("输入框下面一行小字“内容由 AI 生成，AI 也会犯错”，不占地方，键盘弹出时不显示。")
+            }
+        }
+        .navigationTitle("外观")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var themeBinding: Binding<AppTheme> {
+        Binding {
+            store.settings.theme
+        } set: { theme in
+            store.updateTheme(theme)
+        }
+    }
+
+    private var accentColorBinding: Binding<AppAccentColor> {
+        Binding {
+            store.settings.accentColor
+        } set: { accentColor in
+            store.updateAccentColor(accentColor)
+        }
+    }
+
+    private var fontSizeBinding: Binding<AppFontSize> {
+        Binding {
+            store.settings.fontSize
+        } set: { fontSize in
+            store.updateFontSize(fontSize)
+        }
+    }
+}
+
+/// 最后一条回答下面那行统计：开关 + 显示哪几项。
+struct MessageStatsSettingsPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("回答下面显示统计", isOn: Binding {
+                    store.settings.showMessageStats
+                } set: { isEnabled in
+                    store.updateShowMessageStats(isEnabled)
+                })
+
+                if store.settings.showMessageStats {
+                    ForEach(MessageStatItem.allCases) { item in
+                        Button {
+                            store.updateMessageStatItem(
+                                item,
+                                isEnabled: !store.settings.messageStatItems.contains(item)
+                            )
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: item.systemImage)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 26)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.title)
+                                        .foregroundStyle(.primary)
+                                    Text(item.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer(minLength: 8)
+
+                                if store.settings.messageStatItems.contains(item) {
+                                    Image(systemName: "checkmark")
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } footer: {
+                Text("每条回答下面都显示，一行放不下时收成 ⓘ，点开看各项；“会话”算到那条回答为止。“上下文总 Token”是最后一次请求带上的内容加上看得见的回答，不算思考，不是模型上限，也不是花费；拆不出思考时显示“—”。")
+            }
+        }
+        .navigationTitle("回答下面的统计")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 记忆与上下文：所有对话的默认（长期记忆开关、上下文压缩）和管理记忆。
+/// 长期记忆原来分"关闭 / 手动 / 自动"，可"手动""自动"实际一样（每次回答都给 AI 记忆工具），"手动"只多一个"立即整理"按钮；
+/// 第 69 条合成一个开关。用户："对话设置里的管的是当前的对话 设置管的是全局的 设置里面不应该包含这个立即整理"——
+/// 这里不放"立即整理 / 立即压缩"，在对话设置里；某个对话在对话设置里改过的，按那个对话的来。
+struct MemoryContextSettingsPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("长期记忆", isOn: Binding {
+                    store.settings.persistentMemoryMode.isOn
+                } set: { isOn in
+                    store.updatePersistentMemoryEnabled(isOn)
+                })
+                NavigationLink(value: SettingsRoute.memoryManagement) {
+                    MemoryManagementLinkLabel(count: store.persistentMemories.count)
+                }
+            } header: {
+                Text("长期记忆")
+            } footer: {
+                Text(store.settings.persistentMemoryMode.isOn
+                     ? "开着时，AI 每次回答都能读、改长期记忆。"
+                     : "关着时，AI 看不到长期记忆，也不能改。")
+            }
+
+            Section {
+                Picker("上下文压缩", selection: Binding {
+                    store.settings.contextCompactionMode
+                } set: { mode in
+                    store.updateContextCompactionMode(mode)
+                }) {
+                    ForEach(ContextCompactionMode.selectionOrder) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("上下文压缩")
+            } footer: {
+                Text(store.settings.contextCompactionMode.settingsNote
+                     + "\n\n这一页是所有对话的默认。某个对话在“对话设置”（输入框“+”旁边）里改过的，按那个对话的来。"
+                     + "\n\n“上下文用量”（按服务商返回 / 本机估算）按模型设，在“对话设置”的“上下文压缩”或服务商的模型页里改。")
+            }
+        }
+        .navigationTitle("记忆与上下文")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            store.reloadPersistentMemories()
+        }
+    }
+}
+
+/// Agent 模式：三组工具的权限、浏览器（登录、网站数据、不再询问的动作）。
+struct AgentSettingsPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        Form {
+            // 2026-10-21 第 52 条④：用户定两档。浏览器默认"询问"，代码执行、搜旧对话默认"始终"（第 68 条：第一次用也先问）。
+            Section {
+                ForEach(AdvancedTools.PermissionGroup.visibleCases) { group in
+                    Picker(selection: Binding {
+                        store.settings.permissionLevel(for: group)
+                    } set: { level in
+                        store.updateToolPermission(level, for: group)
+                    }) {
+                        ForEach(ToolPermissionLevel.allCases) { level in
+                            Text(level.title).tag(level)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.title)
+                            Text(Self.note(for: group))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            } header: {
+                Text("工具权限")
+            } footer: {
+                Text("询问：每次用之前先问你（“读附件”每个对话只问一次）。始终：直接用，只在第一次用时问一次。输密码、银行卡、验证码、付款永远由你自己来，网页要打开别的 App 每次都问。这些工具只在对话里打开“\(AdvancedTools.displayName)”时才给 AI 用。")
+            }
+
+            Section {
+                // 浏览器页：先登录各网站、看哪些站存着登录数据、按站点清、"不再问"的改回。
+                NavigationLink(value: SettingsRoute.browser) {
+                    Label("浏览器：登录、网站数据、不再询问的动作", systemImage: "safari")
+                }
+                // 第 117 条：App 定的闹钟不在"时钟"App 里，在这里看、删。
+                if PhoneTools.alarmsSupported {
+                    NavigationLink(value: SettingsRoute.alarms) {
+                        Label("闹钟：AI 定的闹钟", systemImage: "alarm")
+                    }
+                }
+            }
+        }
+        .navigationTitle(AdvancedTools.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// 每组工具一句话说清它能碰到什么（原来挤在一大段说明里）。
+    private static func note(for group: AdvancedTools.PermissionGroup) -> String {
+        switch group {
+        case .javaScript: return "在手机上算数、画图，不联网"
+        case .browser: return "会联网，会在网页上点按、填表"
+        case .conversationSearch: return "只读这台手机上的旧对话"
+        case .userFiles: return "发送的附件，每个对话问一次"
+        case .fileRead: return "读 AI 生成/编辑的文件、别的对话的文件"
+        case .fileWrite: return "在文件夹里写文件、改文件、删文件"
+        case .reminders: return "在“提醒事项”里查看、新建、修改、删除"
+        case .alarms: return "定闹钟、改、删，到点像系统闹钟一样响"
+        }
+    }
+}
+
+/// 设置 → Agent 模式 → 闹钟（第 117 条）：AI 在本 App 里定的闹钟不在"时钟"App 里，在这里看、左滑删除。
+@available(iOS 26.0, *)
+struct AppAlarmsPage: View {
+    @State private var alarms: [PhoneAlarm] = []
+    @State private var unavailableText: String?
+
+    var body: some View {
+        List {
+            Section {
+                if alarms.isEmpty {
+                    Text(unavailableText ?? "现在没有 AI 定的闹钟。")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(alarms) { alarm in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(alarm.timeText)
+                            .font(.title2.monospacedDigit())
+                        Text("\(alarm.label) · \(alarm.scheduleText)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .onDelete { offsets in
+                    for index in offsets {
+                        try? AlarmsTool.shared.delete(id: alarms[index].id)
+                    }
+                    reload()
+                }
+            } footer: {
+                Text("这些是 AI 按你的要求定的闹钟，到点像系统闹钟一样响。“时钟”App 里你自己定的闹钟不在这里。左滑可以删除。")
+            }
+        }
+        .navigationTitle("闹钟")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: reload)
+    }
+
+    private func reload() {
+        do {
+            alarms = try AlarmsTool.shared.currentAlarms()
+            unavailableText = nil
+        } catch {
+            alarms = []
+            unavailableText = "还没有允许本 App 定闹钟。"
+        }
+    }
+}
+
+extension TextEncodingSettings {
+    /// 高级设置里"文件编码"那行右边的字（原来在"系统设置"的文件那一行）。
+    var summary: String {
+        switch mode {
+        case .automatic: return "自动识别 · \(automaticScope.title)"
+        case .manual: return "指定使用 \(manualEncoding.title)"
+        }
+    }
+}
+
+extension ContextCompactionMode {
+    /// 设置里上下文压缩下面那句话（第 69 条：原来"关闭"写着"手动按钮仍可用"，其实只有"手动"才有那个按钮）。
+    var settingsNote: String {
+        switch self {
+        case .automatic: return "对话变长时，自动把前面的内容压成摘要（什么时候压，在模型配置里调）。"
+        case .manual: return "只在你点“压缩上下文”时压（在对话设置里）。"
+        case .off: return "不压缩。"
+        }
+    }
+
+    /// 设置首页"记忆与上下文"那行小字里的一截。
+    var settingsSummary: String {
+        switch self {
+        case .automatic: return "自动压缩"
+        case .manual: return "手动压缩"
+        case .off: return "不压缩"
+        }
+    }
+}
+
+struct TextEncodingSettingsPage: View {
+    @ObservedObject var store: ChatStore
+    @State private var isAutomaticScopeExpanded = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("解析方式", selection: parsingModeBinding) {
+                    ForEach(TextEncodingParsingMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            switch store.settings.textEncodingSettings.mode {
+            case .automatic:
+                automaticSections
+            case .manual:
+                manualSections
+            }
+        }
+        .navigationTitle("文件编码解析")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder
+    private var automaticSections: some View {
+        Section {
+            DisclosureGroup(isExpanded: $isAutomaticScopeExpanded) {
+                ForEach(TextEncodingAutomaticScope.allCases) { scope in
+                    Button {
+                        selectAutomaticScope(scope)
+                    } label: {
+                        HStack {
+                            Text(scope.title)
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            if store.settings.textEncodingSettings.automaticScope == scope {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } label: {
+                LabeledContent("识别范围") {
+                    Text(store.settings.textEncodingSettings.automaticScope.title)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if store.settings.textEncodingSettings.automaticScope == .custom {
+                NavigationLink(value: SettingsRoute.automaticTextEncodings) {
+                    LabeledContent("选择编码") {
+                        Text("\(customEncodingCount) 种")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var manualSections: some View {
+        Section {
+            NavigationLink(value: SettingsRoute.manualTextEncoding) {
+                LabeledContent("指定编码") {
+                    Text(store.settings.textEncodingSettings.manualEncoding.title)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var parsingModeBinding: Binding<TextEncodingParsingMode> {
+        Binding {
+            store.settings.textEncodingSettings.mode
+        } set: { mode in
+            store.updateTextEncodingParsingMode(mode)
+        }
+    }
+
+    private func selectAutomaticScope(_ scope: TextEncodingAutomaticScope) {
+        if store.settings.textEncodingSettings.automaticScope != scope {
+            store.updateTextEncodingAutomaticScope(scope)
+        }
+        withAnimation {
+            isAutomaticScopeExpanded = false
+        }
+    }
+
+    private var customEncodingCount: Int {
+        TextFileEncoding.unicodeEncodings.count
+            + store.settings.textEncodingSettings.customLegacyEncodings.count
+    }
+
+}
+
+struct AutomaticTextEncodingSelectionPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(TextFileEncodingCategory.unicode.encodings) { encoding in
+                    HStack {
+                        Text(encoding.title)
+                        Spacer()
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+            } header: {
+                Text(TextFileEncodingCategory.unicode.title)
+            } footer: {
+                Text("Unicode 始终参与自动识别。如需强制使用某一种 Unicode 编码，请切换到“指定编码”。")
+            }
+
+            ForEach(TextFileEncodingCategory.allCases.filter { $0 != .unicode }) { category in
+                Section(category.title) {
+                    ForEach(category.encodings) { encoding in
+                        Toggle(
+                            encoding.title,
+                            isOn: automaticEncodingBinding(encoding)
+                        )
+                    }
+                }
+            }
+        }
+        .navigationTitle("自动识别编码")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func automaticEncodingBinding(_ encoding: TextFileEncoding) -> Binding<Bool> {
+        Binding {
+            store.settings.textEncodingSettings.customLegacyEncodings.contains(encoding)
+        } set: { isEnabled in
+            store.updateAutomaticTextEncoding(encoding, isEnabled: isEnabled)
+        }
+    }
+}
+
+struct ManualTextEncodingSelectionPage: View {
+    @ObservedObject var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            ForEach(TextFileEncodingCategory.allCases) { category in
+                Section(category.title) {
+                    ForEach(category.encodings) { encoding in
+                        Button {
+                            store.updateManualTextEncoding(encoding)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(encoding.title)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if store.settings.textEncodingSettings.manualEncoding == encoding {
+                                    Image(systemName: "checkmark")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .navigationTitle("指定编码")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 配色小样图：左半浅色、右半深色，各画一个用户气泡、一行回答、一个按钮。颜色按浅色 / 深色分别取，不跟着当前外观走。
+private struct PaletteSelectionCard: View {
+    let palette: AppPalette
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 0) {
+                preview(.light)
+                preview(.dark)
+            }
+            .frame(height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(isSelected ? Color.accentColor : Color(.separator), lineWidth: isSelected ? 2 : 0.5)
+            }
+
+            HStack(spacing: 4) {
+                Text(palette.title)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("配色 \(palette.title)")
+        .accessibilityValue(isSelected ? "已选中" : "未选中")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func preview(_ style: UIUserInterfaceStyle) -> some View {
+        let colors = palette.colors
+        let traits = UITraitCollection(userInterfaceStyle: style)
+        func resolved(_ color: UIColor) -> Color { Color(uiColor: color.resolvedColor(with: traits)) }
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Spacer(minLength: 0)
+                Capsule().fill(resolved(colors.userBubble)).frame(width: 30, height: 9)
+            }
+            Capsule().fill(resolved(colors.primaryText).opacity(0.75)).frame(width: 40, height: 4)
+            Capsule().fill(resolved(colors.secondaryText).opacity(0.6)).frame(width: 28, height: 4)
+            HStack {
+                Spacer(minLength: 0)
+                Circle().fill(resolved(colors.accent)).frame(width: 10, height: 10)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(resolved(colors.screen))
+    }
+}
+
+private struct AccentColorSwatchButton: View {
+    let accentColor: AppAccentColor
+    let palette: AppPalette
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .fill(accentColor.swatchColor(palette: palette))
+                    .frame(width: 28, height: 28)
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .padding(3)
+            .overlay {
+                Circle()
+                    .stroke(isSelected ? accentColor.swatchColor(palette: palette) : Color.clear, lineWidth: 1.5)
+            }
+
+            Text(accentColor.title)
+                .font(.caption2)
+                .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("强调色 \(accentColor.title)")
+        .accessibilityValue(isSelected ? "已选中" : "未选中")
+    }
+}
+
+struct AboutPage: View {
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(AboutPage.appName)
+                        .font(.title.weight(.bold))
+                    Text("SwiftUI iOS 聊天客户端")
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 8)
+                // 第 69 条：设置首页加回"关于"（第 62 条重排后没有入口），这里多一行版本。
+                LabeledContent("版本", value: Self.version)
+            }
+            // 开源许可（第 52 条③加在这里）第 114 条起是设置首页单独一行"开源声明"。
+        }
+        .navigationTitle("关于")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// 第 163 条（11-04 用户："叫hesper就行"）：App 名跟着桌面上的名字（`CFBundleDisplayName`），不再写死。
+    static var appName: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hesper"
+    }
+
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "—"
+        let build = info?["CFBundleVersion"] as? String ?? "—"
+        return "\(short)（\(build)）"
+    }
+}
+
+// MARK: - 高级设置（第 67 条，10-23 用户："高级设置里面可以选择 重试一些请求的时候不再撤销记忆修改"；默认照旧先提示、可以不再提醒）
+
+/// 失败自动重试、重试时撤不撤销被换掉那几轮 AI 改的记忆、文件编码。第 69 条起是设置首页单独一项；
+/// 自动重试、文件编码原来在"系统设置"里，"撤销前先提示"原来在"持久化记忆"里（10-04）。
+struct AdvancedSettingsPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("失败自动重试", isOn: Binding {
+                    store.settings.autoRetryCount > 0
+                } set: { isEnabled in
+                    store.updateAutoRetryCount(isEnabled ? 5 : 0)
+                })
+                if store.settings.autoRetryCount > 0 {
+                    Stepper("最多重试 \(store.settings.autoRetryCount) 次", value: Binding {
+                        store.settings.autoRetryCount
+                    } set: { count in
+                        store.updateAutoRetryCount(count)
+                    }, in: 1...5)
+                }
+            } header: {
+                Text("失败自动重试")
+            } footer: {
+                Text("断网、超时、服务暂时出错时自动再试，隔 1、3、5 秒，之后每次 5 秒；屏幕上显示“正在重试 x/n”。你点了停止、切到后台、请求参数被拒时不重试。")
+            }
+
+            Section {
+                Toggle("重试时撤销 AI 改的记忆", isOn: Binding {
+                    store.settings.undoesMemoryOnRetry
+                } set: { undoes in
+                    store.updateUndoesMemoryOnRetry(undoes)
+                })
+                // 确认框里勾"不再提示"会把它关掉，在这里打开。
+                Toggle("撤销前先提示", isOn: Binding {
+                    store.settings.asksBeforeUndoingMemory
+                } set: { asks in
+                    store.updateAsksBeforeUndoingMemory(asks)
+                })
+                .disabled(!store.settings.undoesMemoryOnRetry)
+            } header: {
+                Text("重试和记忆")
+            } footer: {
+                Text("打开时，重试某一轮前，会先撤销那一轮及以后 AI 改过的长期记忆，你手动改的不撤。关掉后记忆原样留着，重来时模型能看到它之前写的。")
+            }
+
+            Section {
+                NavigationLink(value: SettingsRoute.textEncodingParsing) {
+                    LabeledContent("文件编码", value: store.settings.textEncodingSettings.summary)
+                }
+                // 第 81 条⑦（10-26 用户定）：默认每个对话只用自己的文件夹。
+                Toggle("所有对话可读可编辑", isOn: Binding {
+                    store.settings.allConversationFilesAccessible
+                } set: { isOn in
+                    store.updateAllConversationFilesAccessible(isOn)
+                })
+            } header: {
+                Text("文件")
+            } footer: {
+                Text("文件编码：读文本附件时怎么认编码，一般不用改。所有对话可读可编辑：打开后，开着\(AdvancedTools.displayName)的对话里 AI 也能读写别的对话的文件夹；关着时每个对话只用自己的。读、改照样先按“\(AdvancedTools.displayName)”里的权限问你。")
+            }
+
+            // 第 104 条④（10-29 用户："显式缓存也是 加上这个开关 默认开"；说明："只对an请求和百炼请求生效 应该这么说"）。
+            Section {
+                Toggle("显式缓存", isOn: Binding {
+                    store.settings.explicitPromptCacheEnabled
+                } set: { isOn in
+                    store.updateExplicitPromptCacheEnabled(isOn)
+                })
+            } header: {
+                Text("缓存")
+            } footer: {
+                Text("只对 Anthropic 请求和百炼请求生效。")
+            }
+
+            // 第 111 条（10-30 用户："这三个探测放到高级设置 每个都有三个开关 自动探测 手动强制指定 … 不传入"）。
+            Section {
+                Picker("参数", selection: Binding {
+                    store.settings.parameterProbeMode
+                } set: { mode in
+                    store.updateParameterProbeMode(mode)
+                }) {
+                    ForEach(CapabilityProbeMode.standardCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                Picker("图片", selection: Binding {
+                    store.settings.imageInputProbeMode
+                } set: { mode in
+                    store.updateImageInputProbeMode(mode)
+                }) {
+                    // 第 173 条：图片多一个"强制发送"。
+                    ForEach(CapabilityProbeMode.imageCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                Picker("联网", selection: Binding {
+                    store.settings.webSearchProbeMode
+                } set: { mode in
+                    store.updateWebSearchProbeMode(mode)
+                }) {
+                    ForEach(CapabilityProbeMode.standardCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            } header: {
+                Text("能力探测")
+            } footer: {
+                Text("参数指温度、Top P、最大输出长度这类，思考强度不在里面，照旧自动。自动探测：选了模型就发几个测试请求，看它支持什么，会用掉少量 Token。手动指定：不探测，在对话设置里自己选，服务不支持时请求会报错。不传入：不探测也不发，对话设置里不出现这一项。图片还有“强制发送”：不探测，所有模型一律发图，模型看不了图时请求会报错；自动探测时也能在对话设置里给单个模型选“强制发送”或“不发”。Claude 格式必须带最大输出长度，选“不传入”也会按模型的输出上限发。")
+            }
+
+            // 第 103 条（10-29 用户："103 这个可以设置里面选择 默认safari"）。
+            Section {
+                Picker("打开链接", selection: Binding {
+                    store.settings.linkOpenMode
+                } set: { mode in
+                    store.updateLinkOpenMode(mode)
+                }) {
+                    ForEach(LinkOpenMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            } header: {
+                Text("链接")
+            } footer: {
+                Text("点回答里的链接：Safari 会跳出 App；App 内在当前页面上弹出网页，看完点“完成”回到对话。")
+            }
+        }
+        .navigationTitle("高级设置")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 首页显示（第 64 条，10-23 用户："设置里面加一个首页显示 可以编辑小组件"；"也可以加一个按钮 就是不显示这些话 完全空白"）
+
+/// 小组件各自开关、按住右边拖动排顺序；下面一个开关管问候。第 69 条（10-23 用户："我明明开着问候 结果还是没有显示"）：
+/// 问候原来只在小组件都没有时显示，现在开着就显示在小组件上面。
+struct HomeScreenSettingsPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(store.settings.homeScreen.order) { widget in
+                    Toggle(widget.title, isOn: Binding {
+                        store.settings.homeScreen.enabled.contains(widget)
+                    } set: { isOn in
+                        store.updateHomeScreen { home in
+                            if isOn { home.enabled.insert(widget) } else { home.enabled.remove(widget) }
+                        }
+                    })
+                }
+                .onMove { source, destination in
+                    store.updateHomeScreen { $0.order.move(fromOffsets: source, toOffset: destination) }
+                }
+            } header: {
+                Text("小组件")
+            } footer: {
+                Text("接着聊：最近 3 个对话，点一下回到那里。用量统计：今天和本月用了多少 token。按住右边拖动排顺序。")
+            }
+
+            Section {
+                Toggle("显示问候", isOn: Binding {
+                    store.settings.homeScreen.showsGreeting
+                } set: { isOn in
+                    store.updateHomeScreen { $0.showsGreeting = isOn }
+                })
+            } footer: {
+                Text("新对话的首页按时间说一句话（早上好、夜深了……），下面写日期；有小组件时在小组件上面。小组件和问候都关掉就完全空白。")
+            }
+        }
+        // 一直处在编辑状态，右边常驻拖动把手（只有小组件那一组能拖，没有删除）。
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("首页")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+extension HomeScreenSettings {
+    /// 设置首页那一行的小字：问候和开着的小组件；都没有就是"空白"。
+    var summary: String {
+        let names = (showsGreeting ? ["问候"] : []) + visibleWidgets.map(\.title)
+        return names.isEmpty ? "空白" : names.joined(separator: "、")
+    }
+}
+
+
+// MARK: - 后台与提醒（第 138 条；11-11 第 173 条拿掉定位保活）
+
+/// 11-01 用户："单独搞一个设置 是定位保活 …"（第 138 条）。11-11 苹果要求去掉后台定位，用户定"先不做保活了 … 去掉保活和继续任务"（第 173 条）：
+/// 这页改叫"后台与提醒"，留常亮（默认开）、两个提醒（默认关，打开时问通知权限，被拒了给一行去系统设置的按钮）。
+/// 11-11 加的"OpenAI 后台模式"一节 11-12 跟着后台模式一起去掉（第 179 条）。
+struct BackgroundKeepAlivePage: View {
+    @ObservedObject var store: ChatStore
+    @ObservedObject private var run = AnswerBackgroundRun.shared
+    @State private var notificationsDenied = false
+    #if DEBUG
+    /// 第 180 条：开发版定位保活开关（默认开）。
+    @AppStorage(AnswerBackgroundRun.locationKeepAliveKey) private var locationKeepAlive = true
+    #endif
+
+    var body: some View {
+        Form {
+            #if DEBUG
+            // 第 180 条（11-12 用户："我的开发板的app要有定位保活 … 就是我手机上的版本要有这个定位的"）：只在开发版，商店版没有这段。
+            Section {
+                Toggle("定位保活", isOn: Binding {
+                    locationKeepAlive
+                } set: { isOn in
+                    locationKeepAlive = isOn
+                    if isOn { run.requestLocationPermission() }
+                })
+                if locationKeepAlive,
+                   run.locationAuthorization == .denied || run.locationAuthorization == .restricted {
+                    Button("定位权限没开，去系统设置打开") { openSystemSettings() }
+                }
+            } header: {
+                Text("定位保活（只在开发版）")
+            } footer: {
+                Text("打开后，回答还在写时你切到后台，本应用会用低精度定位让自己继续运行，写完或回到本应用就停。位置不保存、不上传。商店版没有这一项（苹果不让用后台定位）。")
+            }
+            #endif
+            // 第 173 条（11-11 用户："常量也选上 默认开着"）。
+            Section {
+                Toggle("回答时屏幕不锁", isOn: Binding {
+                    store.settings.keepScreenAwake
+                } set: { isOn in
+                    store.updateKeepScreenAwake(isOn)
+                    run.preferencesChanged()
+                })
+            } footer: {
+                Text("打开后，回答还在写时屏幕不会自动锁定，本应用一直在前台，回答不会被系统停掉；\(Int(ScreenAwakeDimmer.idleSeconds)) 秒不碰屏幕会盖上黑屏省电，点一下回来。写完后恢复系统的自动锁定。\n\n切到别的 App 或锁屏后，系统一般只让本应用再运行 30 秒左右，之后回答会停下，回来后可以点重试。")
+            }
+            Section {
+                Toggle("每做完一步响一声", isOn: Binding {
+                    store.settings.stepDoneSound
+                } set: { isOn in
+                    store.updateStepDoneSound(isOn)
+                    if isOn { askNotifications() }
+                })
+                Toggle("全部写完时提醒", isOn: Binding {
+                    store.settings.finishAlert
+                } set: { isOn in
+                    store.updateFinishAlert(isOn)
+                    if isOn { askNotifications() }
+                })
+                if notificationsDenied, store.settings.stepDoneSound || store.settings.finishAlert {
+                    Button("通知权限没开，去系统设置打开") { openSystemSettings() }
+                }
+            } header: {
+                Text("提醒")
+            } footer: {
+                Text("只在本应用不在前台时提醒，用系统通知：响铃模式下响一声，静音模式下震动。“一步”是 AI 调用一次工具，比如搜索、运行代码。")
+            }
+        }
+        .navigationTitle("后台与提醒")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            #if DEBUG
+            run.refreshLocationAuthorization()
+            // 默认开着但还没问过定位权限：进这页时问一次（问过的不会再弹）。
+            if locationKeepAlive { run.requestLocationPermission() }
+            #endif
+        }
+        .task { notificationsDenied = await run.notificationsDenied() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { notificationsDenied = await run.notificationsDenied() }
+        }
+    }
+
+    private func askNotifications() {
+        Task { notificationsDenied = !(await run.requestNotificationPermission()) }
+    }
+
+    private func openSystemSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+}

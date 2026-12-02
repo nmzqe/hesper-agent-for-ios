@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  第 115 条（2026-10-30）：隐私清单。
+  收集的数据：无。第 173 条（2026-11-04 用户："我没有第三方合作伙伴 要不 激进一点"）后台隐私标签改填"未收集数据"：
+  开发者没有服务器、拿不到数据，聊天内容和图片是用户自己发给自己选的 AI 服务商（不是我们的合作伙伴），按苹果"收集"的定义不算；
+  隐私政策第二节也写"我们不收集您的个人信息"。原来按保守写法申报的"用户内容"两类已去掉，和后台一致（见 上架/上架隐私材料.md 第 3 节）。
+  要写原因的系统接口（代码里查过，原因码按苹果官方列表）：
+    UserDefaults：CA92.1 只读写本 App 自己的设置；
+    文件时间：C617.1 App 自己目录里的文件（对话文件夹、数据库、存档），3B52.1 用户选的文件（只读大小）；
+    开机时间：35F9.1 计算 App 内两件事之间隔了多久（CACurrentMediaTime / DispatchTime，显示节奏、超时）。
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+				<string>3B52.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>35F9.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

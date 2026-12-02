@@ -1,0 +1,151 @@
+{
+  "backup": "<旧项目根目录>/backups/20260909-225913-before-reviewed-formula-source-replacement",
+  "scope": "active iOS formula engine and documentation; excludes this manifest itself",
+  "files": [
+    {
+      "path": "README.md",
+      "status": "modified",
+      "before_sha256": "5bf6d6871d38774a695fb4232e148454aef64bd6d9857e97bcee397aa3dfce26",
+      "after_sha256": "a1e32902f19016cf78d7fd4a6878a31a59c99a35236fcc1c36be16890894f6ac"
+    },
+    {
+      "path": "codex修复.md",
+      "status": "modified",
+      "before_sha256": "b3a22d474a9516c1ea5991e5548a0e6ff2eba163082d6c3c6a4f428fadcd89c6",
+      "after_sha256": "f60256dd323ab2238e7219c60c3f9d2e26c0de893b73cee7b19893997189cbc1"
+    },
+    {
+      "path": "ios开发/FormulaEngine/IMPLEMENTATION.md",
+      "status": "modified",
+      "before_sha256": "7d08bf49ef9124d37c85b72a27bd2163d3deaecb2351e1d1cce200acf4f581a5",
+      "after_sha256": "a55435d608f9bba57dfc79ed7e1bba5d7f2c184096e9c229ad666f92ab1dcc82"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Package.swift",
+      "status": "modified",
+      "before_sha256": "2a36a7f52d4774ca53aabb21269bdeea07a6b9d3f48d18d91ceeb6c5f5ebadfd",
+      "after_sha256": "0c1f54e65a02dd3af11ddec7d7094408e0b70db6d551d4817fefdf657196e85d"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaAlphabet.swift",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "e54e7d7e2db7ab2ef68edc8c7e90d6a6f86679a80e82e5d94236d9dd286f1c37"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaLayout.swift",
+      "status": "modified",
+      "before_sha256": "fd867a278694c633ae30d619edd3184ef4e42d7499e8c31e60ecc8610ffa9131",
+      "after_sha256": "f5be7238969a05e2c5184dacf8cd58c3e934b17745ade985715bac29e4b822d7"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaModel.swift",
+      "status": "modified",
+      "before_sha256": "12370f15e35e76113861a29377d06445ab03817a2a55c49744e688d98ee1b05d",
+      "after_sha256": "47da6cfcfcc977376e557699ead6500241e351100114f713b63585b2335588c1"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaParser.swift",
+      "status": "modified",
+      "before_sha256": "e22db44f76dce3c5768801ab75bbd3abf145ebc10a04a1140835c8a7fdd043b1",
+      "after_sha256": "f600c0945387acd513cd1de254adfb608b65aa97d5acfea37fdd755b9a14a656"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Tests/WenxiaFormulaTests/Fixtures/formulas.json",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "53a2c1470d9ea77ebca1f8b47405860165e82ca1e59da55ed2e2e921d0390b8f"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Tests/WenxiaFormulaTests/Fixtures/invalid.json",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "6f3b01e9fc21248f795799ebb848b1e34bf13d6b8110abd66b2cf0e101fb0aec"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Tests/WenxiaFormulaTests/FormulaCompatibilityTests.swift",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "e2f36ae82bc8d0ced8360edb36d39ec156019f798e9452edf598439268390393"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Tests/WenxiaFormulaTests/FormulaCorpusTests.swift",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "8e53c67e1f71bc46455616f273574b89e0522092b9407c16d7d18d219551fd3b"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Tests/WenxiaFormulaTests/FormulaRegressionTests.swift",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "db6ed6235b1cdfc1fc1a84f3c2c69096010dafebf89ef342d0a5b08b87c70243"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Verification/RESULTS.md",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "538ec7247a6699432c6c06a18efe748c1d47df1d73520771856bfeee2bff54ec"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Verification/RenderGallery.swift",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "363804c9f7322264a194b174efdccf71adb5d69e05ef55b52139a677b935a617"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Verification/verify.sh",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "e935cfa302d2fc47391fef5ffd2bf426b65a00ba17a147ce003637fbc7d089ef"
+    },
+    {
+      "path": "ios开发/README.md",
+      "status": "modified",
+      "before_sha256": "872c1076a4a3ee12ded3d68ad4e138bae6a1d9c492f86619a0d677eb86692c90",
+      "after_sha256": "9ea0e226bd4c282e98c0a0f4e7cad9dd21e5122623781dfcbb6f2bde46d56f48"
+    },
+    {
+      "path": "ios开发/Wenxia.xcodeproj/project.pbxproj",
+      "status": "modified",
+      "before_sha256": "6555140f96bdb921194dbcf1fee547ab0b905385bb2f46ca9712367ccb5628b2",
+      "after_sha256": "395b1b9e844ebebcdf3da561053a36d23da90918b84b70794c3210ef1d006c31"
+    },
+    {
+      "path": "公式解析.md",
+      "status": "modified",
+      "before_sha256": "43240630f1ac3670798b337ad588dfbe15a3cde6c71479d3d779c62b02ac9762",
+      "after_sha256": "07b8d4602b9bcf842f99ea5ad282a103f75ac85b09b310aa3481d60da8e4dbd5"
+    },
+    {
+      "path": "小问题.md",
+      "status": "modified",
+      "before_sha256": "6a7a5e8893940909ab73ca7fc76d0615da0c114a8ec7442b6bbb2727f1d5ecae",
+      "after_sha256": "8698d8b5bda26839db8417bcb36593dddb869a595ab07928fa37cfb5060fc6a2"
+    },
+    {
+      "path": "方案.md",
+      "status": "modified",
+      "before_sha256": "74d6b43255ddf0a5cf56f55def7db47d2d2acb858f9ef5d3b7cbec04520d6195",
+      "after_sha256": "dd896ec902c82a3a982017070fa8ba8b2024cc9ef57c3fa3f89865479412c9a3"
+    },
+    {
+      "path": "问匣.xcworkspace/xcshareddata/swiftpm/Package.resolved",
+      "status": "modified",
+      "before_sha256": "c7a5c3ae041e684241d780dff26cb945f6b3b41610bbb7d0f9987372474853c2",
+      "after_sha256": "1e6b9f1f61a078b6d67f0126577f5830bce1523e65e197af035478300cf79bba"
+    },
+    {
+      "path": "问题.md",
+      "status": "modified",
+      "before_sha256": "c5a51a9315488bfc7cf5dca281ae43bf2e8e9cac8ee30e8b503d9e44e69bf5b4",
+      "after_sha256": "ce174394987b2cdd4fbf544802dcd772fa72f2dc20d2418273fb1c380233915d"
+    },
+    {
+      "path": "ios开发/FormulaEngine/Verification/device-installation.json",
+      "status": "added",
+      "before_sha256": null,
+      "after_sha256": "ef1508f7da249b11edaf07a37251ed95e080738cdccde4c9dbe150f359138ef1"
+    }
+  ],
+  "device_installation_recorded_at": "2026-09-09T23:49:35+08:00"
+}
