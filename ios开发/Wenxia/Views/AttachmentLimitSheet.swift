@@ -43,8 +43,8 @@ struct AttachmentLimitSheet: View {
         let report = content.report
         switch content.issue {
         case .overBudget:
-            let provider = report.limits.isDashScope ? "百炼一次" : "一次"
-            return "这次的附件一共 \(Self.bytes(report.totalBytes))，\(provider)最多能发 \(Self.bytes(report.limits.totalBytes))。"
+            // 第 264 条（11-25 用户："可以去掉吧"）：不点名服务商，原来百炼的地址写"百炼一次"。
+            return "这次的附件一共 \(Self.bytes(report.totalBytes))，一次最多能发 \(Self.bytes(report.limits.totalBytes))。"
         case .tooLong:
             let subject = content.flaggedItems.isEmpty ? "输入框里的字" : "这条消息连附件"
             guard let window = report.windowTokens, window > 0 else {
@@ -170,11 +170,12 @@ struct AttachmentLimitSheet: View {
         case .overBudget where report.limits.isDashScope:
             return [
                 Section(title: "为什么有上限", paragraphs: [
-                    "百炼这个地址（dashscope）一次最多只收 16 MB，比别家小很多。按 \(Self.bytes(report.limits.totalBytes)) 算，是给前面的聊天留点位置。",
+                    // 第 264 条：不点名服务商（原来写"百炼这个地址（dashscope）""百炼一定拒收"）。
+                    "你用的这个服务地址一次最多只收 16 MB，比别家小很多。按 \(Self.bytes(report.limits.totalBytes)) 算，是给前面的聊天留点位置。",
                     sizeNote
                 ]),
                 Section(title: "为什么不能执意发送", paragraphs: [
-                    "超过 16 MB 百炼一定拒收，发了也是失败，所以这里没有执意发送。可以删掉一些附件，或者换别家服务商再发。"
+                    "超过 16 MB 这个服务一定拒收，发了也是失败，所以这里没有执意发送。可以删掉一些附件，或者换别家服务商再发。"
                 ])
             ]
         case .overBudget:

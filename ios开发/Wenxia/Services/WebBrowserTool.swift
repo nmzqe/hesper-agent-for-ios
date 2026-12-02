@@ -1439,7 +1439,7 @@ final class WebBrowserTool: NSObject, ObservableObject {
         // 现在不记了：网页邮箱里发送、页面上找到了邮箱地址的发送，每次都问，没有"不再问"。
         let mustAsk = category == .send && (WebMailSites.isMailHost(host) || !inspection.addresses.isEmpty)
         let skipped = self.host?.browserSkippedCategories ?? []
-        if !mustAsk, skipped.contains(category) { return .allowed }
+        if !mustAsk, skipped.contains(category) || self.host?.browserFullPermission == true { return .allowed }
         guard let chatHost = self.host else { return .denied }
         var lines: [String] = []
         let label = inspection.label.isEmpty ? "" : "“\(inspection.label.prefix(40))”"

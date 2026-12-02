@@ -3154,7 +3154,7 @@ final class ChatStore: ObservableObject {
         guard isDurablyFinished else {
             throw APIError.unsupportedFeature("恢复后的回答未能完成保存。")
         }
-        if let durable = await persistence.loadSessionAsync(id: session.id) {
+        if let durable = await persistence.committedSessionAsync(id: session.id, shadowLabel: "readBackOther") {
             reconcilePersistedSessionIfNeeded(requested: session, durable: durable)
             markPersistedSessionIfCurrent(durable)
         }
@@ -4095,6 +4095,12 @@ final class ChatStore: ObservableObject {
 
     func updateToolPermission(_ level: ToolPermissionLevel, for group: AdvancedTools.PermissionGroup) {
         settings.setPermissionLevel(level, for: group)
+        persist()
+    }
+
+    /// 第 255 条：设置 → Agent 模式最上面的"完全权限"（打开前在说明页等 5 秒确认；关掉直接关，各组回到原来的设置）。
+    func setFullAgentPermission(_ enabled: Bool) {
+        settings.fullAgentPermission = enabled
         persist()
     }
 
@@ -9170,7 +9176,7 @@ final class ChatStore: ObservableObject {
         // Attachment fallback can intentionally produce a durable session with
         // a newer timestamp and a missing-image marker. Reconcile that result
         // before declaring the in-memory timestamp clean.
-        let durableSession = await persistence.loadSessionAsync(id: sessionID)
+        let durableSession = await persistence.committedSessionAsync(id: sessionID, shadowLabel: "readBackBegin")
         if let durableSession {
             reconcilePersistedSessionIfNeeded(
                 requested: session,
@@ -9654,7 +9660,7 @@ final class ChatStore: ObservableObject {
                 || generationPersistenceStates[assistantID]?.generationID == expectedGenerationID else {
                 return false
             }
-            if let durable = await persistence.loadSessionAsync(id: sessionID) {
+            if let durable = await persistence.committedSessionAsync(id: sessionID, shadowLabel: "readBackFinish") {
                 reconcilePersistedSessionIfNeeded(
                     requested: session,
                     durable: durable
@@ -10102,6 +10108,10 @@ extension ChatStore: WebBrowserHost {
 
     var browserSkippedCategories: Set<BrowserActionCategory> {
         settings.browserSkippedAskCategories
+    }
+
+    var browserFullPermission: Bool {
+        settings.fullAgentPermission
     }
 
     func browserRememberSkip(_ category: BrowserActionCategory) {

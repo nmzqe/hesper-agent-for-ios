@@ -3971,7 +3971,7 @@ private struct MarkdownBlockPlaceholder: View {
 ///
 /// 清图靠的是 SwiftUI 画字的图层（`CGDrawingLayer`）和系统文字框的字图层被清掉以后、`setNeedsDisplay` 会照常重画。
 /// 这不是写进文档的行为（2026-10-17 实验：`tests/results/20261017-drop-picture-in-app/RESULTS.md`），所以回来以后
-/// 会查一遍：没画上的块退回占位重建，连着失败几次就整个关掉清图、只用占位。
+/// 会查一遍：没画上的块推倒重建；查之前等多久见 `MarkdownDrawBudget.redrawWait`（第 249 条起没画上只放宽等待，不再关掉清图）。
 ///
 /// 高度不在缓存里的块（网络图片、HTML 等）不换占位、不清图。带公式的块和正文一样三档（2026-10-27 用户："公式要清除的
 /// 和正文一样的方式啊"；10-14 本来就这么定，代码一直没做到），只是要等公式画好、按画好的样子量过高度才算（公式还在画的块
@@ -4286,10 +4286,10 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
         return result
     }
 
-    /// 第一档 → 第二档：清掉这一块画好的图。做不到（位置还不准、没找到图层、清图已经关了）返回 false。
+    /// 第一档 → 第二档：清掉这一块画好的图。做不到（位置还不准、没找到图层）返回 false。
     fileprivate func clear(_ index: Int) -> Bool {
         let entry = entries[index]
-        guard entry.reclaimable, state(entry.id) == .drawn, MarkdownDrawBudget.clearingWorks else { return false }
+        guard entry.reclaimable, state(entry.id) == .drawn else { return false }
         // 刚要求重画、还没查的作废：又清掉了，查的时候没图是应该的。
         restored[entry.id] = nil
         if let container = MarkdownDrawBudget.container(for: entry.id) {
@@ -4382,7 +4382,8 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
     }
 
     /// 还有要求重画了、还没查的块：预算接着跑下一步，查完才停（不然要等下一次滑动才查，2026-10-17）。
-    fileprivate var hasPendingRestores: Bool { !restored.isEmpty }
+    /// 返回最早那一块是什么时候要求的（第 249 条：预算按它睡到到点再查），没有是 nil。
+    fileprivate var earliestRestore: CFTimeInterval? { restored.values.lazy.map { $0.at }.min() }
 
     /// 要求重画过的块，过一会儿查有没有真画上；没画上的推倒重来（`rebuilds`，页面换身份重建）。返回没画上、画上了各几块。
     fileprivate func verifyRestored() -> (failed: Int, passed: Int) {
@@ -4390,7 +4391,8 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
         let now = CACurrentMediaTime()
         var failed: [UUID] = []
         var passed = 0
-        for (id, record) in restored where now - record.at > 0.12 {
+        let wait = MarkdownDrawBudget.redrawWait
+        for (id, record) in restored where now - record.at > wait {
             restored[id] = nil
             guard viewport?.isDisplayed == true else { continue }
             if record.layers.allObjects.contains(where: { $0.superlayer != nil && $0.contents == nil && !$0.bounds.isEmpty }) {
@@ -4431,9 +4433,9 @@ enum MarkdownDrawBudget {
     static var boxBytes = defaultBoxBytes
     /// 回归里改了预算以后，不等下一次滑动，直接按新预算检查一遍。
     static func regressionRebalance() { schedule() }
-    /// 回归用：按"连着失败"数（`noteClearResults`），看几次以后关掉；用完 `regressionResetClearing` 恢复。
+    /// 回归用：按"这一步失败几块、画上几块"喂给 `noteClearResults`，看等待放宽到哪一档；用完 `regressionResetRedrawWait` 恢复。
     static func regressionClearResults(failed: Int, passed: Int) { noteClearResults(failed: failed, passed: passed) }
-    static func regressionResetClearing() { clearFailures = 0; clearingWorks = true }
+    static func regressionResetRedrawWait() { redrawWaitLevel = 0 }
     #else
     static let perConversationBytes = 150 * 1_048_576
     static let totalBytes = 500 * 1_048_576
@@ -4447,9 +4449,14 @@ enum MarkdownDrawBudget {
     /// 只留块不留图时一个框还占多少：系统文字框实验每个约 0.16MB（`20261011-textkit2-research/RESULTS.md` §10）；
     /// SwiftUI 画的段落留着的视图按同样算，没单独量过。
     static let defaultBoxBytes = 167_772
-    /// 清图连着没画上 3 次就关掉，只用占位（到重启 App 为止）。
-    private(set) static var clearingWorks = true
-    private static var clearFailures = 0
+    /// 第 249 条（2026-11-22，用户："这样稍微放款到1.5s"、"不能说一次误判后面都不生效"、"首次失败后第二次改成2s 第三次3s啥的"、
+    /// 内存那边"直接改成触发式的"）：清了图的块要求重画以后，等这么久才查画上没有。先等 1.5 秒；这一步查出有没画上的，
+    /// 下一次放宽一档（2、3、4 秒，最多 5 秒）；哪一步全画上了回到 1.5 秒。没画上的块照旧推倒重来（`rebuilds`），
+    /// 清图不再关：超了预算下一步照样清。原来固定 0.12 秒、连着 3 块没画上就把清图关到重启 App——长对话压测（压到小核）里
+    /// 主线程忙时一批 3～4 块同时算"没画上"，当场关掉，之后只剩每 250 毫秒换 1 块占位，显示缓存涨到 800 MB 以上。
+    static let redrawWaitSteps: [CFTimeInterval] = [1.5, 2, 3, 4, 5]
+    private(set) static var redrawWaitLevel = 0
+    static var redrawWait: CFTimeInterval { redrawWaitSteps[redrawWaitLevel] }
     private(set) static var currentSessionID: UUID?
     private static var shown: [UUID: Int] = [:]
     private static var showCount = 0
@@ -4503,11 +4510,18 @@ enum MarkdownDrawBudget {
         pass = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(150))
             while !Task.isCancelled, step() {
-                try? await Task.sleep(for: .milliseconds(gentle ? streamingStepMS : 80))
+                // 第 249 条：只剩"等重画到点再查"（要等 1.5～5 秒）时不必每 80 毫秒跑一步，睡到到点，最多 0.5 秒醒一次
+                // （醒来顺便接上这段时间里新来的预算活）。
+                let interval = Double(gentle ? streamingStepMS : 80) / 1000
+                let delay = restoreDue.map { min(max(interval, $0 - CACurrentMediaTime()), 0.5) } ?? interval
+                try? await Task.sleep(for: .seconds(delay))
             }
             pass = nil
         }
     }
+
+    /// 这一步只剩等重画到点再查时，最早一块到点的时刻；还有预算活要做时是 nil。
+    private static var restoreDue: CFTimeInterval?
 
     /// 上一步时有回答正在出字：名额小、隔得久。
     private static var gentle = false
@@ -4635,7 +4649,11 @@ enum MarkdownDrawBudget {
             if total > totalBytes, !more { noteOver("app", bytes: total) }
         }
 
-        if models.contains(where: \.hasPendingRestores) { more = true }
+        restoreDue = nil
+        if let earliest = models.compactMap(\.earliestRestore).min() {
+            if !more { restoreDue = earliest + redrawWait }
+            more = true
+        }
 
         let used = (clearQuota - clears) + (swapQuota - swaps)
         #if DEBUG
@@ -4663,17 +4681,14 @@ enum MarkdownDrawBudget {
         MarkdownBlockMaterialization.note("budget memory warning reclaimed=\(count)")
     }
 
-    /// 连着没画上 3 次关掉清图；中间画上一次就重新数（用户 10-17："两个都修吧"）。
+    /// 这一步查出有没画上的：下一次多等一档（`redrawWaitSteps`，到 5 秒为止）；全画上了回到第一档（用户 10-17"画上一次就重新数"）。
     private static func noteClearResults(failed: Int, passed: Int) {
         guard failed > 0 else {
-            if passed > 0 { clearFailures = 0 }
+            if passed > 0 { redrawWaitLevel = 0 }
             return
         }
-        clearFailures += failed
-        DrawBudgetLog.redrawFailed(failed)
-        guard clearFailures >= 3, clearingWorks else { return }
-        clearingWorks = false
-        DrawBudgetLog.clearingDisabled()
+        DrawBudgetLog.redrawFailed(failed, waited: redrawWait)
+        redrawWaitLevel = min(redrawWaitLevel + 1, redrawWaitSteps.count - 1)
     }
 
     /// 只剩不能扔的部分还超：照常显示，记一条（最多 10 秒一条）。
@@ -8495,6 +8510,11 @@ private struct StreamingMarkdownMessageText: View {
             ),
             initialCompletedSource: isFinishing ? text : nil
         )
+        // 第 262 条：出字时正文先撑住不缩，下面"生成中"和那排小图标贴着格子底不动。
+        .modifier(StreamingAnswerHeightHold(
+            isActive: !isFinishing || !model.presentation.isPlaybackComplete,
+            generation: model.presentation.generation
+        ))
         .onAppear {
             model.observePresentationActivity(presentationActivity)
             // 让列表能问到这一段字补完没有：补字期间变矮先等一等（2026-10-08，第 24 条）。
@@ -8550,6 +8570,106 @@ private struct StreamingMarkdownMessageText: View {
             ? { [messageID] in StreamingRevealProgress.reasoningAllowsAnswer(messageID) }
             : nil
         model.reconsiderGate()
+    }
+}
+
+/// 第 262 条（11-25 用户："因为渲染要贴着底部 所以高度变化 但是最下面的一些小按钮也会上下跳动 这样不好 主要是这个问题"、
+/// "先改这个a吧 就是按钮啥的贴底"）：出字时正在写的那一块写完会从露着记号的原样文字换成富文本，常常矮一两行。
+/// 原来由列表撑 150ms 不让格子变矮（`Coordinator.pendingShrink`），可格子里内容顶对齐，正文下面的"生成中"和
+/// 复制 / 选择 / 重试那排就跟着往上缩，下一口字或宽限到期才回来（录屏量到 300 字/秒时 15 秒 53 次，上下 1～69 点）。
+/// 现在改由正文自己撑：变矮时正文这一块先保持原高（空出来的一条在正文和"生成中"之间），底下那排不动；
+/// 一样从第一次变矮算起撑满宽限，没长回来就放，放的那一下列表直接提交、不再挡一回（`PreparedRowViewport.noteReleasedHold`）。
+/// 撑和不撑是同一次排版里定的（按上一次量到的高度当下限），不会先跳一帧再回来。
+/// 只在还在出字（接收中或屏幕还在补字）时撑；正文换了一份（新一轮、重新生成，`generation` 变了）不撑旧的高度。
+struct StreamingAnswerHeightHold: ViewModifier {
+    let isActive: Bool
+    let generation: UInt64
+    @Environment(\.preparedRowViewport) private var rowViewport
+    /// 这一份正文出字以来量到的高度（变矮被撑住时不跟着降）。
+    @State private var held: CGFloat = 0
+    @State private var heldGeneration: UInt64 = 0
+    @State private var natural: CGFloat = 0
+    /// 这一次撑住从什么时候开始；长回来就清掉。
+    @State private var holdStartedAt: CFTimeInterval?
+#if DEBUG
+    /// 回归对照用：关掉就是原来的样子（列表撑、底下那排跟着缩）。
+    nonisolated(unsafe) static var regressionEnabled = true
+    nonisolated(unsafe) static var regressionHolds = 0
+    nonisolated(unsafe) static var regressionReleases = 0
+    /// 最近一次看到的"撑出来的空白"有多高；出完字应回到 0。
+    nonisolated(unsafe) static var regressionHeldExtra: CGFloat = 0
+#endif
+
+    private var enabled: Bool {
+#if DEBUG
+        guard Self.regressionEnabled else { return false }
+#endif
+        return isActive
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { observe($0) }
+            .frame(minHeight: enabled && heldGeneration == generation && held > 0 ? held : nil, alignment: .top)
+            .onChange(of: isActive) { _, active in
+                guard !active else { return }
+                // 出完了：不再撑，剩下的空白由列表按收尾的规矩收（这时已不在接收、也不在补字，不挡）。
+                held = 0
+                holdStartedAt = nil
+#if DEBUG
+                Self.regressionHeldExtra = 0
+#endif
+            }
+    }
+
+    private func observe(_ height: CGFloat) {
+        guard enabled else {
+            if held != 0 { held = 0 }
+            holdStartedAt = nil
+            return
+        }
+        natural = height
+        if heldGeneration != generation {
+            heldGeneration = generation
+            held = height
+            holdStartedAt = nil
+            return
+        }
+        if height >= held - 0.5 {
+            held = height
+            holdStartedAt = nil
+#if DEBUG
+            Self.regressionHeldExtra = 0
+#endif
+            return
+        }
+#if DEBUG
+        Self.regressionHeldExtra = held - height
+#endif
+        // 从第一次变矮算起，后面接着变矮不往后推（和列表的宽限一样）。
+        guard holdStartedAt == nil else { return }
+        let started = CACurrentMediaTime()
+        holdStartedAt = started
+#if DEBUG
+        Self.regressionHolds += 1
+#endif
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(PreparedConversationList.Coordinator.shrinkGrace))
+            release(startedAt: started)
+        }
+    }
+
+    private func release(startedAt: CFTimeInterval) {
+        guard holdStartedAt == startedAt else { return }
+        holdStartedAt = nil
+        guard natural < held - 0.5 else { return }
+        rowViewport?.noteReleasedHold(held - natural)
+        held = natural
+#if DEBUG
+        Self.regressionReleases += 1
+        Self.regressionHeldExtra = 0
+#endif
     }
 }
 

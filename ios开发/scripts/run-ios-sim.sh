@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKSPACE="${WORKSPACE:-Hesper.xcworkspace}"
 SCHEME="${SCHEME:-Wenxia}"
 CONFIGURATION="${CONFIGURATION:-Debug}"
-DEVICE_NAME="${DEVICE_NAME:-iPhone 17 Pro Max}"
+DEVICE_NAME="${DEVICE_NAME:-<设备名>}"
 BUNDLE_ID="${BUNDLE_ID:-local.wenxia.app}"
 
 cd "$ROOT_DIR"

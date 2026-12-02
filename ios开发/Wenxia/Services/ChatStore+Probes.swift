@@ -495,10 +495,6 @@ extension ChatStore {
         return parameterSupport.hasCompletedProbeAttempt(key)
     }
 
-    var parameterProbeHistory: [ParameterProbeHistoryEntry] {
-        parameterSupport.probeHistory
-    }
-
     func parameterProbeHistory(for configuration: APIConfiguration) -> [ParameterProbeHistoryEntry] {
         let normalized = configuration.providerCompatibleConfiguration
         let normalizedBaseURL = NativeWebSearchCatalog.normalizedBaseURL(normalized.baseURL)
@@ -509,11 +505,6 @@ extension ChatStore {
                 && $0.protocolMode == normalized.protocolMode
                 && $0.model.trimmingCharacters(in: .whitespacesAndNewlines) == model
         }
-    }
-
-    func clearParameterProbeHistory() {
-        parameterSupport.clearProbeHistory()
-        persistence.saveParameterSupport(parameterSupport)
     }
 
     func isNativeWebSearchProbeActive(for configuration: APIConfiguration) -> Bool {
@@ -737,15 +728,8 @@ extension ChatStore {
         guard !isConfigurationDraft(normalized.id) else {
             return false
         }
-        let record = parameterSupport.nativeWebSearchRecord(
-            configID: normalized.id,
-            baseURL: normalized.baseURL,
-            model: normalized.model,
-            protocolMode: normalized.protocolMode
-        )
-        guard record.state(strategy) == .supported else {
-            return false
-        }
+        // 第 246 条（11-22 用户："联网应该不用强制 直接手动选择就行"）：原来只许选检测通过的格式，
+        // 一个没通过就什么都选不了、联网磁贴点不动；现在没检测过的也能选，服务不支持时请求会报错。
         parameterSupport.selectManualNativeWebSearch(
             strategy: strategy,
             configID: normalized.id,

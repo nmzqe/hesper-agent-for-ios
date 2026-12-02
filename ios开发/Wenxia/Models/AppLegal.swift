@@ -9,10 +9,17 @@ import Foundation
 /// 第 202 条（11-15）：为 App 备案设立网站 example.com，两份协议改掉"未设立服务器""不提供互联网信息服务"，
 /// 隐私政策补本网站的访问日志（多了一项处理），版本 3 → 4。
 /// 第 222 条（11-17）：备案改成只备 App、不备网站，两份协议删掉网站和它的访问日志（少了一项处理，照第 179 条的先例不用重新同意），版本仍是 4。
+/// 第 264 条（11-25 App 备案通过，用户："你先改协议啥的"）：两份协议换成备案后的版本（`备案/协议草稿/` 两轮审核后的定稿）：
+/// 隐私政策补"本地网络"权限（多了一项）、写备案号和备案关联域名、内购一次性解锁不含额度、相机麦克风说准；
+/// 用户协议补 AI 风险与免责（含"完全权限"）、行为规范。照第 202 条的先例，版本 4 → 5，所有人重新同意一次。
 enum PrivacyConsent {
     static let versionKey = "privacyConsent.agreedVersion"
     static let dateKey = "privacyConsent.agreedAt"
-    static let currentVersion = 4
+    static let currentVersion = 5
+
+    /// 第 264 条（11-25 备案号下来，用户："我说放里面就行了别放网站了"）：App 备案号，"关于"页显示（只放号、不放查询网站链接）；
+    /// 两份协议里写的是同一个号，legal 回归核对两边一致。
+    static let icpFilingNumber = "<备案号>"
 
     static var isGranted: Bool {
         UserDefaults.standard.integer(forKey: versionKey) >= currentVersion

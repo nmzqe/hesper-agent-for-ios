@@ -199,6 +199,17 @@ final class ConversationDatabase: @unchecked Sendable {
     var debugSessionScanCount = 0
     var debugIntegrityCheckCount = 0
     #endif
+    /// 第 249 条①（11-24 用户定）：每个生成上次完整核对通过时的租约和对话版本（库的队列上读写）。
+    var verifiedGenerationLeases: [UUID: VerifiedGenerationLease] = [:]
+    /// 第 249 条③（11-24 用户定）：最近存过的几个对话（最多 `encodedRowsLimit` 个）里，每条消息、工具记录上次存的样子
+    /// （附件外置之后）和编码指纹；`encodedRowsOrder` 最近用过的排最后。库的队列上读写。
+    var encodedRows: [UUID: EncodedRows] = [:]
+    var encodedRowsOrder: [UUID] = []
+    static let encodedRowsLimit = 3
+    /// 第 249 条②（11-24 定）：最近写进库的几个对话（最多 `encodedRowsLimit` 个），各留一份"整段读库会读出来的样子"
+    /// （附件还没挂上）和写完时库里的版本。存完读回先用它，库里版本对不上就照旧整段读。库的队列上读写。
+    var committedSessions: [UUID: CommittedSession] = [:]
+    var committedSessionsOrder: [UUID] = []
     private var reportedAttachmentLossKeys = Set<String>()
     private var pendingAttachmentWarnings: [String] = []
 
@@ -306,6 +317,9 @@ final class ConversationDatabase: @unchecked Sendable {
 
     private func openAndPrepareDatabase() {
         ready = false
+        // 第 249 条②：重新打开库（可能修过、换过）后，不沿用之前记下的"刚写进库的那份"。
+        committedSessions.removeAll()
+        committedSessionsOrder.removeAll()
         readinessFailure = .unavailable
         guard let url = resolvedDatabaseURL() else {
             Self.logger.error("无法解析 Conversations-v4 数据库路径")
@@ -788,17 +802,31 @@ final class ConversationDatabase: @unchecked Sendable {
 
     // MARK: Internal session operations
 
+    /// `payload` 为 nil：第 249 条③，这条和上次存的完全一样、库里那行的指纹和位置也没变，不用写（以前照样写，库里判断没变不更新）。
     struct PreparedMessage {
         let id: UUID
         let sortOrder: Int
-        let payload: Data
+        let payload: Data?
         let digest: String
+    }
+
+    /// 第 249 条③：一个对话里每条消息、工具记录上次存的样子和指纹。
+    /// `stable`（第 249 条②）：编码那次解码回来和这条（清掉状态字）逐字段相同，读库读出来就是它。
+    struct EncodedRows {
+        var messages: [UUID: (message: ChatMessage, digest: String, stable: Bool)] = [:]
+        var tools: [UUID: (record: ToolInteractionRecord, digest: String, stable: Bool)] = [:]
+    }
+
+    /// 第 249 条②：写进库的那份（整段读库读出来的样子，附件还没挂上）和写完时库里 sessions 那一行的版本。
+    struct CommittedSession {
+        let session: ChatSession
+        let version: StoredSessionVersion
     }
 
     struct PreparedToolInteraction {
         let id: UUID
         let sortOrder: Int
-        let payload: Data
+        let payload: Data?
         let digest: String
     }
 
@@ -825,6 +853,8 @@ final class ConversationDatabase: @unchecked Sendable {
         let toolInteractions: [PreparedToolInteraction]
         let attachments: [PreparedAttachment]
         let protectedAttachmentKeys: [String]
+        /// 第 249 条②：每行都读得回原样、也没有坏行时，读库会读出来的样子（库里那几列写完再填）；否则 nil。
+        let committedBase: ChatSession?
     }
 
     struct LoadedRows<Value> {
@@ -1039,6 +1069,15 @@ final class ConversationDatabase: @unchecked Sendable {
         )
         guard loadedAttachments.scanSucceeded else { return nil }
         let storedAttachments = loadedAttachments.values
+        // 第 249 条③（11-24 用户定）：每次存都把每条消息、工具记录重新编码、解码核对、算指纹，长对话里 99.6% 是白算。
+        // 现在和上次存的那份完全一样（逐字段 `==`），而且库里那行的指纹、位置还是上次那样（防别处改过那一行），
+        // 就沿用上次的指纹、不编码也不写；读不到库里的指纹就全部照旧编码。
+        let previousRows = encodedRows[sourceSession.id] ?? EncodedRows()
+        let storedMessageRows = storedRowDigestsLocked(
+            table: "messages", keyColumn: "message_id", sessionID: sourceSession.id, database: database)
+        let storedToolRows = storedRowDigestsLocked(
+            table: "tool_interactions", keyColumn: "interaction_id", sessionID: sourceSession.id, database: database)
+        var currentRows = EncodedRows()
         var attachments: [PreparedAttachment] = []
         var messages: [PreparedMessage] = []
         var persistedMessages: [ChatMessage] = []
@@ -1048,6 +1087,11 @@ final class ConversationDatabase: @unchecked Sendable {
                 $0.table == .messages
             }
         )
+        #if DEBUG
+        let shadow = PersistenceShadow.isEnabled
+        #endif
+        // 第 249 条②：每行读回来都和存的这份一样（编码那次核对过），才拼"读库会读出来的样子"留着给存完读回用。
+        var allRowsStable = sourceSession.corruptionRecords.isEmpty
         for (index, originalMessage) in sourceSession.messages.enumerated() {
             var message = originalMessage
             guard externalizeAttachments(
@@ -1056,18 +1100,55 @@ final class ConversationDatabase: @unchecked Sendable {
                     storedAttachments: storedAttachments,
                     unavailableAttachmentKeys: unavailableAttachmentKeys,
                     attachments: &attachments
-                  ),
-                  let payload = tryEncodeMessage(message),
+                  ) else {
+                return nil
+            }
+            if let previous = previousRows.messages[originalMessage.id],
+               let stored = storedMessageRows?[originalMessage.id.uuidString],
+               stored.digest == previous.digest, stored.sortOrder == Int64(messageSortOrders[index]),
+               previous.message == message {
+                #if DEBUG
+                // 开发版测试里（影子实验打开时）照旧编码一遍对拍：指纹不一样就记一次不一致。
+                if shadow {
+                    let started = DispatchTime.now().uptimeNanoseconds
+                    let check = tryEncodeMessage(message).map(Self.sha256)
+                    PersistenceShadow.record("messageEncode", fastHit: true, mismatch: check != previous.digest,
+                                             oldNanos: DispatchTime.now().uptimeNanoseconds - started,
+                                             detail: "消息 \(originalMessage.role.rawValue) 和上次相同却编码出不同指纹")
+                }
+                #endif
+                currentRows.messages[originalMessage.id] = previous
+                allRowsStable = allRowsStable && previous.stable
+                messages.append(PreparedMessage(
+                    id: originalMessage.id, sortOrder: messageSortOrders[index], payload: nil, digest: previous.digest))
+                persistedMessages.append(message)
+                continue
+            }
+            #if DEBUG
+            let oldStarted = DispatchTime.now().uptimeNanoseconds
+            #endif
+            guard let payload = tryEncodeMessage(message),
                   let decoded = tryDecodeMessage(payload),
                   decoded.id == originalMessage.id else {
                 return nil
             }
+            let digest = Self.sha256(payload)
+            #if DEBUG
+            if shadow {
+                PersistenceShadow.record("messageEncode", fastHit: false, mismatch: false,
+                                         oldNanos: DispatchTime.now().uptimeNanoseconds - oldStarted)
+            }
+            #endif
+            // 第 249 条②：解码回来的和这条（状态字库里不存，清掉）逐字段相同，读库读出来的就是它。
+            let stable = decoded == Self.statusTextCleared(message)
+            allRowsStable = allRowsStable && stable
+            currentRows.messages[originalMessage.id] = (message, digest, stable)
             messages.append(
                 PreparedMessage(
                     id: originalMessage.id,
                     sortOrder: messageSortOrders[index],
                     payload: payload,
-                    digest: Self.sha256(payload)
+                    digest: digest
                 )
             )
             persistedMessages.append(message)
@@ -1094,18 +1175,51 @@ final class ConversationDatabase: @unchecked Sendable {
                     attachments: &attachments
                 )
             }
+            if let previous = previousRows.tools[record.id],
+               let stored = storedToolRows?[record.id.uuidString],
+               stored.digest == previous.digest, stored.sortOrder == Int64(toolSortOrders[index]),
+               previous.record == record {
+                #if DEBUG
+                if shadow {
+                    let started = DispatchTime.now().uptimeNanoseconds
+                    let check = tryEncodeToolInteraction(record).map(Self.sha256)
+                    PersistenceShadow.record("toolEncode", fastHit: true, mismatch: check != previous.digest,
+                                             oldNanos: DispatchTime.now().uptimeNanoseconds - started,
+                                             detail: "工具记录和上次相同却编码出不同指纹")
+                }
+                #endif
+                currentRows.tools[record.id] = previous
+                allRowsStable = allRowsStable && previous.stable
+                persistedToolInteractions.append(record)
+                toolInteractions.append(PreparedToolInteraction(
+                    id: record.id, sortOrder: toolSortOrders[index], payload: nil, digest: previous.digest))
+                continue
+            }
+            #if DEBUG
+            let toolOldStarted = DispatchTime.now().uptimeNanoseconds
+            #endif
             guard let payload = tryEncodeToolInteraction(record),
                   let decoded = tryDecodeToolInteraction(payload),
                   decoded.id == record.id else {
                 return nil
             }
+            let toolDigest = Self.sha256(payload)
+            #if DEBUG
+            if shadow {
+                PersistenceShadow.record("toolEncode", fastHit: false, mismatch: false,
+                                         oldNanos: DispatchTime.now().uptimeNanoseconds - toolOldStarted)
+            }
+            #endif
+            let stable = decoded == record
+            allRowsStable = allRowsStable && stable
+            currentRows.tools[record.id] = (record, toolDigest, stable)
             persistedToolInteractions.append(record)
             toolInteractions.append(
                 PreparedToolInteraction(
                     id: record.id,
                     sortOrder: toolSortOrders[index],
                     payload: payload,
-                    digest: Self.sha256(payload)
+                    digest: toolDigest
                 )
             )
         }
@@ -1126,6 +1240,28 @@ final class ConversationDatabase: @unchecked Sendable {
             toolInteractions: toolInteractions,
             attachments: attachments
         )
+        // 第 249 条②：拼出整段读库会读出来的那份（附件还没挂上）。对话本身那块用刚解出来的，消息清掉状态字；
+        // 标题、时间、版本号写完再按库里那几列填。下面这些怪情况读库读出来会不一样，不拼，存完读回照旧整段读：
+        // 有坏行、有行读不回原样、编号重复（库里同一编号只留一行）、标题里有空字符（库里那一列会截在空字符前）。
+        var committedBase: ChatSession?
+        if allRowsStable,
+           currentRows.messages.count == sourceSession.messages.count,
+           currentRows.tools.count == sourceSession.toolInteractions.count,
+           !persistedSession.title.utf8.contains(0) {
+            var base = decodedMetadata
+            base.title = persistedSession.title
+            base.messages = persistedMessages.map(Self.statusTextCleared)
+            base.toolInteractions = persistedToolInteractions
+            base.corruptionRecords = []
+            committedBase = base
+        }
+        // 第 249 条③：记下这次的（删掉的消息、工具记录跟着去掉）。这次要是没写成，库里那行的指纹对不上，下次自然照旧编码。
+        encodedRows[sourceSession.id] = currentRows
+        encodedRowsOrder.removeAll { $0 == sourceSession.id }
+        encodedRowsOrder.append(sourceSession.id)
+        while encodedRowsOrder.count > Self.encodedRowsLimit {
+            encodedRows[encodedRowsOrder.removeFirst()] = nil
+        }
         return PreparedSession(
             session: persistedSession,
             metadataPayload: metadataPayload,
@@ -1136,8 +1272,60 @@ final class ConversationDatabase: @unchecked Sendable {
             attachments: attachments,
             protectedAttachmentKeys: sourceSession.corruptionRecords.contains(where: {
                 $0.table == .messages
-            }) ? Array(storedAttachments.keys) : []
+            }) ? Array(storedAttachments.keys) : [],
+            committedBase: committedBase
         )
+    }
+
+    /// 状态字（"正在思考…"这类临时提示）库里不存，读出来总是空（`ChatMessage` 解码时清空），版本里嵌着的消息也一样。
+    /// 没有状态字就原样返回（不复制）。
+    static func statusTextCleared(_ message: ChatMessage) -> ChatMessage {
+        guard hasStatusText(message) else { return message }
+        var cleared = message
+        clearStatusText(&cleared)
+        return cleared
+    }
+
+    private static func hasStatusText(_ message: ChatMessage) -> Bool {
+        !message.statusText.isEmpty
+            || message.assistantVariants.contains { $0.continuationMessages.contains(where: hasStatusText) }
+            || message.userVariants.contains { $0.continuationMessages.contains(where: hasStatusText) }
+    }
+
+    private static func clearStatusText(_ message: inout ChatMessage) {
+        message.statusText = ""
+        for v in message.assistantVariants.indices {
+            for c in message.assistantVariants[v].continuationMessages.indices {
+                clearStatusText(&message.assistantVariants[v].continuationMessages[c])
+            }
+        }
+        for v in message.userVariants.indices {
+            for c in message.userVariants[v].continuationMessages.indices {
+                clearStatusText(&message.userVariants[v].continuationMessages[c])
+            }
+        }
+    }
+
+    /// 第 249 条③：这个对话在库里每行的指纹和位置（只读这两列，不读内容）。读失败返回 nil，调用处就全部照旧编码。
+    private func storedRowDigestsLocked(
+        table: String,
+        keyColumn: String,
+        sessionID: UUID,
+        database: OpaquePointer
+    ) -> [String: (digest: String, sortOrder: Int64)]? {
+        let sql = "SELECT \(keyColumn), digest, sort_order FROM \(table) WHERE session_id = ?;"
+        guard let statement = prepare(sql, database: database) else { return nil }
+        defer { sqlite3_finalize(statement) }
+        guard bindText(statement, index: 1, value: sessionID.uuidString) else { return nil }
+        var rows: [String: (digest: String, sortOrder: Int64)] = [:]
+        var step = sqlite3_step(statement)
+        while step == SQLITE_ROW {
+            if let key = text(from: statement, column: 0), let digest = text(from: statement, column: 1) {
+                rows[key] = (digest, sqlite3_column_int64(statement, 2))
+            }
+            step = sqlite3_step(statement)
+        }
+        return step == SQLITE_DONE ? rows : nil
     }
 
     private func preparedSnapshotDigest(
@@ -1241,13 +1429,15 @@ final class ConversationDatabase: @unchecked Sendable {
             """
         guard let messageStatement = prepare(messageSQL, database: database) else { return false }
         defer { sqlite3_finalize(messageStatement) }
+        // 第 249 条③：payload 为 nil 的是准备时查过"和库里那行一样"的，不写（以前写了，库里 WHERE 判断没变也不更新）。
         for message in prepared.messages {
+            guard let payload = message.payload else { continue }
             sqlite3_reset(messageStatement)
             sqlite3_clear_bindings(messageStatement)
             guard bindText(messageStatement, index: 1, value: prepared.session.id.uuidString),
                   bindText(messageStatement, index: 2, value: message.id.uuidString),
                   bindInt64(messageStatement, index: 3, value: Int64(message.sortOrder)),
-                  bindBlob(messageStatement, index: 4, value: message.payload),
+                  bindBlob(messageStatement, index: 4, value: payload),
                   bindText(messageStatement, index: 5, value: message.digest),
                   bindDouble(messageStatement, index: 6, value: now),
                   sqlite3_step(messageStatement) == SQLITE_DONE else {
@@ -1280,12 +1470,13 @@ final class ConversationDatabase: @unchecked Sendable {
         guard let toolStatement = prepare(toolSQL, database: database) else { return false }
         defer { sqlite3_finalize(toolStatement) }
         for record in prepared.toolInteractions {
+            guard let payload = record.payload else { continue }
             sqlite3_reset(toolStatement)
             sqlite3_clear_bindings(toolStatement)
             guard bindText(toolStatement, index: 1, value: prepared.session.id.uuidString),
                   bindText(toolStatement, index: 2, value: record.id.uuidString),
                   bindInt64(toolStatement, index: 3, value: Int64(record.sortOrder)),
-                  bindBlob(toolStatement, index: 4, value: record.payload),
+                  bindBlob(toolStatement, index: 4, value: payload),
                   bindText(toolStatement, index: 5, value: record.digest),
                   bindDouble(toolStatement, index: 6, value: now),
                   sqlite3_step(toolStatement) == SQLITE_DONE else {
@@ -1343,7 +1534,7 @@ final class ConversationDatabase: @unchecked Sendable {
                 return false
             }
         }
-        return deleteRowsNotInLocked(
+        let written = deleteRowsNotInLocked(
             table: "attachments",
             keyColumn: "asset_key",
             sessionID: prepared.session.id,
@@ -1351,6 +1542,44 @@ final class ConversationDatabase: @unchecked Sendable {
             protectedIDs: prepared.protectedAttachmentKeys,
             database: database
         )
+        if written {
+            rememberCommittedSessionLocked(prepared, version: stored)
+        }
+        return written
+    }
+
+    /// 第 249 条②：记下刚写进库的那份，标题、时间、版本号照读库的样子取库里那几列（`version` 是写完对话那一行后读的）。
+    /// 拼不出（见 `committedBase`）就去掉这个对话旧的那份，存完读回照旧整段读。
+    private func rememberCommittedSessionLocked(_ prepared: PreparedSession, version: StoredSessionVersion) {
+        let id = prepared.session.id
+        committedSessionsOrder.removeAll { $0 == id }
+        guard var session = prepared.committedBase else {
+            committedSessions[id] = nil
+            return
+        }
+        if version.updatedAt.isFinite, version.updatedAt > 0 {
+            session.updatedAt = Date(timeIntervalSince1970: version.updatedAt)
+        }
+        session.persistenceRevision = max(0, version.revision)
+        committedSessions[id] = CommittedSession(session: session, version: version)
+        committedSessionsOrder.append(id)
+        while committedSessionsOrder.count > Self.encodedRowsLimit {
+            committedSessions[committedSessionsOrder.removeFirst()] = nil
+        }
+    }
+
+    /// 第 249 条②：存完读回。库里这个对话的版本（版本号、内容指纹、时间）和刚写进去时一样，就用记下的那份，
+    /// 照读库的样子挂上附件（查附件小表、文件丢了标丢失）；不一样、没记、挂附件失败，照旧整段读库。
+    /// 返回值第二项：用的是不是记下的那份（开发版影子实验记录用）。
+    func committedSessionLocked(id: UUID, database: OpaquePointer) -> (session: ChatSession?, cached: Bool) {
+        if let committed = committedSessions[id],
+           storedSessionVersionLocked(id, database: database) == committed.version {
+            var session = committed.session
+            if hydrateAttachments(in: &session, sessionID: id, database: database) {
+                return (session, true)
+            }
+        }
+        return (loadSessionLocked(id: id, database: database), false)
     }
 
     private func deleteRowsNotInLocked(
@@ -1466,6 +1695,8 @@ final class ConversationDatabase: @unchecked Sendable {
         now: Double,
         database: OpaquePointer
     ) -> Bool {
+        // 第 249 条：轻量上下文不再生成（`lightweightContext(session:)` 返回空串），空串不写，省掉每次存的这两三行。
+        guard !context.isEmpty else { return true }
         let sql = """
             INSERT INTO lightweight_contexts(session_id, branch_fingerprint, context, updated_at)
             VALUES (?, ?, ?, ?)
@@ -2740,16 +2971,18 @@ final class ConversationDatabase: @unchecked Sendable {
         return sqlite3_step(statement) == SQLITE_ROW
     }
 
-    struct StoredSessionVersion {
+    struct StoredSessionVersion: Equatable {
         let revision: Int64
         let snapshotDigest: String
+        /// 第 249 条②：sessions 那一行的 updated_at（读库时对话的时间取它）。
+        let updatedAt: Double
     }
 
     func storedSessionVersionLocked(
         _ id: UUID,
         database: OpaquePointer
     ) -> StoredSessionVersion? {
-        let sql = "SELECT revision, snapshot_digest FROM sessions WHERE id = ? LIMIT 1;"
+        let sql = "SELECT revision, snapshot_digest, updated_at FROM sessions WHERE id = ? LIMIT 1;"
         guard let statement = prepare(sql, database: database) else { return nil }
         defer { sqlite3_finalize(statement) }
         guard bindText(statement, index: 1, value: id.uuidString),
@@ -2758,7 +2991,8 @@ final class ConversationDatabase: @unchecked Sendable {
         }
         return StoredSessionVersion(
             revision: max(0, sqlite3_column_int64(statement, 0)),
-            snapshotDigest: text(from: statement, column: 1) ?? ""
+            snapshotDigest: text(from: statement, column: 1) ?? "",
+            updatedAt: sqlite3_column_double(statement, 2)
         )
     }
 

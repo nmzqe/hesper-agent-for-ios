@@ -36,6 +36,9 @@ struct ChatView: View {
     @State private var showingFileImporter = false
     /// 输入栏"+"菜单里点了"Agent 模式"弹的页（10-23 第三轮）。
     @State private var showingAdvancedToolsSheet = false
+    /// 第 255 条：Agent 面板里点"完全权限已打开"，面板收起后弹 Agent 模式设置页。
+    @State private var openAgentSettingsAfterPanel = false
+    @State private var showingAgentSettings = false
     /// 回答里的文件链接点了要去哪（第 86 条）。
     @ObservedObject private var fileLink = ConversationFileLink.shared
     @State private var editingMessageID: UUID?
@@ -237,11 +240,40 @@ struct ChatView: View {
             .presentationDragIndicator(.visible)
             .presentationContentInteraction(.scrolls)
         }
-        .sheet(isPresented: $showingAdvancedToolsSheet) {
-            AdvancedToolsSheet(isEnabled: advancedToolsEnabled) { setAdvancedTools($0) }
+        .sheet(isPresented: $showingAdvancedToolsSheet, onDismiss: {
+            if openAgentSettingsAfterPanel {
+                openAgentSettingsAfterPanel = false
+                showingAgentSettings = true
+            }
+        }) {
+            AdvancedToolsSheet(isEnabled: advancedToolsEnabled,
+                               fullPermission: store.settings.fullAgentPermission,
+                               onOpenSettings: { openAgentSettingsAfterPanel = true }) { setAdvancedTools($0) }
                 .environment(\.appThemeStyle, theme)
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showingAgentSettings) {
+            NavigationStack {
+                AgentSettingsPage(store: store)
+                    .navigationDestination(for: SettingsRoute.self) { route in
+                        switch route {
+                        case .browser:
+                            BrowserSettingsPage(store: store)
+                        case .alarms:
+                            if #available(iOS 26.0, *) {
+                                AppAlarmsPage()
+                            }
+                        default:
+                            EmptyView()
+                        }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("完成") { showingAgentSettings = false }
+                        }
+                    }
+            }
         }
         .sheet(isPresented: $showingConversationSettings) {
             ConversationQuickSettingsSheet(store: store)

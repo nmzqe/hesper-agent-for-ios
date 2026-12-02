@@ -209,6 +209,20 @@ final class PreparedRowViewport {
     /// （见 `Coordinator.pendingShrink`）。
     var isRevealing: Bool { reveals.contains { $0.model?.presentation.isPlaybackComplete == false } }
 
+    /// 第 262 条：正文出字时自己先撑住不缩（`StreamingAnswerHeightHold`），撑满宽限才放。放的那一下已经等过宽限了，
+    /// 列表直接提交、不再挡一回——再挡一回，格子比内容高，底下"生成中"和那排小图标又会往上缩 150ms。
+    private var releasedHold: (amount: CGFloat, at: CFTimeInterval)?
+
+    func noteReleasedHold(_ amount: CGFloat) { releasedHold = (amount, CACurrentMediaTime()) }
+
+    /// 刚放过（0.3 秒内），而且这次变矮不比放的多：算已经等过了，用掉作废。
+    func takeReleasedHold(covering drop: CGFloat) -> Bool {
+        guard let hold = releasedHold, CACurrentMediaTime() - hold.at < 0.3 else { releasedHold = nil; return false }
+        guard drop <= hold.amount + 1 else { return false }
+        releasedHold = nil
+        return true
+    }
+
     func observe(_ observer: PreparedRowViewportObserver) {
         observers.removeAll { $0.value == nil || $0.value === observer }
         observers.append(WeakObserver(value: observer))
@@ -303,6 +317,9 @@ enum LiveRows {
     private static var sweepTimer: Timer?
 
     static func row(_ id: UUID) -> LiveRow? { rows[id] }
+    #if DEBUG
+    static var regressionCount: Int { rows.count }
+    #endif
     static func rows(in sessionID: UUID) -> [LiveRow] { rows.values.filter { $0.sessionID == sessionID } }
 
     static func begin(_ id: UUID, sessionID: UUID, slot: PreparedRowSlot,
@@ -574,7 +591,8 @@ struct PreparedConversationList: UIViewControllerRepresentable {
         /// 剩下的是一段字从带符号的纯文字换成富文本时真的变短几十点，几毫秒后又被新字顶回去。宽限从"网络还在传"
         /// 延到"屏幕把字补完"（`PreparedRowViewport.isRevealing`）：网络一停、屏幕还在补字时没人挡，底部就上下跑。
         var pendingShrink: [UUID: (height: CGFloat, deadline: CFTimeInterval)] = [:]
-        private static let shrinkGrace: CFTimeInterval = 0.15
+        /// 第 262 条起正文自己撑住变矮也用这个时长（`StreamingAnswerHeightHold`）。
+        static let shrinkGrace: CFTimeInterval = 0.15
         private static let shrinkGraceWhilePreparing: CFTimeInterval = 2.0
         /// 第 172 条（11-04 用户："输出结束后后面有一大块空白"、"app切到后台再切回来就好了"）：宽限到了由它叫一次重排，让变矮落地。
         /// 原来到期的变矮只在下一口字、下一次刷新或回到前台时顺手提交；回答结束那一下变矮以后再没有下一口，就一直挂着，
@@ -1296,7 +1314,10 @@ struct PreparedConversationList: UIViewControllerRepresentable {
                     DevelopmentDiagnostics.append((CACurrentMediaTime(), rounded, committed, rowIsStreaming, preparing,
                         revealing, rowIsStreaming || preparing || revealing), to: &Coordinator.shrinkDecisions, probe: .scrollGeometry)
                 }
-                if shrinking, rowIsStreaming || preparing || revealing, !reshaped {
+                // 第 262 条：正文自己撑满宽限才放的那一下已经等过了，直接提交（准备期间照旧按准备的宽限挡）。
+                let alreadyWaited = shrinking && !preparing
+                    && rowViewport?.takeReleasedHold(covering: committed - rounded) == true
+                if shrinking, rowIsStreaming || preparing || revealing, !reshaped, !alreadyWaited {
                     // EOF 收尾时尾巴被清空、富文本块还在后台准备，行高会真实下陷
                     // 几百点且持续超过 150ms；一旦提交，contentSize 缩水把 offset
                     // 往下钳再弹回，就是"结束那一刻挤一下"（帧级探针：流的 83–91%
@@ -1532,6 +1553,10 @@ final class PreparedMessageCell: UICollectionViewCell, @preconcurrency UIEditMen
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        #if DEBUG
+        PreparedRowCounts.cells.add(self)
+        PreparedRowCounts.cellsMade += 1
+        #endif
         addInteraction(editMenu)
         let press = UILongPressGestureRecognizer(target: self, action: #selector(longPressed(_:)))
         press.delegate = self
@@ -1608,6 +1633,10 @@ final class PreparedMessageCell: UICollectionViewCell, @preconcurrency UIEditMen
         if let host = target.controller { host.rootView = root }
         else {
             let host = UIHostingController(rootView: root)
+            #if DEBUG
+            PreparedRowCounts.hosts.add(host)
+            PreparedRowCounts.hostsMade += 1
+            #endif
             host.safeAreaRegions = []
             parent.addChild(host)
             host.view.backgroundColor = .clear
@@ -1686,6 +1715,20 @@ final class PreparedMessageCell: UICollectionViewCell, @preconcurrency UIEditMen
         slot.viewport.reset()
         isReady = false
         messageMenu = nil
+    }
+
+    /// 第 249 条问题二（11-23，用户："看看吧 然后改了做测试"）：格子被列表扔掉时，把格子自己那一份宿主从列表控制器上摘下来。
+    /// 宿主是列表控制器的子控制器（`set` 里 `addChild`），列表控制器一直拿着它；格子没了却不摘，宿主连同里面那条消息的
+    /// 整棵界面（块、位置记号、占位）就一直活着、看不见也放不掉（count1：15 分钟里外壳 7 → 49 个，48 个挂在列表上、
+    /// 在屏幕上的只有 5～9 个；格子数 3～7 个上下变，说明格子确实会被扔掉再新建）。
+    /// 常驻行带走的那一份不在这里摘：它的格子没了（`cell` 是 weak），`LiveRows.sweep` 下一轮就收掉或停到一边。
+    /// 格子由 UIKit 在主线程放掉。
+    deinit {
+        MainActor.assumeIsolated { [slot] in
+            guard let host = slot.controller else { return }
+            host.willMove(toParent: nil)
+            host.removeFromParent()
+        }
     }
 }
 
@@ -1780,6 +1823,19 @@ struct HeightRelayoutBudget {
 }
 
 #if DEBUG
+/// 第 249 条问题二（11-23 用户："对你先做实验看一下"）：只数数，不改行为。内存快照里一行一个的界面外壳
+///（`UIHostingController<AnyView>`）第 10 轮 13 个、第 70 轮 73 个，先查它们是不是每轮多一个、在不在窗口里。
+/// 弱引用表：放掉了自己会少，数到的就是真活着的。
+/// 11-23 改（格子放掉时摘宿主，见 `PreparedMessageCell.deinit`）同批加"一共建过几个"：建过的格子比活着的多，
+/// 就是格子被扔掉再新建过；改后活着的宿主应该跟着格子数走，不再跟着轮数涨。
+@MainActor
+enum PreparedRowCounts {
+    static let hosts = NSHashTable<UIViewController>.weakObjects()
+    static let cells = NSHashTable<UICollectionViewCell>.weakObjects()
+    static var hostsMade = 0
+    static var cellsMade = 0
+}
+
 /// 第 105 条保险起作用时记一条（开发版，写到 Documents/Diagnostics/RelayoutGuard，留最近 40 条）：
 /// 哪个对话、多少条消息、这一次循环重排了几次、最近几十次行高报告（哪几行、报的高度、当时已提交的高度），
 /// 下次再碰上能看清是不是两个高度来回变。

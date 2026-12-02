@@ -21,12 +21,32 @@ enum ModelHistoryMessagePolicy {
         }
     }
 
+    /// 第 249 条④（11-24 用户："你先做实验吧 两个如果大部分场景都能应付那就没问题"）：以前每拼一次请求，每条回答都整段去掉首尾空白
+    /// （整段复制）、整段算哈希去比这几个占位语，长对话里拼一次请求要十几毫秒、都在主线程。占位语都很短：去掉首尾空白后比
+    /// `placeholderUTF8Limit` 还长的不可能等于任何一个（Swift 字符串按 Unicode 规范等价比，规范分解最多把码点放大 4 倍、
+    /// 一个码点最多 4 字节，所以"最长占位语字节数 × 16 + 64"足够），直接算"不是"；短的照原来的办法比。
+    /// 首尾空白只从两头往里找第一个不是空白的字，正常回答一下就找到。
     static func isFailurePlaceholder(_ message: ChatMessage) -> Bool {
+        guard message.role == .assistant else { return false }
+        let text = message.text
+        let blank = CharacterSet.whitespacesAndNewlines
+        if let first = text.unicodeScalars.firstIndex(where: { !blank.contains($0) }),
+           let last = text.unicodeScalars.lastIndex(where: { !blank.contains($0) }),
+           text.utf8.distance(from: first, to: last) > placeholderUTF8Limit {
+            return false
+        }
+        return isFailurePlaceholderExact(message)
+    }
+
+    /// 原来的比法：整段去掉首尾空白后和占位语比。
+    static func isFailurePlaceholderExact(_ message: ChatMessage) -> Bool {
         message.role == .assistant
             && appGeneratedFailurePlaceholders.contains(
                 message.text.trimmingCharacters(in: .whitespacesAndNewlines)
             )
     }
+
+    private static let placeholderUTF8Limit = (appGeneratedFailurePlaceholders.map(\.utf8.count).max() ?? 0) * 16 + 64
 
     static func project(_ message: ChatMessage) -> ChatMessage? {
         // Only remove an exact assistant placeholder. Real partial output must
@@ -182,6 +202,19 @@ struct ModelContextBuilder: Sendable {
         // no historical image should reach any protocol encoder.
         canSendPDFDerivedImages: Bool = false
     ) -> ModelContext {
+        #if DEBUG
+        // 第 249 条④：先分段量拼请求各步花多久（只在影子实验打开时记，`context.<步骤>`），量完再定"只算新的"从哪步下手。
+        let timing = PersistenceShadow.isEnabled
+        var lapStarted = DispatchTime.now().uptimeNanoseconds
+        func lap(_ name: String) {
+            guard timing else { return }
+            let now = DispatchTime.now().uptimeNanoseconds
+            PersistenceShadow.record("context.\(name)", fastHit: false, mismatch: false, oldNanos: now - lapStarted)
+            lapStarted = now
+        }
+        #else
+        func lap(_ name: String) {}
+        #endif
         // 第 125 条：存下来的工具图（截图等）只在这个模型能看图时带；换成看不了图的模型，结果文字照旧、图去掉。
         var request = request
         if !canSendPDFDerivedImages {
@@ -206,8 +239,28 @@ struct ModelContextBuilder: Sendable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: "\n\n")
+        lap("1 系统提示")
         let activeCompactState = session.activeCompactState
         let sourceRecentMessages = recentMessagesForModel(session: session)
+        lap("2 挑最近消息")
+        #if DEBUG
+        if timing {
+            // 第 249 条④影子（11-24 起正式用新做法）：挑历史消息时照原来的比法（`historyMessagesExact`）再算一遍，逐条比。
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            let old = ModelHistoryMessagePolicy.historyMessagesExact(in: session)
+            let t1 = DispatchTime.now().uptimeNanoseconds
+            let new = ModelHistoryMessagePolicy.historyMessages(in: session)
+            let t2 = DispatchTime.now().uptimeNanoseconds
+            // 有没有真碰到"失败占位语"（确认新判断那条短的路走到过）：这次请求里有就算一次。
+            let placeholders = session.messages.filter {
+                $0.role == .assistant && !$0.isStreaming && $0.text.utf8.count < 256 && ModelHistoryMessagePolicy.isFailurePlaceholderExact($0)
+            }.count
+            PersistenceShadow.record("context.placeholderSeen", fastHit: placeholders > 0, mismatch: false)
+            PersistenceShadow.record("context.historyFast", fastHit: true, mismatch: old != new, oldNanos: t1 - t0, newNanos: t2 - t1,
+                                     detail: "旧 \(old.count) 条 / 新 \(new.count) 条，第 \((zip(old, new).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? -1) + 1) 条不一样")
+            lapStarted = DispatchTime.now().uptimeNanoseconds
+        }
+        #endif
         let activeImageItems = session.activeBranchImageReferences
         let activeImageIDs = Set(activeImageItems.map { $0.attachment.id })
         let excludedPDFImageIDs = canSendPDFDerivedImages
@@ -233,40 +286,63 @@ struct ModelContextBuilder: Sendable {
             sourceMessagesByID: sourceMessagesByID,
             referenceLedger: session.referenceLedger
         )
+        lap("3 图和 PDF 投影")
         let responsesContextChain = session.validatedResponsesContextChain(
             configuration: configuration,
             apiKey: apiKey
         )
         let shouldUsePreviousResponseID = responsesContextChain != nil
+        // 第 249 条④：下面几项原来直接写在 `ModelContext(...)` 的参数里，为了分段计时挪到前面先算好，算法和结果不变（都是只读的纯计算）。
+        let compactSummary = Self.compactSummary(of: activeCompactState)
+        let compactDirectory = activeCompactState.flatMap {
+            compactReferenceDirectory(session: session, compactState: $0)
+        }
+        lap("4 工具目录")
+        #if DEBUG
+        if timing, let activeCompactState {
+            // 第 249 条④影子（11-24 起正式用记住的）：不用记住的、每条重算一遍（`compactReferenceDirectoryUncached`），和正式那份逐字比。
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            let old = compactReferenceDirectoryUncached(session: session, compactState: activeCompactState)
+            let t1 = DispatchTime.now().uptimeNanoseconds
+            PersistenceShadow.record("context.directoryCached", fastHit: compactDirectory != nil, mismatch: old != compactDirectory,
+                                     oldNanos: t1 - t0,
+                                     detail: "重算 \(old?.count ?? -1) 字 / 记住的 \(compactDirectory?.count ?? -1) 字")
+            lapStarted = DispatchTime.now().uptimeNanoseconds
+        }
+        #endif
+        let earlierImages = effectiveReadImageEnabled ? earlierImageList(session: session) : nil
+        lap("5 更早的图")
+        // 第 104 条：用户手动改了记忆时附在那条用户消息最后的说明，以后作为历史原样带着；接在文件夹、PDF 那些字后面，
+        // 和当时发的一样（这次发的那条在 `ChatStore.startSend` 里接在发出去的整段后面）。
+        // 第 154 条：随附的图在最后写一行编号，接在记忆说明前面（和这次发的那条同一个位置）。
+        let recentMessages = pdfProjection.messages.map { message in
+            var marked = message
+            marked.text = ChatSession.appendingImageReferences(
+                to: message.text,
+                attachments: message.attachments,
+                ledger: session.referenceLedger
+            )
+            guard message.role == .user, let mark = session.memoryChangeMarks[message.id] else { return marked }
+            marked.text = ChatSession.appendingMemoryChangeMark(mark, to: marked.text)
+            return marked
+        }
+        lap("6 补图片编号")
+        let toolRounds = historicalToolRounds(
+            session: session,
+            messages: sourceRecentMessages,
+            includesImages: canSendPDFDerivedImages
+        )
+        lap("7 历史工具批次")
 
         return ModelContext(
             systemInstruction: routedInstructions,
-            compactSummary: Self.compactSummary(of: activeCompactState),
-            compactReferenceDirectory: activeCompactState.flatMap {
-                compactReferenceDirectory(session: session, compactState: $0)
-            },
-            earlierImageList: effectiveReadImageEnabled ? earlierImageList(session: session) : nil,
+            compactSummary: compactSummary,
+            compactReferenceDirectory: compactDirectory,
+            earlierImageList: earlierImages,
             memorySnapshot: memoryEnabled ? memoryText : nil,
-            // 第 104 条：用户手动改了记忆时附在那条用户消息最后的说明，以后作为历史原样带着；接在文件夹、PDF 那些字后面，
-            // 和当时发的一样（这次发的那条在 `ChatStore.startSend` 里接在发出去的整段后面）。
-            // 第 154 条：随附的图在最后写一行编号，接在记忆说明前面（和这次发的那条同一个位置）。
-            recentMessages: pdfProjection.messages.map { message in
-                var marked = message
-                marked.text = ChatSession.appendingImageReferences(
-                    to: message.text,
-                    attachments: message.attachments,
-                    ledger: session.referenceLedger
-                )
-                guard message.role == .user, let mark = session.memoryChangeMarks[message.id] else { return marked }
-                marked.text = ChatSession.appendingMemoryChangeMark(mark, to: marked.text)
-                return marked
-            },
+            recentMessages: recentMessages,
             historicalModelInputBlocks: pdfProjection.blocksByMessageID,
-            historicalToolRounds: historicalToolRounds(
-                session: session,
-                messages: sourceRecentMessages,
-                includesImages: canSendPDFDerivedImages
-            ),
+            historicalToolRounds: toolRounds,
             currentRequest: request,
             conversationMemoryMode: configuration.memoryMode,
             advancedToolsEnabled: advancedToolsEnabled,
@@ -390,6 +466,10 @@ struct ModelContextBuilder: Sendable {
         session: ChatSession,
         toolInteractionIDs: Set<UUID>
     ) -> String? {
+        // 第 249 条④（11-24）：每条工具记录那一行以前每拼一次请求都重算（按行切代码数行数、数字数），压缩后的长对话里
+        // 拼一次要十几毫秒、在主线程。现在记住（`ContextDirectoryCache`），记录的名字、状态、目的、参数、结果和编号都没变就直接用。
+        let previous = ContextDirectoryCache.shared.entries(for: session.id)
+        var used: [UUID: ContextDirectoryCache.Entry] = [:]
         let toolLines = session.activeBranchToolInteractions
             .compactMap { record -> (Int64, String)? in
                 guard toolInteractionIDs.contains(record.id),
@@ -399,26 +479,39 @@ struct ModelContextBuilder: Sendable {
                       ) else {
                     return nil
                 }
-                // 压缩后的工具目录（第 54 条）：编号、工具、目的、成没成功，代码和结果各有多少，要看再按编号查。
-                let code = ToolRecordText.ToolArguments(json: record.argumentsJSON).code
-                let fields = [
-                    "tool_ref=\(reference.shortID)",
-                    "工具=\(singleLine(record.name, limit: 80))",
-                    "状态=\(ToolRecordText.statusText(record.status))",
-                    "目的=\(singleLine(record.purpose, limit: 160))",
-                    code.map { "代码=\(ToolRecordText.lineCount($0)) 行 / \($0.count) 字" },
-                    "结果=\(record.output.count) 字"
-                ]
-                .compactMap { $0 }
-                return (reference.sequence, "- " + fields.joined(separator: "; "))
+                let line: String
+                if let entry = previous[record.id], entry.matches(record, reference: reference) {
+                    line = entry.line
+                } else {
+                    line = directoryLine(record: record, reference: reference)
+                }
+                used[record.id] = ContextDirectoryCache.Entry(record: record, reference: reference, line: line)
+                return (reference.sequence, line)
             }
             .sorted { $0.0 < $1.0 }
             .map { $0.1 }
+        ContextDirectoryCache.shared.store(used, for: session.id)
 
         guard !toolLines.isEmpty else {
             return nil
         }
         return "[工具轻量说明]\n" + toolLines.joined(separator: "\n")
+    }
+
+    /// 压缩后的工具目录（第 54 条）里一条工具记录那一行：编号、工具、目的、成没成功，代码和结果各有多少，要看再按编号查。
+    /// （第 249 条④ 11-24：从上面的闭包里原样抽出来，影子实验的缓存也用它，格式一字没改。）
+    fileprivate func directoryLine(record: ToolInteractionRecord, reference: SessionReferenceEntry) -> String {
+        let code = ToolRecordText.ToolArguments(json: record.argumentsJSON).code
+        let fields = [
+            "tool_ref=\(reference.shortID)",
+            "工具=\(singleLine(record.name, limit: 80))",
+            "状态=\(ToolRecordText.statusText(record.status))",
+            "目的=\(singleLine(record.purpose, limit: 160))",
+            code.map { "代码=\(ToolRecordText.lineCount($0)) 行 / \($0.count) 字" },
+            "结果=\(record.output.count) 字"
+        ]
+        .compactMap { $0 }
+        return "- " + fields.joined(separator: "; ")
     }
 
     private func singleLine(_ text: String, limit: Int) -> String {
@@ -711,3 +804,99 @@ enum ToolRecordText {
         }
     }
 }
+
+// MARK: - 第 249 条④：工具目录每条记录那一行记住（11-24）
+
+/// 每个对话上次拼工具目录时每条工具记录那一行。记录的名字、状态、目的、参数、结果和编号都没变就直接用；
+/// 字符串比较先看是不是同一块内存，没变的几乎不花时间。最近拼过的 3 个对话记着，每次拼完只留这次用到的。
+final class ContextDirectoryCache: @unchecked Sendable {
+    struct Entry {
+        let name: String
+        let status: ToolInteractionStatus
+        let purpose: String
+        let argumentsJSON: String
+        let output: String
+        let reference: SessionReferenceEntry
+        let line: String
+
+        init(record: ToolInteractionRecord, reference: SessionReferenceEntry, line: String) {
+            name = record.name
+            status = record.status
+            purpose = record.purpose
+            argumentsJSON = record.argumentsJSON
+            output = record.output
+            self.reference = reference
+            self.line = line
+        }
+
+        /// 那一行只用到这几样（见 `ModelContextBuilder.directoryLine`）。
+        func matches(_ record: ToolInteractionRecord, reference: SessionReferenceEntry) -> Bool {
+            self.reference == reference && status == record.status && name == record.name && purpose == record.purpose
+                && argumentsJSON == record.argumentsJSON && output == record.output
+        }
+    }
+
+    static let shared = ContextDirectoryCache()
+    static let sessionLimit = 3
+    private let lock = NSLock()
+    private var sessions: [UUID: [UUID: Entry]] = [:]
+    private var order: [UUID] = []
+
+    func entries(for sessionID: UUID) -> [UUID: Entry] {
+        lock.withLock { sessions[sessionID] ?? [:] }
+    }
+
+    func store(_ entries: [UUID: Entry], for sessionID: UUID) {
+        lock.withLock {
+            sessions[sessionID] = entries
+            order.removeAll { $0 == sessionID }
+            order.append(sessionID)
+            while order.count > Self.sessionLimit {
+                sessions[order.removeFirst()] = nil
+            }
+        }
+    }
+}
+
+#if DEBUG
+// MARK: - 第 249 条④影子：原来的算法留着做对照（11-24 起正式用新做法）
+
+extension ModelHistoryMessagePolicy {
+    static func historyMessagesExact(in session: ChatSession) -> [ChatMessage] {
+        session.messages.compactMap { message in
+            guard (message.role == .user || message.role == .assistant) && !message.isStreaming else { return nil }
+            guard isFailurePlaceholderExact(message) else { return message }
+            var projected = message
+            projected.text = ""
+            return projected
+        }
+    }
+}
+
+extension ModelContextBuilder {
+    /// 不用记住的，每条重算（原来的样子）。
+    func compactReferenceDirectoryUncached(
+        session: ChatSession,
+        compactState: ConversationCompactState
+    ) -> String? {
+        guard session.isCompactStateActive(compactState) else {
+            return nil
+        }
+        let toolInteractionIDs = Set(compactState.visibleToolInteractionIDs ?? [])
+        let toolLines = session.activeBranchToolInteractions
+            .compactMap { record -> (Int64, String)? in
+                guard toolInteractionIDs.contains(record.id),
+                      let reference = session.referenceLedger.entry(targetUUID: record.id, type: .tool) else {
+                    return nil
+                }
+                return (reference.sequence, directoryLine(record: record, reference: reference))
+            }
+            .sorted { $0.0 < $1.0 }
+            .map { $0.1 }
+        guard !toolLines.isEmpty else {
+            return nil
+        }
+        return "[工具轻量说明]\n" + toolLines.joined(separator: "\n")
+    }
+}
+#endif

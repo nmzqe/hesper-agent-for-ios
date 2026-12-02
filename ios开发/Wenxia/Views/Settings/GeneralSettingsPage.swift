@@ -233,15 +233,52 @@ struct MemoryContextSettingsPage: View {
     }
 }
 
-/// Agent 模式：三组工具的权限、浏览器（登录、网站数据、不再询问的动作）。
+/// Agent 模式：最上面"完全权限"，下面各组工具的权限、浏览器（登录、网站数据、不再询问的动作）。
 struct AgentSettingsPage: View {
     @ObservedObject var store: ChatStore
+    @State private var isShowingFullPermissionNotice = false
 
     var body: some View {
         Form {
+            // 第 255 条（11-24 用户定）：打开先弹说明，等 5 秒才能点"打开"；关掉直接关，各组回到原来的设置。
+            Section {
+                Toggle(isOn: Binding {
+                    store.settings.fullAgentPermission
+                } set: { enabled in
+                    if enabled {
+                        isShowingFullPermissionNotice = true
+                    } else {
+                        store.setFullAgentPermission(false)
+                    }
+                }) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AdvancedTools.fullPermissionTitle)
+                        Text(AdvancedTools.fullPermissionSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text(store.settings.fullAgentPermission
+                     ? AdvancedTools.fullPermissionFooterOn : AdvancedTools.fullPermissionFooterOff)
+            }
+
             // 2026-10-21 第 52 条④：用户定两档。浏览器默认"询问"，代码执行、搜旧对话默认"始终"（第 68 条：第一次用也先问）。
+            // 第 255 条：打开完全权限时各组变灰、写"完全权限"，不能改；各组原来的设置留着，关掉完全权限就回来。
             Section {
                 ForEach(AdvancedTools.PermissionGroup.visibleCases) { group in
+                    if store.settings.fullAgentPermission {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(group.title)
+                                Text(Self.note(for: group))
+                                    .font(.caption)
+                            }
+                            Spacer()
+                            Text(AdvancedTools.fullPermissionGroupValue)
+                        }
+                        .foregroundStyle(.secondary)
+                    } else {
                     Picker(selection: Binding {
                         store.settings.permissionLevel(for: group)
                     } set: { level in
@@ -259,6 +296,7 @@ struct AgentSettingsPage: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    }
                 }
             } header: {
                 Text("工具权限")
@@ -281,6 +319,11 @@ struct AgentSettingsPage: View {
         }
         .navigationTitle(AdvancedTools.displayName)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $isShowingFullPermissionNotice) {
+            FullAgentPermissionNotice {
+                store.setFullAgentPermission(true)
+            }
+        }
     }
 
     /// 每组工具一句话说清它能碰到什么（原来挤在一大段说明里）。
@@ -671,6 +714,11 @@ struct AboutPage: View {
                 .padding(.vertical, 8)
                 // 第 69 条：设置首页加回"关于"（第 62 条重排后没有入口），这里多一行版本。
                 LabeledContent("版本", value: Self.version)
+                // 第 264 条：App 备案号，只放号（用户不要查询网站链接）；能长按选中复制。
+                LabeledContent("备案号") {
+                    Text(PrivacyConsent.icpFilingNumber)
+                        .textSelection(.enabled)
+                }
             }
             // 开源许可（第 52 条③加在这里）第 114 条起是设置首页单独一行"开源声明"。
         }
@@ -774,7 +822,11 @@ struct AdvancedSettingsPage: View {
             } header: {
                 Text("缓存")
             } footer: {
-                Text("只对 Anthropic 请求和百炼请求生效。")
+                // 第 264 条（11-25 用户："改成 只对xx请求格式生效"）：不点名服务商，写请求格式。
+                // 实际生效的：Anthropic Messages 格式；Chat Completions 格式只在百炼的地址上（ChatCompletionsAPIClient.isDashScope）。
+                // 11-25 18:1x 用户："两个都要说清楚 可以不出现服务商 但是要说明请求格式"：两种格式都写出来，不写 DashScope / 百炼
+                // （百炼原生格式本身不带显式缓存，DashScopeAPIClient 没加）。
+                Text("只对两种请求格式生效：Anthropic Messages；Chat Completions（仅部分服务地址支持）。")
             }
 
             // 第 111 条（10-30 用户："这三个探测放到高级设置 每个都有三个开关 自动探测 手动强制指定 … 不传入"）。
@@ -980,5 +1032,80 @@ struct BackgroundKeepAlivePage: View {
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)
         }
+    }
+}
+
+/// 第 255 条：打开"完全权限"前的说明（11-24 用户看过三版设计稿定的：分"不再询问 / 仍需询问 / 始终由你本人完成 / 风险提示"四块，
+/// 书面写；"打开"前 5 秒是灰的、写着倒数，"取消"一直能点；下拉关掉等于取消）。
+struct FullAgentPermissionNotice: View {
+    let onConfirm: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var remaining = AdvancedTools.fullPermissionReadSeconds
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(AdvancedTools.fullPermissionTitle)
+                        .font(.title3.weight(.semibold))
+                    Text(AdvancedTools.fullPermissionIntro)
+                        .font(.subheadline)
+                        .padding(.top, 6)
+                    block("不再询问", AdvancedTools.fullPermissionNoLongerAsks)
+                    block("仍需询问", AdvancedTools.fullPermissionStillAsks)
+                    block("始终由你本人完成", AdvancedTools.fullPermissionUserOnly)
+                    block("风险提示", AdvancedTools.fullPermissionRisks)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 24)
+                .padding(.bottom, 12)
+            }
+            HStack(spacing: 12) {
+                Button {
+                    dismiss()
+                } label: {
+                    Text("取消").frame(maxWidth: .infinity)
+                }
+                Button {
+                    onConfirm()
+                    dismiss()
+                } label: {
+                    Text(remaining > 0 ? "打开（\(remaining)）" : "打开")
+                        .monospacedDigit()
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(remaining > 0)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+        }
+        .presentationDragIndicator(.visible)
+        .task {
+            while remaining > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                remaining -= 1
+            }
+        }
+    }
+
+    private func block(_ title: String, _ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            ForEach(lines, id: \.self) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("·")
+                    Text(line).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.top, 16)
     }
 }

@@ -478,16 +478,12 @@ struct ModelParameterSupport: Equatable, Sendable {
     }
 
     mutating func recordProbeHistory(_ entry: ParameterProbeHistoryEntry) {
-        // 第 171 条：发布版不存探测历史（界面上也不出）。
+        // 第 171 条：发布版不存探测历史。第 260 条（11-24）起两版都没有"探测历史"页；开发版照存，探测没成功时生成参数页那行提示用它。
         guard !AppEdition.isRelease else { return }
         parameterProbeHistory.insert(entry, at: 0)
         if parameterProbeHistory.count > 100 {
             parameterProbeHistory.removeLast(parameterProbeHistory.count - 100)
         }
-    }
-
-    mutating func clearProbeHistory() {
-        parameterProbeHistory.removeAll()
     }
 
     func storageSlice(configID: UUID, model: String) -> ModelParameterSupportSlice {

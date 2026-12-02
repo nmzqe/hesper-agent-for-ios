@@ -21,6 +21,41 @@ enum AdvancedTools {
     /// 点输入栏按钮弹出的面板里那段说明（2026-10-21 用户："打开新的标识后出现一个简短说明 然后给你俩选项 打开 关闭"）。
     /// 也兼做"网页内容会发给模型"的提醒，不另弹第一次使用说明。加了新本事（邮件）要在这里补一句。
     static let panelSummary = "打开后，AI 可以在手机上运行代码、画图表和小部件，打开网页并在网页上点按（默认先问你；密码、付款、验证码永远由你自己输），在你登录过的网页邮箱里读信、发信（发送、转发、删除前先问你，邮件内容不保存），搜你以前的对话，读写这个对话的文件夹（你发的附件原文件会放进去，读、改、删前先问你），在系统“提醒事项”里查看、新建、修改、删除提醒，定闹钟（iOS 26 起；这两样每次动之前先问你）。网页、邮件、文件和提醒的内容会发给模型；AI 的回答照常存在聊天记录里。"
+    /// "完全权限"（第 255 条，11-24 用户："好就这样 就按照当前的ui做 就算b"）的字都在这里。
+    /// "仍需询问"那几条要和代码里照旧弹的卡对得上：网页邮箱里发送 / 发往页面上的邮箱地址（`mustAsk`）、邮件里的链接（`.mailLink`）、
+    /// 互联网网页跳进局域网（`.localRedirect`）和用过局域网网页后再动互联网网页（`ChatStore` 的局域网后再问）、
+    /// 第一次开数字地址或局域网设备名（`.numericHost`）、网页要打开别的 App（`.openApp`）。
+    static let fullPermissionTitle = "完全权限"
+    static let fullPermissionSubtitle = "工具直接执行，不再逐项询问"
+    static let fullPermissionFooterOff = "打开前需阅读说明。"
+    static let fullPermissionFooterOn = "已打开。涉及安全的少数操作仍会询问。"
+    static let fullPermissionGroupValue = "完全权限"
+    static let fullPermissionPanelLine = "完全权限已打开"
+    static let fullPermissionIntro = "打开后，Agent 模式下的工具将直接执行，不再逐项询问。"
+    static let fullPermissionNoLongerAsks = [
+        "运行代码",
+        "网页中的点按、填写、提交、发送、转发、删除、发布、下单",
+        "网页文件的下载与上传",
+        "对话文件夹中文件的读取、写入与删除",
+        "搜索历史对话、读取附件",
+        "提醒事项与闹钟的查看、新建、修改与删除"
+    ]
+    static let fullPermissionStillAsks = [
+        "在网页邮箱中发送邮件，或向页面上出现的邮箱地址发送",
+        "打开邮件中的链接",
+        "互联网网页跳转到局域网地址，或用过局域网网页后再操作互联网网页",
+        "首次访问数字地址或局域网设备名",
+        "网页请求打开其他 App"
+    ]
+    static let fullPermissionUserOnly = ["输入密码、银行卡号、验证码", "付款"]
+    static let fullPermissionRisks = [
+        "网页、邮件或文件中可能含有诱导 AI 执行操作的内容，App 内置的防护无法完全避免此类风险。",
+        "App 无法确认你所用模型的来源与安全性。经第三方中转服务接入的模型，其回复可能被改动；缺少安全防护的模型，可能不遵守内置防护，执行与你意图不符的操作。",
+        "请仅在信任当前任务和所用模型时打开。可随时关闭，关闭后恢复此前各项权限设置。"
+    ]
+    /// 说明页"打开"按钮要等几秒才能点（用户："强制阅读5s"）。
+    static let fullPermissionReadSeconds = 5
+
     /// 输入栏按钮的图标（原来数学计算是 `function`）。
     static let composerSystemImage = "chevron.left.forwardslash.chevron.right"
 
@@ -244,8 +279,10 @@ extension AppSettings {
 
     /// 用这一组工具前要不要先问（第 68 条，10-23 用户："首次执行前最好也要问一下"，选"全 App 只问一次"）：
     /// "询问"每次问；"始终"但还没确认过（默认的代码执行、搜旧对话），第一次要用时也问一次。
+    /// 第 255 条：打开"完全权限"时都不问（盖在各组设置上面，各组原来的设置不动）；局域网后再问那张不走这里，照旧。
     func asksBeforeUsing(_ group: AdvancedTools.PermissionGroup) -> Bool {
-        permissionLevel(for: group) == .ask || !confirmedAlwaysToolGroups.contains(group)
+        if fullAgentPermission { return false }
+        return permissionLevel(for: group) == .ask || !confirmedAlwaysToolGroups.contains(group)
     }
 }
 

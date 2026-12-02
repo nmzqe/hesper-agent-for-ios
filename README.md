@@ -46,13 +46,13 @@ App 不经过开发者的服务器：消息只发送给用户自己设置的模�
 
 ### App Store 版
 
-App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并发布，**只在中国大陆 App Store 上架**。它已通过苹果审核，目前正在办理 App 备案，备案完成前在 App Store 上还下载不到。
+App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并发布，**只在中国大陆 App Store 上架**。它已通过苹果审核并完成 App 备案，可以在 App Store 下载。
 
 - 基础对话、长期记忆、图片生成免费；Agent 模式为一次性内购。
 - 需要自备 API Key，模型调用费用由所选服务商收取。
-- 开源版放出的是已经稳定的版本，目前到 1.4（1）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
+- 开源版放出的是已经稳定的版本，目前到 1.5（4）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
 
-[App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)（备案完成后可下载）
+[App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
 ## 功能
 
@@ -211,13 +211,13 @@ The app does not go through any server run by the developer: messages are sent o
 
 ### App Store edition
 
-**Hesper Agent** on the App Store is built and published by the author of this repository from the same code, and is available **only on the China mainland App Store**. It has passed App Review; the China app filing (ICP) is in progress, and the app cannot be downloaded from the App Store until the filing is complete.
+**Hesper Agent** on the App Store is built and published by the author of this repository from the same code, and is available **only on the China mainland App Store**. It has passed App Review and completed the China app filing (ICP), and can be downloaded from the App Store.
 
 - Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
 - You need your own API key; model usage is billed by the provider you choose.
-- Open-source releases are stable versions; the latest is 1.4 (build 1). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
+- Open-source releases are stable versions; the latest is 1.5 (build 4). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
 
-[App Store: Hesper Agent](https://apps.apple.com/cn/app/id6830583336) (available for download once the filing is complete)
+[App Store: Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
 ## Features
 

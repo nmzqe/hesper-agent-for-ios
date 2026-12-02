@@ -77,6 +77,9 @@ private struct ComposerRoundIcon: View {
 /// Agent 模式的说明（10-21 用户定：点了先弹一段说明 + 打开 / 关闭，不直接开关）。
 struct AdvancedToolsSheet: View {
     let isEnabled: Bool
+    /// 第 255 条：开着"完全权限"时多一行"完全权限已打开 >"，点了去 Agent 模式设置页。
+    var fullPermission: Bool = false
+    var onOpenSettings: () -> Void = {}
     let onSelect: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appThemeStyle) private var theme
@@ -99,6 +102,28 @@ struct AdvancedToolsSheet: View {
                 .font(.subheadline)
                 .foregroundStyle(theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+            if fullPermission {
+                Button {
+                    onOpenSettings()
+                    dismiss()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock.open")
+                            .font(.subheadline)
+                        Text(AdvancedTools.fullPermissionPanelLine)
+                            .font(.subheadline)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                    .foregroundStyle(theme.primaryText)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(theme.controlSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
             Spacer(minLength: 0)
             Button {
                 onSelect(!isEnabled)

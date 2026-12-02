@@ -38,7 +38,8 @@ private enum WebSearchSetupMode: String, CaseIterable, Identifiable {
         case .detectAll:
             return "测试当前请求格式适用的全部联网字段，并自动选择结果最好的一个，可能产生少量 Token 消耗。"
         case .manual:
-            return "不发送检测请求，直接按你选择的联网格式发送。"
+            // 第 246 条（11-22 用户："联网应该不用强制 直接手动选择就行"）：没检测过的格式也能选。
+            return "不发送检测请求，直接按你选的格式发送。没检测过的格式，服务不支持时请求会报错。"
         }
     }
 }
@@ -50,6 +51,8 @@ enum ConversationSettingsPage: Hashable {
     case context
     case memory
     case parameters
+    /// 第 245 条：思考强度从"生成参数"里拿出来单独一页，首屏第四块磁贴点进来。
+    case reasoning
     case imageInput
     case webSearch
 }
@@ -60,7 +63,8 @@ struct ConversationQuickSettingsSheet: View {
     @State private var parameterProbeMessage: String?
     @State private var isShowingProtocolSelection = false
     @State private var webSearchSetupMode: WebSearchSetupMode = .detect
-    @State private var manualWebSearchStrategy: NativeWebSearchStrategy = .responsesWebSearch
+    /// 第 245、246 条：点"思考强度"磁贴、没设置好的"联网搜索"磁贴，进对应的二级页。
+    @State private var tilePage: ConversationSettingsPage?
     @State private var webSearchDetectionMessage: String?
     @State private var imageInputProbeMessage: String?
     @State private var awaitsParameterProbeCompletion = false
@@ -109,8 +113,7 @@ struct ConversationQuickSettingsSheet: View {
                     webSearchDetectionMessage = "正在请求探测……"
                 }
                 if nativeWebSearchRecord.selectionMode == .manual,
-                   let savedStrategy = nativeWebSearchRecord.manualStrategy {
-                    manualWebSearchStrategy = savedStrategy
+                   nativeWebSearchRecord.manualStrategy != nil {
                     webSearchSetupMode = .manual
                 }
             }
@@ -188,20 +191,26 @@ struct ConversationQuickSettingsSheet: View {
     private var rootForm: some View {
         Form {
             // 第 69 条（10-23 用户："不要吧所有的东西都放到对话框的加号里面 多一个对话设置栏目"）：联网搜索、Agent 模式放最上面。
-            // 第 213 条：四个开关做成磁贴（联网搜索、Agent 模式、长期记忆、流式输出），开着的一块是主题色。
+            // 第 213 条：四个开关做成磁贴，开着的一块是主题色。
+            // 第 245 条（11-22 用户："把sse改成思考强度"）：第四块从流式输出换成思考强度（点了进它那页），流式输出挪到下面"模型"组。
             if isChatConversation {
                 Section {
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         // 第 111 条：高级设置"联网"选了"不传入"，这里不出现。
+                        // 第 246 条（11-22 用户："这个联网不应该点不动""联网的小字说明是api自带的联网"）：
+                        // 小字写明是接口自带的；还没设置好时不再灰着点不动，点了进联网格式页去选。
                         if store.settings.webSearchProbeMode != .omitted {
-                            Toggle("联网搜索", isOn: configBinding(\.nativeWebSearchEnabled))
+                            let isWebSearchReady = store.currentConversationConfiguration.supportsNativeWebSearch
+                            Toggle("联网搜索", isOn: webSearchTileBinding)
                                 .toggleStyle(ConversationTileToggleStyle(
                                     systemImage: "globe",
-                                    status: store.currentConversationConfiguration.supportsNativeWebSearch
-                                        ? onOffTitle(store.currentConversationConfiguration.nativeWebSearchEnabled)
-                                        : "还不能用"
+                                    status: "接口自带 · " + (isNativeWebSearchProbeActive
+                                        ? "检测中"
+                                        : (isWebSearchReady
+                                            ? onOffTitle(store.currentConversationConfiguration.nativeWebSearchEnabled)
+                                            : "未设置")),
+                                    opensPage: !isWebSearchReady
                                 ))
-                                .disabled(!store.currentConversationConfiguration.supportsNativeWebSearch)
                         }
                         Toggle(AdvancedTools.displayName, isOn: agentBinding)
                             .toggleStyle(ConversationTileToggleStyle(
@@ -217,17 +226,12 @@ struct ConversationQuickSettingsSheet: View {
                                 systemImage: "brain.head.profile",
                                 status: onOffTitle(longTermMemoryBinding.wrappedValue)
                             ))
-                        if store.currentConversationConfiguration.protocolMode.supportsStreaming {
-                            Toggle("流式输出", isOn: configBinding(\.streamResponses))
-                                .toggleStyle(ConversationTileToggleStyle(
-                                    systemImage: "text.bubble",
-                                    status: onOffTitle(store.currentConversationConfiguration.streamResponses)
-                                ))
-                        } else {
-                            Toggle("流式输出", isOn: .constant(false))
-                                .toggleStyle(ConversationTileToggleStyle(systemImage: "text.bubble", status: "这个格式不支持"))
-                                .disabled(true)
-                        }
+                        Toggle("思考强度", isOn: reasoningTileBinding)
+                            .toggleStyle(ConversationTileToggleStyle(
+                                systemImage: "lightbulb",
+                                status: isParameterProbeActive ? "检测中" : reasoningSummary.title,
+                                opensPage: true
+                            ))
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -263,13 +267,11 @@ struct ConversationQuickSettingsSheet: View {
                             pageRow("文件夹", systemImage: "folder", value: "\(ConversationFiles.fileCount(sessionID: sessionID)) 个文件")
                         }
                     }
-                    // 第 69 条：有工具记录就能查，和长期记忆、压缩两个开关无关。
-                    pageRow("工具记录", systemImage: "wrench.and.screwdriver",
-                            value: "\(store.selectedSession?.activeBranchToolInteractions.count ?? 0) 条")
+                    // 第 259 条（11-24 用户："34我的意思直接去掉吧"）：原来这里最后一行"工具记录 N 条"（只显示条数、点不进去），去掉了。
                 } header: {
+                    // 第 252 条（11-23 用户："不用单独解释模型配置ai工具记录啥的啥的 把那行小字去掉"）：下面原来那行
+                    // "这里改的只管这个对话，没改的跟着设置走。有工具记录时 AI 能查。"去掉了。
                     Text("这个对话")
-                } footer: {
-                    Text("这里改的只管这个对话，没改的跟着设置走。有工具记录时 AI 能查。")
                 }
             }
 
@@ -317,6 +319,14 @@ struct ConversationQuickSettingsSheet: View {
                             pageRow("联网格式", systemImage: "globe", value: webSearchStatusTitle)
                         }
                     }
+                    // 第 245 条：流式输出原来是首屏第四块磁贴，那块换成思考强度后挪到这里，做普通开关行（有的中转不支持流式，得能关）。
+                    if store.currentConversationConfiguration.protocolMode.supportsStreaming {
+                        Toggle(isOn: configBinding(\.streamResponses)) {
+                            rowLabel("流式输出", systemImage: "text.bubble")
+                        }
+                    } else {
+                        pageRow("流式输出", systemImage: "text.bubble", value: "这个格式不支持")
+                    }
                 } else {
                     Label("当前为图片生成配置，对话上下文、流式输出和联网参数不适用。", systemImage: "info.circle")
                         .font(.footnote)
@@ -330,15 +340,13 @@ struct ConversationQuickSettingsSheet: View {
         .navigationTitle("对话设置")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { doneButton }
+        .navigationDestination(item: $tilePage) { page($0) }
     }
 
     /// 首屏一行：主题色图标、名字，右边写现在是什么。
     private func pageRow(_ title: String, systemImage: String, value: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .foregroundStyle(.tint)
-                .frame(width: 24)
-            Text(title)
+            rowLabel(title, systemImage: systemImage)
             Spacer(minLength: 8)
             Text(value)
                 .foregroundStyle(.secondary)
@@ -346,21 +354,57 @@ struct ConversationQuickSettingsSheet: View {
         }
     }
 
+    /// 首屏一行左边：主题色图标 + 名字（开关行也用，和别的行对齐）。
+    private func rowLabel(_ title: String, systemImage: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .foregroundStyle(.tint)
+                .frame(width: 24)
+            Text(title)
+        }
+    }
+
+    /// 第 246 条：联网磁贴。设置好了照常开关；还没设置好时点它进联网格式页（原来灰着点不动）。
+    private var webSearchTileBinding: Binding<Bool> {
+        Binding {
+            store.currentConversationConfiguration.supportsNativeWebSearch
+                && store.currentConversationConfiguration.nativeWebSearchEnabled
+        } set: { newValue in
+            if store.currentConversationConfiguration.supportsNativeWebSearch {
+                configBinding(\.nativeWebSearchEnabled).wrappedValue = newValue
+            } else {
+                tilePage = .webSearch
+            }
+        }
+    }
+
+    /// 第 245 条：思考强度磁贴亮不亮跟着现在开没开思考；点它只是进思考强度页，不在首屏直接改档位。
+    private var reasoningTileBinding: Binding<Bool> {
+        Binding {
+            reasoningSummary.isOn
+        } set: { _ in
+            tilePage = .reasoning
+        }
+    }
+
+    private var reasoningSummary: (title: String, isOn: Bool) {
+        ParameterControlGroup.reasoningSummary(
+            configuration: store.currentConversationConfiguration,
+            parameterSupport: store.parameterSupport
+        )
+    }
+
     private func onOffTitle(_ isOn: Bool) -> String {
         isOn ? "已开" : "已关"
     }
 
-    /// 磁贴下面那句：只在有开关用不了时说为什么（原来这里还有一大段 Agent 说明，输入栏的 Agent 面板里有同一段）。
+    /// 磁贴下面那句：联网是接口自带的（第 246 条），再说哪块为什么用不了（原来这里还有一大段 Agent 说明，输入栏的 Agent 面板里有同一段）。
     private var tilesFooter: String? {
         var lines: [String] = []
-        if !store.currentConversationConfiguration.supportsNativeWebSearch {
-            switch store.settings.webSearchProbeMode {
-            case .automatic:
-                lines.append("联网搜索还不能用：先在下面“联网格式”里检测。")
-            case .manual, .forced:   // "强制发送"只给图片用
-                lines.append("联网搜索还不能用：先在下面“联网格式”里选一种格式。")
-            case .omitted:
-                break
+        if store.settings.webSearchProbeMode != .omitted {
+            lines.append("联网搜索是接口自带的联网；\(AdvancedTools.displayName)用 App 自己的浏览器，不需要接口支持联网。")
+            if !store.currentConversationConfiguration.supportsNativeWebSearch {
+                lines.append("联网搜索还没设置好：点它选一种联网格式。")
             }
         }
         if !store.currentConversationConfiguration.protocolMode.supportsLocalTools {
@@ -406,6 +450,7 @@ struct ConversationQuickSettingsSheet: View {
             case .context: contextPage
             case .memory: memoryPage
             case .parameters: parametersPage
+            case .reasoning: reasoningPage
             case .imageInput: imageInputPage
             case .webSearch: webSearchPage
             }
@@ -549,26 +594,75 @@ struct ConversationQuickSettingsSheet: View {
         .navigationTitle("长期记忆")
     }
 
+    // 第 245 条：思考强度挪到自己那页；这页只管温度、Top P、最大输出长度这类，跟着高级设置"参数"走。
     private var parametersPage: some View {
         Form {
             Section {
                 ParameterControlGroup(
                     configuration: conversationConfigurationBinding,
                     parameterSupport: store.parameterSupport,
-                    probeMode: parameterProbeMode
+                    probeMode: parameterProbeMode,
+                    scope: .generation
                 ) { configuration, parameter, override in
                     store.setParameterOverride(override, for: configuration, parameter: parameter)
                 }
 
-                if parameterProbeMode == .manual {
+                switch parameterProbeMode {
+                case .manual, .forced:   // "强制发送"只给图片用，参数这里当手动指定
                     Label("设成“手动”的参数会照样发出去，服务不支持时请求会报错。", systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
+                case .omitted:
+                    Text("高级设置里“参数”选了“不传入”：温度这类参数都不发，这里没有可调的。思考强度在对话设置首屏的“思考强度”里单独设。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .automatic:
+                    ProbeActionButton(
+                        title: "重新探测生成参数",
+                        systemImage: "arrow.clockwise.circle",
+                        isRunning: isParameterProbeActive,
+                        action: reprobeParameterSupport
+                    )
+                    .disabled(store.isSending || isParameterProbeActive)
+
+                    Text("检测这个模型支持哪些生成参数，会顺带检测思考档位。会发送少量测试请求，可能产生少量 Token 消耗。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let parameterProbeMessage {
+                        SimpleProbeStatusView(
+                            isRunning: isParameterProbeActive,
+                            message: parameterProbeMessage
+                        )
+                    }
+                }
+
+                // 第 260 条（11-24 用户："34我的意思直接去掉吧"）：原来开发版这里有"探测历史"一页（第 171 条，发布版本来就不出），去掉了。
+                // 记录还照存（只开发版），探测没成功时上面那行提示要用它说哪一步、什么错。
+            }
+        }
+        .navigationTitle("生成参数")
+    }
+
+    /// 第 245 条（11-22 用户："思考强度不应该放到这个啥里面"）：思考强度单独一页。档位选择、"未确认"的说明照旧用 `ParameterControl`；
+    /// 检测按钮和生成参数页是同一个探测（高级设置"参数"不是自动探测时只检测思考档位）。
+    private var reasoningPage: some View {
+        Form {
+            Section {
+                ParameterControlGroup(
+                    configuration: conversationConfigurationBinding,
+                    parameterSupport: store.parameterSupport,
+                    probeMode: parameterProbeMode,
+                    scope: .reasoning
+                ) { configuration, parameter, override in
+                    store.setParameterOverride(override, for: configuration, parameter: parameter)
                 }
 
                 ProbeActionButton(
-                    title: parameterProbeMode == .automatic ? "重新探测生成参数" : "重新探测推理档位",
+                    title: "重新探测思考档位",
                     systemImage: "arrow.clockwise.circle",
                     isRunning: isParameterProbeActive,
                     action: reprobeParameterSupport
@@ -576,8 +670,8 @@ struct ConversationQuickSettingsSheet: View {
                 .disabled(store.isSending || isParameterProbeActive)
 
                 Text(parameterProbeMode == .automatic
-                     ? "检测生成参数和推理档位。会发送少量测试请求，可能产生少量 Token 消耗。"
-                     : "只检测推理档位：温度这类参数在高级设置里是“\(parameterProbeMode.title)”，不探测。会发送少量测试请求，可能产生少量 Token 消耗。")
+                     ? "检测这个模型支持哪些思考档位，会和生成参数一起检测。会发送少量测试请求，可能产生少量 Token 消耗。"
+                     : "检测这个模型支持哪些思考档位。会发送少量测试请求，可能产生少量 Token 消耗。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -588,27 +682,11 @@ struct ConversationQuickSettingsSheet: View {
                         message: parameterProbeMessage
                     )
                 }
-
-                // 第 171 条：发布版不出探测历史（也不存，见 `ModelParameterSupport.recordProbeHistory`）。
-                if !AppEdition.isRelease {
-                NavigationLink {
-                    ParameterProbeHistoryPage(store: store)
-                } label: {
-                    Label {
-                        HStack {
-                            Text("探测历史")
-                            Spacer()
-                            Text("\(store.parameterProbeHistory.count) 条")
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "clock.arrow.circlepath")
-                    }
-                }
-                }
+            } footer: {
+                Text("思考强度不受高级设置里“参数”的影响。")
             }
         }
-        .navigationTitle("生成参数")
+        .navigationTitle("思考强度")
     }
 
     private var imageInputPage: some View {
@@ -683,10 +761,13 @@ struct ConversationQuickSettingsSheet: View {
         Form {
             Section {
                 if store.settings.webSearchProbeMode == .manual {
-                    Picker("联网格式", selection: forcedWebSearchStrategyBinding) {
-                        Text(builtInWebSearchTitle).tag(NativeWebSearchStrategy?.none)
-                        ForEach(applicableWebSearchStrategies) { strategy in
-                            Text(strategy.title).tag(Optional(strategy))
+                    // 第 244 条：原来是挤在一行里的下拉菜单，格式名长了会把左边的字挤变形；改成一行一个格式、选中打勾。
+                    webSearchFormatRow(builtInWebSearchTitle, isSelected: nativeWebSearchRecord.forcedStrategy == nil) {
+                        store.setForcedNativeWebSearchStrategy(nil, for: store.currentConversationConfiguration)
+                    }
+                    ForEach(applicableWebSearchStrategies) { strategy in
+                        webSearchFormatRow(strategy.title, isSelected: nativeWebSearchRecord.forcedStrategy == strategy) {
+                            store.setForcedNativeWebSearchStrategy(strategy, for: store.currentConversationConfiguration)
                         }
                     }
 
@@ -700,7 +781,7 @@ struct ConversationQuickSettingsSheet: View {
                 if !store.currentConversationConfiguration.supportsNativeWebSearch {
                     Text(hasAcceptedNativeWebSearchCandidate
                          ? "接口收下了联网字段，但还没确认真的联网了。"
-                         : "还不能用：先检测，或手动选一个已确认的格式。")
+                         : "还不能用：先检测，或在“手动选择”里直接选一种格式。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -717,7 +798,8 @@ struct ConversationQuickSettingsSheet: View {
 
                 if store.currentConversationConfiguration.needsResponsesForOpenAIWebSearch {
                     Label(
-                        "当前 OpenAI 模型的官方联网需要 Responses API。",
+                        // 第 264 条（11-25 用户："哪来的去掉吧"）：不点名服务商，原来写"当前 OpenAI 模型的……"。
+                        "当前模型的官方联网需要 Responses 请求格式。",
                         systemImage: "arrow.triangle.2.circlepath"
                     )
                     .font(.caption)
@@ -778,27 +860,14 @@ struct ConversationQuickSettingsSheet: View {
                     }
                     .padding(.vertical, 4)
 
-                    if webSearchSetupMode == .manual, manualWebSearchStrategies.isEmpty {
-                        Text("还没有确认能用的格式。先用“检测”或“全部检测”找一个。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        if webSearchSetupMode == .manual {
-                            Picker("联网格式", selection: manualWebSearchStrategyBinding) {
-                                ForEach(manualWebSearchStrategies) { strategy in
-                                    Text(strategy.title).tag(strategy)
-                                }
-                            }
-                        }
-
+                    if webSearchSetupMode != .manual {
                         ProbeActionButton(
                             title: webSearchSetupMode.actionTitle,
                             systemImage: webSearchSetupMode.systemImage,
                             isRunning: isNativeWebSearchProbeActive,
                             action: applyWebSearchSetupMode
                         )
-                        .disabled(isNativeWebSearchProbeActive || store.isSending || webSearchActionUnavailable)
+                        .disabled(isNativeWebSearchProbeActive || store.isSending || applicableWebSearchStrategies.isEmpty)
                     }
 
                     if let webSearchDetectionMessage {
@@ -807,6 +876,30 @@ struct ConversationQuickSettingsSheet: View {
                             message: webSearchDetectionMessage
                         )
                     }
+                }
+            }
+
+            // 第 244、246 条（11-22 用户："联网应该不用强制 直接手动选择就行"）：手动选择列出这个请求格式能用的全部格式，
+            // 检测通过的标"已确认"；点一下就用这个格式，不用再点"使用此格式"。原来只列检测通过的，一个没通过就什么都选不了。
+            if store.settings.webSearchProbeMode == .automatic, webSearchSetupMode == .manual {
+                Section {
+                    if applicableWebSearchStrategies.isEmpty {
+                        Text("这个请求格式没有可选的联网格式。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(applicableWebSearchStrategies) { strategy in
+                        webSearchFormatRow(
+                            strategy.title,
+                            detail: nativeWebSearchRecord.state(strategy) == .supported ? "已确认" : nil,
+                            isSelected: nativeWebSearchRecord.selectionMode == .manual
+                                && nativeWebSearchRecord.manualStrategy == strategy
+                        ) {
+                            selectManualWebSearchStrategy(strategy)
+                        }
+                    }
+                } header: {
+                    Text("选一种格式")
                 }
             }
 
@@ -826,6 +919,39 @@ struct ConversationQuickSettingsSheet: View {
             }
         }
         .navigationTitle("联网搜索")
+    }
+
+    /// 联网格式一行：名字（长了就折行）、下面一行小字（如"已确认"），选中的打勾。
+    private func webSearchFormatRow(
+        _ title: String,
+        detail: String? = nil,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.tint)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var featureCapability: ModelFeatureCapability {
@@ -851,15 +977,6 @@ struct ConversationQuickSettingsSheet: View {
             store.manualImageInput(for: store.currentConversationConfiguration)
         } set: { choice in
             store.setManualImageInput(choice, for: store.currentConversationConfiguration)
-        }
-    }
-
-    /// 第 111 条：联网"手动指定"时直接选的格式；nil = 按内置表。
-    private var forcedWebSearchStrategyBinding: Binding<NativeWebSearchStrategy?> {
-        Binding {
-            nativeWebSearchRecord.forcedStrategy
-        } set: { strategy in
-            store.setForcedNativeWebSearchStrategy(strategy, for: store.currentConversationConfiguration)
         }
     }
 
@@ -939,34 +1056,6 @@ struct ConversationQuickSettingsSheet: View {
         NativeWebSearchStrategy.applicableStrategies(
             for: store.currentConversationConfiguration.protocolMode
         )
-    }
-
-    private var manualWebSearchStrategies: [NativeWebSearchStrategy] {
-        applicableWebSearchStrategies.filter {
-            nativeWebSearchRecord.state($0) == .supported
-        }
-    }
-
-    private var webSearchActionUnavailable: Bool {
-        switch webSearchSetupMode {
-        case .manual:
-            return manualWebSearchStrategies.isEmpty
-        case .detect, .detectAll:
-            return applicableWebSearchStrategies.isEmpty
-        }
-    }
-
-    private var manualWebSearchStrategyBinding: Binding<NativeWebSearchStrategy> {
-        Binding {
-            if manualWebSearchStrategies.contains(manualWebSearchStrategy) {
-                return manualWebSearchStrategy
-            }
-            return currentWebSearchStrategy.flatMap { strategy in
-                manualWebSearchStrategies.contains(strategy) ? strategy : nil
-            } ?? manualWebSearchStrategies.first ?? .responsesWebSearch
-        } set: { strategy in
-            manualWebSearchStrategy = strategy
-        }
     }
 
     private var currentWebSearchStrategy: NativeWebSearchStrategy? {
@@ -1098,6 +1187,17 @@ struct ConversationQuickSettingsSheet: View {
         imageInputProbeMessage = "正在请求探测……"
     }
 
+    /// 第 246 条：手动选一种联网格式，没检测过的也能选（服务不支持时请求会报错）。
+    private func selectManualWebSearchStrategy(_ strategy: NativeWebSearchStrategy) {
+        guard store.selectNativeWebSearchStrategy(strategy, for: store.currentConversationConfiguration) else {
+            webSearchDetectionMessage = "这个配置还没保存，先保存再选格式。"
+            return
+        }
+        webSearchDetectionMessage = nativeWebSearchRecord.state(strategy) == .supported
+            ? "已选：\(strategy.title)（已确认）。"
+            : "已选：\(strategy.title)。这个格式没检测过，服务不支持时请求会报错。"
+    }
+
     private func applyWebSearchSetupMode() {
         let configuration = store.currentConversationConfiguration
 
@@ -1111,16 +1211,8 @@ struct ConversationQuickSettingsSheet: View {
         }
         switch webSearchSetupMode {
         case .manual:
-            guard !manualWebSearchStrategies.isEmpty else {
-                webSearchDetectionMessage = "还没有确认能用的格式。先用“检测”或“全部检测”找一个。"
-                return
-            }
-            let strategy = manualWebSearchStrategyBinding.wrappedValue
-            if store.selectNativeWebSearchStrategy(strategy, for: configuration) {
-                webSearchDetectionMessage = "已手动选择已确认支持的格式：\(strategy.title)。"
-            } else {
-                webSearchDetectionMessage = "该格式尚未被确认支持，请重新检测。"
-            }
+            // 手动选择没有这个按钮：点格式那一行就选上（`selectManualWebSearchStrategy`）。
+            return
         case .detect, .detectAll:
             guard !store.apiKey(for: configuration).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 webSearchDetectionMessage = "请先填写 API Key。"
@@ -1188,7 +1280,6 @@ struct ConversationQuickSettingsSheet: View {
             return
         }
         store.resetParameterProbeAndReprobe(for: store.currentConversationConfiguration)
-        manualWebSearchStrategy = .responsesWebSearch
         webSearchSetupMode = .detect
         webSearchDetectionMessage = "已切换为 Responses API，请开始检测。"
     }
@@ -1212,13 +1303,15 @@ struct ConversationQuickSettingsSheet: View {
 
 /// 对话设置顶上的开关磁贴（第 213 条，11-17 用户选的"开关磁贴"）：开着的一块主题色淡底、主题色图标。
 /// 读屏和回归照常当一个开关（`accessibilityRepresentation`，值是 0 / 1）。
+/// `opensPage`（第 245、246 条）：点了是进二级页（思考强度、还没设置好的联网），读屏当按钮读，值是那行小字。
 private struct ConversationTileToggleStyle: ToggleStyle {
     let systemImage: String
     let status: String
     var showsLock = false
+    var opensPage = false
 
     func makeBody(configuration: Configuration) -> some View {
-        ConversationTile(configuration: configuration, systemImage: systemImage, status: status, showsLock: showsLock)
+        ConversationTile(configuration: configuration, systemImage: systemImage, status: status, showsLock: showsLock, opensPage: opensPage)
     }
 }
 
@@ -1227,11 +1320,34 @@ private struct ConversationTile: View {
     let systemImage: String
     let status: String
     let showsLock: Bool
+    let opensPage: Bool
     @Environment(\.isEnabled) private var isEnabled
 
+    @ViewBuilder
     var body: some View {
+        if opensPage {
+            tile
+                .accessibilityRepresentation {
+                    Button {
+                        configuration.isOn.toggle()
+                    } label: {
+                        configuration.label
+                    }
+                    .accessibilityValue(status)
+                }
+        } else {
+            tile
+                .accessibilityRepresentation {
+                    Toggle(isOn: configuration.$isOn) {
+                        configuration.label
+                    }
+                }
+        }
+    }
+
+    private var tile: some View {
         let isOn = configuration.isOn && isEnabled
-        Button {
+        return Button {
             configuration.isOn.toggle()
         } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -1264,10 +1380,5 @@ private struct ConversationTile: View {
             .opacity(isEnabled ? 1 : 0.55)
         }
         .buttonStyle(.plain)
-        .accessibilityRepresentation {
-            Toggle(isOn: configuration.$isOn) {
-                configuration.label
-            }
-        }
     }
 }

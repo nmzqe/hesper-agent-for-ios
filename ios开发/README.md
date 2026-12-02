@@ -1,5 +1,13 @@
 # Hesper iOS（开发版）
 
+> **2026-11-24 20:26 已装机（主力手机，开发版 1.5（1））·第 249 条②④存完读回、拼请求提速**：存对话时顺手核对每行"读回来会不会变样"（本来就解码一遍），都不变就留一份"读库会读出来的样子"（`committedSessions`），存完读回时库里版本号、指纹、时间没变就用它、照样挂附件，变了或有怪情况（坏行、编号重复、标题夹空字符）照旧整段读；拼请求时长回答不再整段比失败占位语（`isFailurePlaceholder`），工具目录每条记录那一行记住（`ContextDirectoryCache`）。整套、古怪场景、拔电、怪场景、长对话、两台全套都过（iOS 26 只有浏览器 / JS 老偶发），[RESULTS](tests/results/20261123-persistence-shadow/RESULTS.md)。
+
+> **2026-11-24 04:39 已装机（主力手机，开发版 1.5（1））·第 249 条①③长对话存库提速**：出字时每 3 秒存新字前，对话版本号和指纹没变就直接存、不再读整个对话核对（`generationLeaseMatchesStoredSessionLocked`）；存整个对话时没变的消息、工具记录（库里那行指纹和位置也没变）不再重新编码和写入（`prepareSessionForPersistence`）。1.5 更新日志改成用户定的三条。两台全套（iOS 26 两项老偶发）、长对话、怪场景、断电都过，证据 [RESULTS](tests/results/20261123-persistence-shadow/RESULTS.md)。
+
+> **2026-11-23 03:2x 已装机（主力手机，开发版 1.5（1））·第 249 条问题二第一刀 + 第 252 条**：格子被列表扔掉时把它的界面外壳从列表控制器上摘掉（`PreparedMessageCell.deinit`），长对话 30 分钟外壳不再跟着轮数涨；对话设置去掉一行小字。见 [RESULTS](tests/results/20261122-long-chat-cpu/RESULTS.md)「fix1」。
+
+> **2026-11-20 00:2x 已装机（主力手机，开发版 1.4（1））·1.4 收尾 + 定版**：第 239 条 AI 改图只换同一条回答里的卡片，前面回答的留着（`JSWidgetStore.isFromEarlierAnswer`，结果 `widget.kept_earlier`）；第 235 条 faq 删点名服务商那问；第 237 条小补（`.lan`/`.home` 本地名字、上传卡字、`web_page_read_file` 走 `checkDownloadAddress`、`web_page_image` 纯数字地址先问、买东西前先确认）；更新日志 1.4 七条。iOS 27 六组全过。快照 `源码版本/1.4（1）/`，证据 `tests/results/20261119-1.4-final/`；00:38 开发版传 TestFlight 1.4（1）（`tests/results/20261120-1.4-1-testflight/`）。
+
 > **2026-11-19 02:33 已装机（主力手机，开发版 1.4（1））·第 237 条第 4、6、7 条 + 两轮安全攻防**：互联网网页跳进局域网当场问（`.localRedirect`，`noteBlockedLocalTarget`）；邮件里的链接在跳转、直接开、读文件下载时问（`.mailLink`，`Navigation.mailHostShown`、`mailSeenSites`、`WebMailSites.isInsideMailbox(url)`）；接手时网页弹框上加 App 提醒框（`WebPageDialogController`）；付款按钮认得更全（`normalizedLabel`、`labelUnits`、`extraLabels`）。两台模拟器六组全过（iOS 26 两块单独重跑过）。UUID `CE5869D0-E6C8-3709-A82A-B36BA0358DC7`。证据 [RESULTS.md](tests/results/20261119-237-items-4-6-7/RESULTS.md)。
 
 > **2026-11-18 21:52 已装机（主力手机，开发版 1.4（1））·第 236 条浏览器规则**：用完的网页及时关；打不开互联网上的 http 网页（苹果默认不让），先换 https；多次点击没反应别再点、告诉用户原因；App 内更新日志 1.4 加一行。只改提示词，只跑了 `browserSkill`、`legal` 两块（40 / 0）。见 [RESULTS](tests/results/20261118-236-click-rules/RESULTS.md)。
@@ -26,15 +34,6 @@
 >
 > **2026-11-11 23:07 已装机（主力手机，只装开发版）·常亮、OpenAI 后台模式、继续处理任务实验（问题清单第 173 条）**：`ScreenAwakeDimmer`（回答在写时屏幕不锁，60 秒不碰盖黑屏，设置能关、默认开）；`ResponsesAPIClient` 默认带 `background: true`，30 秒到点交给服务商（`ResponsesBackgroundStreams.park`），回到前台从 `sequence_number` 断点接着收一次、接不上取整个结果，被拒或没开后台就记住"主机 · 模型"不支持；开发版设置"继续处理任务（实验）"和每秒心跳 `Documents/background-heartbeat.txt`。没跑回归，UUID `CDB4823D…`。见 [RESULTS](tests/results/20261111-keep-awake-oai-bg/RESULTS.md)。
 >
-> **2026-11-10 23:03 已装机（主力手机，只装开发版）·思考框开合跟着上次、写好的思考块只建屏幕附近的（问题清单第 177、119 条）**：第 177 条：`ReasoningExpansionPreference`（UserDefaults `reasoning.expandsNewThinking`，默认开），`ChatView.reasoningExpandedBinding` 在最新那条回答上点开合时记下，`ReasoningDisclosure` 自动展开多看这一项。第 119 条：`PlainTextBlocks.minimumBlockUTF8` 1,800 → 780；封存块交给 `ReasoningBlocksContainer`（屏幕上下各半屏建 `StreamingPlainTextView`，一屏外拆掉；`ReasoningBlockHeights` 记高度；先量最近 8 块、其余 `CADisplayLink` 一帧一块；`ReasoningDrawBudget` 100MB）。参数见 `流式显示技术约定.md`「写好的思考块只建屏幕附近的」；没跑模拟器回归（用户说不用）；UUID `1202E098…`。见 [RESULTS](tests/results/20261110-thinking-expand-blocks/RESULTS.md)。
->
-> **2026-11-04 17:09 已装机（主力手机，两个 App，1.0 (2)）·付费页改版、去掉开发版解锁按钮、发布版正式编译、上架 ID（问题清单第 173 条）**：`AgentUnlockSheet` 重写（App 图标、五行功能、灰底小框两条"1. 实际效果取决于所用模型。2. 需要模型支持工具调用……"、底下钉着带价格的大按钮、恢复购买、"一次购买，永久使用。不同设备使用同一 Apple ID，选择“恢复购买”即可。"）；"开发版：直接解锁""开发版：改回没买"删掉，`AgentPurchase.debugUnlocked` 只留给回归测试、只在内存；工程 Release 配置写明 `-O` / `Os`，build 号 2；`make-release.py` 生成的发布版装机脚本默认 Release 配置（发布版 UUID `77125D03…`，没有 `setRegressionOverride` 等调试符号）；上架要填的 ID、SKU、内购见 `../上架/商店登记信息.md`。两台全套过（iOS 26 只有老的 line freeze 计时，单跑过）。记录：[RESULTS](tests/results/20261104-paywall-release-build/RESULTS.md)。19:46 付费 App 协议生效后，发布版换正式 Bundle ID `com.example.hesper`、名字 Hesper 重装（代码没改，UUID 同上），沙盒能买；20:14 archive 上传 App Store Connect 成功（UUID `59D75F77…`）：[RESULTS](tests/results/20261104-release-real-bundle-id/RESULTS.md)。20:50 隐私标签改"未收集数据"，隐私清单收集项清空、build 3 上传（legal 组 23/0），快照 `源码版本/1.0（3）/`：[RESULTS](tests/results/20261104-privacy-no-data/RESULTS.md)。
->
-> 更早的批次说明见 [批次记录.md](批次记录.md)（2026-10-24 搬过去）。
->
-> **本目录入口**：交付状态与近期批次索引看根 [README.md](../文档/README.md#交付状态)；SSE／呈现／滚动的当前技术约定看 [流式显示技术约定.md](../文档/流式显示技术约定.md#当前技术约定)；仓库规则看 [AGENTS.md](../文档/AGENTS.md)。每批的构建、回归、安装、启动证据在 [tests/results/](tests/results) 对应目录，更早的日期叙述已收进根目录 [更新记录.md](../文档/更新记录.md)（冷存档）。
->
-
 这是 Hesper（曾用名开发测试、问匣）的 iOS 开发版客户端，使用 SwiftUI 开发。功能设计和协议行为是安卓版本对齐的主要参考。当前工程 Bundle ID 是 `local.wenxia.app`，Xcode 安装显示名和 App 内主标题都是“开发测试”。
 
 当前图片历史策略（2026-11-02 第 154 条起）：所有图（用户发的、回答里的、工具拿到的）都有 `img_` 短编号，跟对话存、不归零；消息末尾带"[附图编号（按顺序）：…]"，工具结果带 `image_ref`。没被压缩的消息里的图，请求格式/模型确认支持图片时一直带真实图片；压缩掉的列在 `[压缩前的图片]`（编号和来源），模型用 `view_earlier_image` 按编号取。`[历史图片]`、`read_image`、图片轻量摘要已删。（当时）当前图片历史策略（2026-10-24 第 76 条起；10-31 核对）：没被压缩的消息里的图，当前请求格式/模型确认支持图片时一直带真实图片；压缩掉的普通图片和 PDF 派生图不在上下文里，列在 `[压缩前的图片]`，模型用 `view_earlier_image` 按序号取（2026-08-30～10-23 是“最近 3 个已完成轮次”的窗口）；不向模型发送 `[历史图片]`、`image_ref` 或轻量图片摘要，也不开放 `read_image`。原图、PDF 原文件、派生图和 `img_###` 本地账本仍保留，仅供本地显示与恢复；当前轮新上传图片不受影响。
@@ -299,7 +298,7 @@ cd "<项目根目录>/ios开发"
 DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" ./scripts/run-ios-sim.sh
 ```
 
-脚本默认使用 `iPhone 17 Pro Max`。如需指定模拟器：
+脚本默认使用 `<设备名>`。如需指定模拟器：
 
 ```bash
 DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" \

@@ -132,6 +132,8 @@ protocol WebBrowserHost: AnyObject {
     func browserAsk(_ ask: WebBrowserAsk, sessionID: UUID) async -> WebBrowserAskAnswer
     func browserSetStatus(assistantID: UUID, toolCallID: String, text: String)
     var browserSkippedCategories: Set<BrowserActionCategory> { get }
+    /// 第 255 条：打开了"完全权限"，危险动作里不是必问（`mustAsk`）的都不问。
+    var browserFullPermission: Bool { get }
     func browserRememberSkip(_ category: BrowserActionCategory)
 }
 

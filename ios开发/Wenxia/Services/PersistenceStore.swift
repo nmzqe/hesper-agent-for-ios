@@ -122,7 +122,7 @@ final class PersistenceStore {
             warningMessage: warning,
             failedSessionIDs: succeeded ? [] : [session.id],
             persistedSession: succeeded
-                ? conversationDatabase.loadSession(id: session.id)
+                ? conversationDatabase.committedSession(id: session.id, shadowLabel: "readBackSave")
                 : nil
         )
     }
@@ -140,7 +140,7 @@ final class PersistenceStore {
             warningMessage: warning,
             failedSessionIDs: succeeded ? [] : [session.id],
             persistedSession: succeeded
-                ? await conversationDatabase.loadSessionAsync(id: session.id)
+                ? await conversationDatabase.committedSessionAsync(id: session.id, shadowLabel: "readBackSave")
                 : nil
         )
     }
@@ -153,6 +153,14 @@ final class PersistenceStore {
 
     func loadSessionAsync(id: UUID) async -> ChatSession? {
         let session = await conversationDatabase.loadSessionAsync(id: id)
+        captureConversationStorageWarning()
+        return session
+    }
+
+    /// 第 249 条②：存完读回，库里没再变过就用刚写进库的那份（见 `ConversationDatabase.committedSessionLocked`）。
+    /// `shadowLabel` 只给开发版影子实验记录用。
+    func committedSessionAsync(id: UUID, shadowLabel: String) async -> ChatSession? {
+        let session = await conversationDatabase.committedSessionAsync(id: id, shadowLabel: shadowLabel)
         captureConversationStorageWarning()
         return session
     }
@@ -517,7 +525,7 @@ final class PersistenceStore {
             warningMessage: warning,
             failedSessionIDs: succeeded ? [] : [session.id],
             persistedSession: succeeded
-                ? await conversationDatabase.loadSessionAsync(id: session.id)
+                ? await conversationDatabase.committedSessionAsync(id: session.id, shadowLabel: "readBackTool")
                 : nil
         )
     }

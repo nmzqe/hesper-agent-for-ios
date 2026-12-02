@@ -617,6 +617,10 @@ struct APIConfiguration: Identifiable, Codable, Equatable, Sendable {
         if Self.explicitContextWindow(from: Self.normalizedModelIdentifier(trimmed)) != nil {
             return "模型名"
         }
+        // 第 261 条：比表里这一系列最新的还新，按最新那代推测。
+        if Self.newerGenerationMetadata(for: trimmed).contextWindowTokens != nil {
+            return "新一代推测"
+        }
         if Self.familyEstimateMetadata(for: trimmed).contextWindowTokens != nil {
             return "家族估算"
         }
@@ -638,6 +642,7 @@ struct APIConfiguration: Identifiable, Codable, Equatable, Sendable {
             ?? providerReturnedMetadata(for: model)?.contextWindowTokens
             ?? Self.catalogMetadata(for: model).contextWindowTokens
             ?? Self.explicitContextWindow(from: Self.normalizedModelIdentifier(model))
+            ?? Self.newerGenerationMetadata(for: model).contextWindowTokens
             ?? Self.familyEstimateMetadata(for: model).contextWindowTokens
     }
 
@@ -657,6 +662,10 @@ struct APIConfiguration: Identifiable, Codable, Equatable, Sendable {
         let catalogMetadata = Self.catalogMetadata(for: model)
         if catalogMetadata.contextWindowTokens != nil || catalogMetadata.outputTokenLimit != nil {
             return catalogMetadata.outputTokenLimit
+        }
+        let newerGeneration = Self.newerGenerationMetadata(for: model)
+        if newerGeneration.contextWindowTokens != nil {
+            return newerGeneration.outputTokenLimit
         }
         return Self.familyEstimateMetadata(for: model).outputTokenLimit
     }

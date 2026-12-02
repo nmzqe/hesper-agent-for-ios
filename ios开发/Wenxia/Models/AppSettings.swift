@@ -157,6 +157,9 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// 确认过"始终"的工具组（第 68 条）：询问卡上点过"所有对话始终允许"，或在设置里自己选了"始终"。
     /// 权限是"始终"但不在这里的（默认的代码执行、搜旧对话），第一次要用时也先问一次。
     var confirmedAlwaysToolGroups: Set<AdvancedTools.PermissionGroup>
+    /// Agent 模式"完全权限"（第 255 条，11-24 用户定方案 B）：打开后各组工具都当"始终"、第一次用也不问，网页里提交、发送这类
+    /// 动作也不问；几张防骗的询问照旧（见 `AdvancedTools.fullPermissionStillAsks`）。盖在各组设置上面，不改各组原来的设置。默认关。
+    var fullAgentPermission: Bool
     /// 首页显示什么（第 64 条）。
     var homeScreen: HomeScreenSettings
 
@@ -201,6 +204,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         webUploadPermission: ToolPermissionLevel = .ask,
         allConversationFilesAccessible: Bool = false,
         confirmedAlwaysToolGroups: Set<AdvancedTools.PermissionGroup> = [],
+        fullAgentPermission: Bool = false,
         homeScreen: HomeScreenSettings = .defaults
     ) {
         self.configurations = configurations
@@ -242,6 +246,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         self.webUploadPermission = webUploadPermission
         self.allConversationFilesAccessible = allConversationFilesAccessible
         self.confirmedAlwaysToolGroups = confirmedAlwaysToolGroups
+        self.fullAgentPermission = fullAgentPermission
         self.homeScreen = homeScreen
     }
 
@@ -286,6 +291,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         case browserSkippedAskCategories
         case browserSearchEngine
         case confirmedAlwaysToolGroups
+        case fullAgentPermission
         case homeScreen
     }
 
@@ -341,6 +347,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         // 认不出的（以后版本加的搜索引擎）退回必应，不让整份设置读不出来。
         browserSearchEngine = (try? container.decodeIfPresent(BrowserSearchEngine.self, forKey: .browserSearchEngine)) ?? .bing
         confirmedAlwaysToolGroups = try container.decodeIfPresent(Set<AdvancedTools.PermissionGroup>.self, forKey: .confirmedAlwaysToolGroups) ?? []
+        fullAgentPermission = try container.decodeIfPresent(Bool.self, forKey: .fullAgentPermission) ?? false
         homeScreen = try container.decodeIfPresent(HomeScreenSettings.self, forKey: .homeScreen) ?? .defaults
     }
 

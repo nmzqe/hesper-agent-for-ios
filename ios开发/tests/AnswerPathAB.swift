@@ -40,4 +40,5 @@ enum AnswerPathAB {
     static let narrowChat = flags.contains("narrowChat")
     /// 2026-10-21 第 50 条：fullTailSplit 让没写完的尾巴退回每次从头认（改之前的样子）。
     static let fullTailSplit = flags.contains("fullTailSplit")
+    // 2026-11-23 第 249 条：persistenceShadow 打开存库新做法的影子对拍（`PersistenceShadow`，在 `StreamingInteractionRegression.run` 开头打开）。
 }

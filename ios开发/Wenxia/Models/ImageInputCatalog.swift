@@ -92,7 +92,7 @@ enum ImageInputCatalog {
     ]
 
     private static let qwenVisionRules: [CapabilityModelRule] = [
-        .prefix("qwen3.8-"), .prefix("qwen3.7-"), .prefix("qwen3.6-"), .prefix("qwen3.5-"),
+        .prefix("qwen4-max"), .prefix("qwen3.8-"), .prefix("qwen3.7-"), .prefix("qwen3.6-"), .prefix("qwen3.5-"),
         .prefix("qwen3-vl-"), .prefix("qwen2.5-vl-"), .prefix("qwen-vl-"),
         .prefix("qvq-"), .prefix("qwen3-omni-"), .prefix("qwen2.5-omni-")
     ]
@@ -132,6 +132,7 @@ enum ImageInputCatalog {
             baseURLs: openAIResponsesURLs,
             protocolMode: .responses,
             modelRules: [
+                .exact("gpt-6.2-astra"), .exact("gpt-6.2-sol"),
                 .exact("gpt-6-astra"), .exact("gpt-6.1-sol"), .exact("gpt-6.1-terra"), .exact("gpt-6-luna"),
                 .exact("gpt-5.6"), .prefix("gpt-5.6-")
             ],
@@ -142,6 +143,7 @@ enum ImageInputCatalog {
             baseURLs: openAIChatURLs,
             protocolMode: .chatCompletions,
             modelRules: [
+                .exact("gpt-6.2-astra"), .exact("gpt-6.2-sol"),
                 .exact("gpt-6-astra"), .exact("gpt-6.1-sol"), .exact("gpt-6.1-terra"), .exact("gpt-6-luna"),
                 .exact("gpt-5.6"), .prefix("gpt-5.6-")
             ],
@@ -156,6 +158,8 @@ enum ImageInputCatalog {
                 .exact("claude-opus-5"), .exact("claude-sonnet-5"),
                 // 第 113 条（10-30 按 Anthropic 官方模型说明）
                 .exact("claude-fable-5-1"), .exact("claude-mythos-5-1"),
+                // 第 261 条（11-24 按 Anthropic 官方模型页）
+                .exact("claude-fable-5-2"), .exact("claude-mythos-5-2"),
                 .exact("claude-opus-5-5"), .exact("claude-sonnet-5-5"), .exact("claude-haiku-5-5"),
                 .prefix("claude-opus-4"), .prefix("claude-sonnet-4"), .prefix("claude-haiku-4")
             ],
@@ -167,6 +171,8 @@ enum ImageInputCatalog {
             protocolMode: .geminiGenerateContent,
             modelRules: [
                 .exact("gemini-4-argon"),
+                // 第 261 条（11-24 按 Gemini 官方模型页：文字、图片、视频、音频、PDF）
+                .exact("gemini-4-carbon"), .exact("gemini-4-neon"), .exact("gemini-4-hydrogen"),
                 .exact("gemini-3.7-flash"), .exact("gemini-3.6-flash"),
                 .prefix("gemini-2.5-pro"), .prefix("gemini-2.5-flash")
             ],
@@ -189,7 +195,7 @@ enum ImageInputCatalog {
             providerName: "xAI Grok",
             baseURLs: ["https://api.x.ai", "https://api.x.ai/v1", "https://api.x.ai/v1/responses"],
             protocolMode: .responses,
-            modelRules: [.exact("grok-4.6")],
+            modelRules: [.exact("grok-4.7"), .exact("grok-4.6")],
             requestStrategy: .openAIResponsesInputImage
         ),
         .init(
@@ -197,7 +203,7 @@ enum ImageInputCatalog {
             baseURLs: ["https://api.x.ai", "https://api.x.ai/v1", "https://api.x.ai/v1/chat/completions"],
             protocolMode: .chatCompletions,
             modelRules: [
-                .exact("grok-4.6"),
+                .exact("grok-4.7"), .exact("grok-4.6"),
                 .exact("grok-4.20-non-reasoning"), .exact("grok-4.20-non-reasoning-latest"),
                 .prefix("grok-2-vision")
             ],
@@ -243,7 +249,7 @@ enum ImageInputCatalog {
             providerName: "智谱 GLM",
             baseURLs: ["https://open.bigmodel.cn/api/paas/v4", "https://open.bigmodel.cn/api/paas/v4/chat/completions", "https://api.z.ai/api/paas/v4", "https://api.z.ai/api/paas/v4/chat/completions"],
             protocolMode: .chatCompletions,
-            modelRules: [.prefix("glm-5v-turbo"), .prefix("glm-4.6v"), .prefix("glm-4.5v"), .prefix("glm-4.1v-thinking"), .exact("glm-4v-flash")],
+            modelRules: [.exact("glm-5.4"), .prefix("glm-5v-turbo"), .prefix("glm-4.6v"), .prefix("glm-4.5v"), .prefix("glm-4.1v-thinking"), .exact("glm-4v-flash")],
             requestStrategy: .openAIChatImageURL
         ),
         .init(
@@ -271,7 +277,7 @@ enum ImageInputCatalog {
             providerName: "MiniMax Anthropic",
             baseURLs: ["https://api.minimaxi.com/anthropic", "https://api.minimaxi.com/anthropic/v1/messages", "https://api.minimax.io/anthropic", "https://api.minimax.io/anthropic/v1/messages"],
             protocolMode: .anthropicMessages,
-            modelRules: [.exact("minimax-m3")],
+            modelRules: [.exact("minimax-m3"), .exact("minimax-m3.1-flash")],
             requestStrategy: .anthropicImageSource
         ),
         .init(

@@ -157,6 +157,9 @@ struct ProviderDetailPage: View {
                             .font(.body)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            // 第 243 条（11-20 用户："点击别的地方就会跳出来是否保存密码 点击不又会跳出来键盘"）：
+                            // 告诉系统这一栏不是登录密码，别再问要不要存进系统密码。Key 本身照旧只存在 App 自己的 Keychain 里。
+                            .textContentType(.oneTimeCode)
                             .onSubmit {
                                 store.ensureParameterProbe(for: configuration)
                             }
@@ -397,9 +400,19 @@ struct ProviderDetailPage: View {
             .padding(.top, 14)
             .padding(.bottom, 30)
         }
+        // 第 243 条：往下拖页面、点键盘上方"完成"都能收键盘，不用点别处。
+        .scrollDismissesKeyboard(.interactively)
         .background(Color(.systemGroupedBackground))
         .navigationTitle(isDraft ? "新建配置" : "编辑配置")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+        }
         .confirmationDialog(
             isDraft ? "删除这个草稿？" : "删除这个模型配置？",
             isPresented: $isConfirmingDelete,
@@ -1271,6 +1284,7 @@ private struct ModelSelectionSheet: View {
                 }
             }
             .searchable(text: $searchText, prompt: "搜索模型")
+            .modelSearchKeepsToolbar()
             .navigationTitle("\(providerName) 模型")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1309,6 +1323,19 @@ private struct ModelSelectionSheet: View {
             selected.remove(model)
         } else {
             selected.insert(model)
+        }
+    }
+}
+
+private extension View {
+    /// 第 242 条（11-20 用户："在请求模型得到的列表里面搜索时 我选中模型没有保存案件 需要清楚搜索框的东西才会出现"）：
+    /// 搜索框激活时 iOS 默认把顶栏按钮藏起来，右上角"添加"跟着没了；这里让顶栏按钮留着。iOS 17.1 起才有这个设置。
+    @ViewBuilder
+    func modelSearchKeepsToolbar() -> some View {
+        if #available(iOS 17.1, *) {
+            searchPresentationToolbarBehavior(.avoidHidingContent)
+        } else {
+            self
         }
     }
 }

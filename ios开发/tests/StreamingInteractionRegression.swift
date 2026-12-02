@@ -83,6 +83,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "chat", name: "roundRetry", inFullRun: true) { await roundRetryChecks() },
         SuiteBlock(group: "settings", name: "advancedSettings", inFullRun: true) { await advancedSettingsChecks() },
         SuiteBlock(group: "tools", name: "toolFirstAsk", inFullRun: true) { await toolFirstAskChecks() },
+        SuiteBlock(group: "tools", name: "fullPermission", inFullRun: true) { await fullAgentPermissionChecks() },
         SuiteBlock(group: "settings", name: "settingsReorg", inFullRun: true) { await settingsReorgChecks() },
         SuiteBlock(group: "chat", name: "userMessageActions", inFullRun: true) { await userMessageActionsChecks() },
         SuiteBlock(group: "chat", name: "draftsNewChat", inFullRun: true) { await draftsNewChatChecks() },
@@ -99,6 +100,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "scroll", name: "svgBox", inFullRun: true) { await svgBoxChecks() },
         SuiteBlock(group: "scroll", name: "widgetGap", inFullRun: true) { await widgetGapChecks() },
         SuiteBlock(group: "scroll", name: "answerEndGap", inFullRun: true) { await answerEndGapChecks() },
+        SuiteBlock(group: "scroll", name: "bottomPin", inFullRun: true) { await bottomPinChecks() },
         SuiteBlock(group: "settings", name: "agentPaywall", inFullRun: true) { await agentPaywallChecks() },
         SuiteBlock(group: "scroll", name: "statusGap", inFullRun: true) { await statusGapChecks() },
         SuiteBlock(group: "tools", name: "jsFiles", inFullRun: true) { await jsFilesChecks() },
@@ -137,6 +139,9 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "files", name: "attachmentLimits", inFullRun: false) { await attachmentLimitChecks() },
         SuiteBlock(group: "launch", name: "launchFixture", inFullRun: false) { await launchFixtureChecks() },
         SuiteBlock(group: "chat", name: "longChat", inFullRun: false) { await longChatProbe() },
+        SuiteBlock(group: "chat", name: "chaosChat", inFullRun: false) { await chaosChatProbe() },
+        SuiteBlock(group: "chat", name: "chaosWeird", inFullRun: false) { await chaosWeirdProbe() },
+        SuiteBlock(group: "chat", name: "crashCheck", inFullRun: false) { await crashCheckProbe() },
         SuiteBlock(group: "chat", name: "cachePrefix", inFullRun: false) { await cachePrefixProbe() },
         SuiteBlock(group: "rich", name: "linkProbe", inFullRun: false) { await linkProbe() },
         SuiteBlock(group: "rich", name: "rubyProbe", inFullRun: false) { await rubyProbe() },
@@ -150,15 +155,33 @@ enum StreamingInteractionRegression {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
         )
+        // 第 249 条（11-23）：`WENXIA_AB=persistenceShadow` 时整套跑的过程中存库新做法都"影子"对拍（见 `PersistenceShadow`），
+        // 跑完写 persistence-shadow.json。不设就和平常一样。
+        let shadow = AnswerPathAB.flags.contains("persistenceShadow")
+        if shadow { PersistenceShadow.setEnabled(true) }
         for block in suiteBlocks {
             let selected = only.isEmpty
                 ? block.inFullRun
                 : only.contains(block.name) || (block.inFullRun && only.contains(block.group))
             if selected {
+                if shadow { PersistenceShadow.setLabel(block.name) }
                 await block.run()
+                if shadow { writePersistenceShadow(to: directory.appendingPathComponent("persistence-shadow.json"), lastBlock: block.name) }
             }
         }
         writeResults()
+    }
+
+    /// 第 249 条：把影子对拍的计数写成 JSON（每跑完一块写一次，中途被杀也留得下）。
+    static func writePersistenceShadow(to url: URL, lastBlock: String) {
+        let items = PersistenceShadow.snapshot().mapValues { item -> [String: Any] in
+            ["checks": item.checks, "fastHits": item.fastHits, "mismatches": item.mismatches,
+             "oldMS": (item.oldMS * 10).rounded() / 10, "newMS": (item.newMS * 10).rounded() / 10, "samples": item.samples]
+        }
+        let object: [String: Any] = ["lastBlock": lastBlock, "items": items]
+        if let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: url)
+        }
     }
 
     /// 第 225 条（2026-11-18）：模型配置草稿存下来（动过才存、Key 在 Keychain、重开能读回、填完保存后从草稿里拿掉），
@@ -4189,7 +4212,7 @@ extension StreamingInteractionRegression {
         // 第 213 条（11-17）：原来"模型能力"三项全展开的两张，改成各个二级页各一张（联网页"检测"和"手动选择"两种样子）。
         let conversationPages: [(String, ConversationSettingsPage)] = [
             ("prompt", .systemPrompt), ("context", .context), ("memory", .memory),
-            ("parameters", .parameters), ("image", .imageInput), ("web", .webSearch)]
+            ("parameters", .parameters), ("reasoning", .reasoning), ("image", .imageInput), ("web", .webSearch)]
         for (name, page) in conversationPages {
             await shoot("sheet-conversation-settings-\(name)", height: 1_600) {
                 ConversationQuickSettingsSheet(store: store, startPage: page)
@@ -7359,7 +7382,8 @@ extension StreamingInteractionRegression {
             await pause(400)
             let blankBottom = blankTextLayers(list)
             check(blankBottom == 0, "draw tiers: jumping back to cleared blocks redraws them (\(blankBottom) blank text layers on screen)")
-            await pause(300)
+            // 第 249 条：要求重画以后等 `redrawWait`（先 1.5 秒）才查，等过了再看有没有查完。
+            await pause(Int(MarkdownDrawBudget.redrawWait * 1000) + 700)
             let pending = models(tiers).reduce(0) { $0 + $1.regressionPendingRestores }
             check(pending == 0, "draw tiers: every redraw request gets checked without another scroll (\(pending) left)")
             var blankWhileScrolling = 0
@@ -7367,29 +7391,43 @@ extension StreamingInteractionRegression {
             await pause(300)
             let blankTop = blankTextLayers(list)
             check(blankTop == 0, "draw tiers: scrolling through cleared blocks leaves nothing blank once settled (\(blankTop), at most \(blankWhileScrolling) during the scroll)")
-            // 推倒重来（10-17）：假装重画没画上，跳到清了图的地方——没画上的块要拆掉重建，屏幕上不留空白；连着 3 次关掉清图。
+            // 推倒重来（10-17）：假装重画没画上，跳到清了图的地方——没画上的块要拆掉重建，屏幕上不留空白。
+            // 第 249 条起没画上不再关掉清图，只把下一次等的时间放宽一档。
+            MarkdownDrawBudget.regressionResetRedrawWait()
             MarkdownBlockMaterialization.regressionSkipRedraw = true
             let rebuildsBefore = models(tiers).reduce(0) { $0 + $1.regressionRebuildCount }
             list.contentOffset.y = maxY * 0.5
             list.layoutIfNeeded()
-            await pause(800)
+            await pause(Int(MarkdownDrawBudget.redrawWait * 1000) + 1_200)
             let rebuilt = models(tiers).reduce(0) { $0 + $1.regressionRebuildCount } - rebuildsBefore
             let blankAfterRebuild = blankTextLayers(list)
-            let turnedOff = !MarkdownDrawBudget.clearingWorks
+            let widened = MarkdownDrawBudget.redrawWait
             MarkdownBlockMaterialization.regressionSkipRedraw = false
-            MarkdownDrawBudget.regressionResetClearing()
             check(rebuilt > 0 && blankAfterRebuild == 0,
                   "draw tiers: a block that did not redraw is rebuilt and nothing stays blank (\(rebuilt) rebuilt, \(blankAfterRebuild) blank)")
-            check(turnedOff == (rebuilt >= 3), "draw tiers: clearing turns off after 3 failed redraws (\(rebuilt) failed, off \(turnedOff))")
-            // 只数连着失败的：中间画上一次就重新数（用户 10-17）。
-            MarkdownDrawBudget.regressionClearResults(failed: 2, passed: 0)
+            check(rebuilt > 0 && widened > MarkdownDrawBudget.redrawWaitSteps[0],
+                  "draw tiers: after a failed redraw the next check waits longer (\(rebuilt) failed, now waits \(widened)s)")
+            // 触发式（用户 11-22）：没画上过以后清图照样开着，超了预算照样清。
+            let clearsBefore = MarkdownDrawBudget.regressionClears
+            await scrollThrough(list, from: maxY * 0.5, to: maxY)
+            await scrollThrough(list, from: maxY, to: 0)
+            MarkdownDrawBudget.regressionRebalance()
+            await pause(1_200)
+            let clearsAfterFailure = MarkdownDrawBudget.regressionClears - clearsBefore
+            check(clearsAfterFailure > 0, "draw tiers: clearing keeps working after a failed redraw (\(clearsAfterFailure) cleared)")
+            // 放宽的档：1.5 → 2 → 3 → 4 → 5 秒到顶；哪一步全画上了回到 1.5 秒（用户 10-17"画上一次就重新数"）。
+            MarkdownDrawBudget.regressionResetRedrawWait()
+            let first = MarkdownDrawBudget.redrawWait
+            var widening: [Double] = []
+            for _ in 0..<6 {
+                MarkdownDrawBudget.regressionClearResults(failed: 1, passed: 0)
+                widening.append(MarkdownDrawBudget.redrawWait)
+            }
             MarkdownDrawBudget.regressionClearResults(failed: 0, passed: 1)
-            MarkdownDrawBudget.regressionClearResults(failed: 2, passed: 0)
-            let stillOn = MarkdownDrawBudget.clearingWorks
-            MarkdownDrawBudget.regressionClearResults(failed: 1, passed: 0)
-            let offAfterThree = !MarkdownDrawBudget.clearingWorks
-            MarkdownDrawBudget.regressionResetClearing()
-            check(stillOn && offAfterThree, "draw tiers: failed redraws count only in a row, a redraw that works starts the count over")
+            let back = MarkdownDrawBudget.redrawWait
+            MarkdownDrawBudget.regressionResetRedrawWait()
+            check(first == 1.5 && widening == [2, 3, 4, 5, 5, 5] && back == 1.5,
+                  "draw tiers: redraw wait widens 1.5, 2, 3, 4, 5 s and a redraw that works starts it over (\(first), \(widening), back \(back))")
             list.contentOffset.y = 0
             list.layoutIfNeeded()
             await pause(300)
@@ -7429,7 +7467,7 @@ extension StreamingInteractionRegression {
             let boxes = models(tiers).reduce(0) { $0 + $1.regressionBoxesOutsideWindow }
             let placeholdersAfter = models(tiers).reduce(0) { $0 + $1.regressionPlaceholderIDs.count }
             let detail = models(tiers).map { "displayed=\($0.regressionViewport?.isDisplayed == true) cleared=\($0.regressionClearedIDs.count) away=\($0.regressionBoxesOutsideWindow) ph=\($0.regressionPlaceholderIDs.count)" }
-            checks.append(["name": "draw tiers box summary", "passed": true, "models": detail, "clearingWorks": MarkdownDrawBudget.clearingWorks,
+            checks.append(["name": "draw tiers box summary", "passed": true, "models": detail, "redrawWait": MarkdownDrawBudget.redrawWait,
                            "events": Array(MarkdownBlockMaterialization.events.filter { $0.contains("budget") || $0.contains("failed") }.suffix(30))])
             check(boxes <= 3 && placeholdersAfter > placeholdersBefore,
                   "draw tiers: more than the box limit of picture-less blocks fall back to placeholders (boxes away from the screen \(boxes), placeholders \(placeholdersBefore) → \(placeholdersAfter))")
@@ -7596,7 +7634,7 @@ extension StreamingInteractionRegression {
             check(gentleSteps > 0 && mostClears <= MarkdownDrawBudget.streamingClears && mostSwaps <= MarkdownDrawBudget.streamingSwaps,
                   "draw tiers: while streaming the budget works slowly, at most \(MarkdownDrawBudget.streamingClears) clears and \(MarkdownDrawBudget.streamingSwaps) swap a step (\(gentleSteps) steps, most \(mostClears) clears, \(mostSwaps) swaps)")
             checks.append(["name": "draw tiers streaming summary", "passed": true, "cleared": clearedWhileStreaming,
-                           "clearingWorks": MarkdownDrawBudget.clearingWorks,
+                           "redrawWait": MarkdownDrawBudget.redrawWait,
                            "models": models(streamingSession).count, "events": Array(events.suffix(40))])
             if let list = findCollection(window) {
                 list.contentOffset.y = max(0, list.contentSize.height - list.bounds.height)
@@ -8917,6 +8955,33 @@ extension StreamingInteractionRegression {
             await pause(100)
         }
         _ = await taskLan.value
+        // 第 255 条：开着"完全权限"（浏览器还是"询问"）：开局域网网页不问；用过局域网后再开互联网网页照旧再问（等到的第一张卡就是它）。
+        StreamingReplayURLProtocol.configureRequests([
+            [openCall("call_web_21", index: 0, "wxtest://localhost/index"), finish, done],
+            [openCall("call_web_22", index: 0, "wxtest://site/index"), finish, done],
+            [StreamingPipelineRegression.packet(["content": "全开看完了。"], delay: 10), done]
+        ])
+        let assistantFull = ChatMessage(role: .assistant, text: "", isStreaming: true)
+        let sessionFull = ChatSession(title: "浏览器 8", messages: [ChatMessage(role: .user, text: "完全权限下本地、外网各看一下"), assistantFull])
+        let storeFull = ChatStore(regressionSessions: [sessionFull])
+        storeFull.settings.browserPermission = .ask
+        storeFull.settings.confirmedAlwaysToolGroups = []
+        storeFull.settings.fullAgentPermission = true
+        window.rootViewController = UIHostingController(rootView: ChatView(store: storeFull).preferredColorScheme(.light))
+        _ = await SessionLoadingRegression.waitVisible(sessionFull.id, after: 0)
+        await pause(300)
+        let taskFull = await storeFull.regressionStartManagedToolLoop(assistantID: assistantFull.id, advancedTools: true)
+        let pendingFull = await waitPending(storeFull, "wxtest://site/index")
+        // 第 264 条（11-25）：调用带了 user_message，同一个编号先有一条"说明"行（没有状态），要取工具那一行。
+        let localRowFull = (storeFull.message(id: assistantFull.id)?.processSegments ?? []).first { $0.toolCallID == "call_web_21" && $0.kind == .toolActivity }
+        check(pendingFull?.isLocalReask == true && pendingFull?.toolCallID == "call_web_22" && localRowFull?.status == .completed,
+              "full permission: the local page opens without asking and the internet page after it still re-asks (\(pendingFull?.toolCallID ?? "nil"), local row \(String(describing: localRowFull?.status)))")
+        storeFull.resolvePendingToolPermission(allowed: true)
+        for _ in 0..<300 {
+            if let message = storeFull.message(id: assistantFull.id), !message.isStreaming, message.text.contains("全开看完了") { break }
+            await pause(100)
+        }
+        _ = await taskFull.value
         // 第 75 条起：浏览器规则在读技能的返回结果里（`browserSkillRules`）；沙箱怎么分写在 open_web_page 的说明里。
         let rules = ToolDefinition.browserSkillRules
         // 后面"问用户""搜旧对话"两条还查系统提示。
@@ -9154,6 +9219,9 @@ final class FakeBrowserHost: WebBrowserHost {
     var statuses: [String] = []
     var skipped: Set<BrowserActionCategory> = []
     var remembered: [BrowserActionCategory] = []
+    /// 第 255 条：模拟开着"完全权限"。
+    var fullPermission = false
+    var browserFullPermission: Bool { fullPermission }
     func browserAsk(_ ask: WebBrowserAsk, sessionID: UUID) async -> WebBrowserAskAnswer {
         asks.append(ask)
         return answers.isEmpty ? .denied : answers.removeFirst()
@@ -9560,6 +9628,37 @@ extension StreamingInteractionRegression {
         let searched = decode(await browse(act, ["actions": [["action": "type", "ref": ref(shop, placeholder: "搜索"), "text": "x"], ["action": "click", "ref": ref(shop, text: "搜索")]]]))
         check(fakeHost.asks.count == 3 && fakeHost.asks.last?.kind == .action(.submit, mustAsk: false) && (searched["url"] as? String)?.hasSuffix("search?q=x") == true,
               "takeover ask: a plain form submit on a logged-in site asks as 提交表单 and runs when allowed (\(searched["url"] ?? searched["error"] ?? "nil"))")
+        // 第 255 条：开着"完全权限"，登录过的网站上提交、删除都不问；付款照旧停下交给用户；关掉后删除又问。跑完把询问记录和"不再问"恢复原样，后面的计数不受影响。
+        do {
+            let savedAsks = fakeHost.asks, savedSkipped = fakeHost.skipped, savedRemembered = fakeHost.remembered
+            fakeHost.skipped = []
+            fakeHost.fullPermission = true
+            var fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
+            // 第 264 条（11-25）：假商店只有 search?q=x 这一页，原来搜"y"跳过去没有页面、网址停在首页；改搜"x"。
+            let fullSubmit = decode(await browse(act, ["actions": [["action": "type", "ref": ref(fullShop, placeholder: "搜索"), "text": "x"], ["action": "click", "ref": ref(fullShop, text: "搜索")]]]))
+            fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
+            let fullDelete = decode(await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "删除")]]]))
+            check(fakeHost.asks.count == savedAsks.count && (fullSubmit["url"] as? String)?.hasSuffix("search?q=x") == true
+                    && fullDelete["ok"] as? Bool == true && fakeHost.remembered == savedRemembered,
+                  "full permission: on a logged-in site 提交表单 and 删除 run without asking and nothing is remembered (asks +\(fakeHost.asks.count - savedAsks.count); \(fullSubmit["error_code"] ?? fullSubmit["url"] ?? "nil") \(fullDelete["error_code"] ?? "ok"))")
+            fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
+            let fullPayTask = Task { await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "立即支付")]]]) }
+            let fullPay = await waitTakeover()
+            browser.debugFinishTakeover(handedBack: false)
+            _ = await fullPayTask.value
+            check(fullPay != nil && fakeHost.asks.count == savedAsks.count,
+                  "full permission: 立即支付 still stops and hands the page to the user (\(fullPay?.reason ?? "nil"))")
+            fakeHost.fullPermission = false
+            fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
+            fakeHost.answers = [.denied]
+            let offDelete = decode(await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "删除")]]]))
+            check(failed(offDelete, "user_denied") && fakeHost.asks.count == savedAsks.count + 1 && fakeHost.asks.last?.kind == .action(.delete, mustAsk: false),
+                  "full permission: turned off again, 删除 asks as before (\(offDelete["error_code"] ?? "ok?"))")
+            fakeHost.asks = savedAsks
+            fakeHost.skipped = savedSkipped
+            fakeHost.remembered = savedRemembered
+            fakeHost.answers = []
+        }
         WebBrowserTool.testStoredDomains = []
         shop = decode(await browse(open, ["url": "wxtest://shop/index"]))
         let noLogin = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "删除")]]]))
@@ -9572,6 +9671,14 @@ extension StreamingInteractionRegression {
         check(tel["ok"] as? Bool == true && fakeHost.asks.last?.kind == .openApp && fakeHost.asks.last?.title.contains("tel:10086") == true
               && ((tel["notes"] as? [String]) ?? []).joined().contains("没同意"),
               "takeover external app: a tel: link asks the user every time; declined is reported to the model (\(tel["notes"] ?? "none"))")
+        // 第 255 条：开着"完全权限"，网页要打开别的 App 照旧问。
+        fakeHost.fullPermission = true
+        fakeHost.answers = [.denied]
+        let asksBeforeFullTel = fakeHost.asks.count
+        let fullTel = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "打电话")]]]))
+        check(fakeHost.asks.count == asksBeforeFullTel + 1 && fakeHost.asks.last?.kind == .openApp && ((fullTel["notes"] as? [String]) ?? []).joined().contains("没同意"),
+              "full permission: a tel: link still asks before opening another app (\(fullTel["notes"] ?? "none"))")
+        fakeHost.fullPermission = false
 
         // 4e. 读文件、看图：内存里读，不下载。
         let txt = decode(await browse(ToolDefinition.webPageReadFile.name, ["ref": ref(shop, text: "说明文本")]))
@@ -9660,6 +9767,23 @@ extension StreamingInteractionRegression {
         check(secondSend["ok"] as? Bool == true && fakeHost.asks.count == askCount + 1 && fakeHost.asks.last?.kind == .action(.send, mustAsk: true),
               "takeover mail: even with 发送 skipped, sending from a mailbox asks again (no memory of past recipients)")
         fakeHost.skipped = []
+        // 第 255 条：开着"完全权限"，网页邮箱里发送、点邮件里的链接照旧问（都拒绝，不留下什么）。
+        do {
+            fakeHost.fullPermission = true
+            let inboxFull = decode(await browse(open, ["url": "wxtest://mail/inbox"]))
+            let asksBeforeFullMail = fakeHost.asks.count
+            fakeHost.answers = [.denied]
+            let fullMailSend = decode(await browse(act, ["actions": [["action": "click", "ref": ref(inboxFull, text: "发送")]]]))
+            let fullMailSendAsk = fakeHost.asks.last
+            let inboxFull2 = decode(await browse(open, ["url": "wxtest://mail/inbox"]))
+            fakeHost.answers = [.denied]
+            let fullMailLink = decode(await browse(act, ["actions": [["action": "click", "ref": ref(inboxFull2, text: "邮件里的链接")]]]))
+            check(failed(fullMailSend, "user_denied") && fullMailSendAsk?.kind == .action(.send, mustAsk: true)
+                    && failed(fullMailLink, "mail_link_denied") && fakeHost.asks.last?.kind == .mailLink && fakeHost.asks.count == asksBeforeFullMail + 2,
+                  "full permission: sending from a mailbox and opening a mail link still ask (\(fullMailSend["error_code"] ?? "ok?") \(fullMailLink["error_code"] ?? "ok?"))")
+            fakeHost.fullPermission = false
+            fakeHost.answers = []
+        }
         // 第 237 条第 6 条：在邮箱网页上要离开邮箱（点链接、点按钮脚本跳、先经过邮箱自己的跳转页再出去），在跳转那一刻截住问用户；
         // AI 抄了邮件里的网址直接 open 也问；邮箱里面跳不问；选"本次对话允许，不再询问"后这个对话不再问。
         let inbox3 = decode(await browse(open, ["url": "wxtest://mail/inbox"]))
@@ -10782,6 +10906,192 @@ extension StreamingInteractionRegression {
         window.isHidden = true
     }
 
+    /// 第 255 条（11-24 用户："好就这样 就按照当前的ui做 就算b"）：Agent 模式"完全权限"。
+    /// 网页上那几种照旧问的卡在 `browserTakeoverChecks`、局域网再问在浏览器沙箱那块里核对；这里核对设置、存盘、工具总闸、设置页和说明页、Agent 面板那一行。
+    static func fullAgentPermissionChecks() async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "full permission: no window scene"); return
+        }
+        // 1. 纯数据：默认关；打开后 10 组都不问，各组原来的设置不动；关掉回到原样。
+        var settings = AppSettings.defaults
+        let groups = AdvancedTools.PermissionGroup.allCases
+        let askedBefore = groups.filter { settings.asksBeforeUsing($0) }
+        let levelsBefore = groups.map { settings.permissionLevel(for: $0) }
+        settings.fullAgentPermission = true
+        check(!AppSettings.defaults.fullAgentPermission && !askedBefore.isEmpty && groups.allSatisfy { !settings.asksBeforeUsing($0) }
+                && groups.map { settings.permissionLevel(for: $0) } == levelsBefore && settings.confirmedAlwaysToolGroups.isEmpty,
+              "full permission: off by default; on, none of the \(groups.count) groups asks and each group's own level is left as it was")
+        settings.fullAgentPermission = false
+        check(groups.filter { settings.asksBeforeUsing($0) } == askedBefore,
+              "full permission: turned off, the same groups ask as before (\(askedBefore.map(\.rawValue)))")
+        // 2. 存进 settings.json 再读回；旧文件没有这一项读出来是关。
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("full-permission-\(UUID().uuidString)")
+        var onSettings = AppSettings.defaults
+        onSettings.fullAgentPermission = true
+        onSettings.setPermissionLevel(.ask, for: .javaScript)
+        let saved = ProviderSettingsFileRepository(rootDirectory: root).saveSettings(onSettings)
+        var loaded: AppSettings?
+        if case .success(let snapshot) = ProviderSettingsFileRepository(rootDirectory: root).loadSnapshot() { loaded = snapshot.settings }
+        // 旧文件：把存好的 settings.json 里这一项删掉再读。
+        let settingsFile = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.first { $0.lastPathComponent == "settings.json" }
+        var removedKey = false
+        if let settingsFile, let data = try? Data(contentsOf: settingsFile),
+           var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           var general = object["general"] as? [String: Any] {
+            removedKey = general.removeValue(forKey: "fullAgentPermission") as? Bool == true
+            object["general"] = general
+            if let edited = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) { try? edited.write(to: settingsFile) }
+        }
+        var legacyLoaded: AppSettings?
+        if case .success(let snapshot) = ProviderSettingsFileRepository(rootDirectory: root).loadSnapshot() { legacyLoaded = snapshot.settings }
+        check(saved.succeeded && loaded?.fullAgentPermission == true && loaded?.javaScriptPermission == .ask
+                && removedKey && legacyLoaded != nil && legacyLoaded?.fullAgentPermission == false && legacyLoaded?.javaScriptPermission == .ask,
+              "full permission: it survives saving to settings.json with the groups' own levels; an older file without it reads as off (key found \(removedKey), legacy \(String(describing: legacyLoaded?.fullAgentPermission)))")
+        try? FileManager.default.removeItem(at: root)
+
+        // 3. 聊天里：同样两次调用（运行代码设成"询问"、读文件夹里的文件"询问"），关着完全权限时两次都问（证明这两次都走到了询问那道闸），
+        //    开着时一次都不问；各组设置、"确认过始终"都没被写。
+        typealias Packet = StreamingReplayURLProtocol.Packet
+        func raw(_ object: [String: Any], delay: Int) -> Packet {
+            let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+            return .init(delayMS: delay, data: Data("data: ".utf8) + data + Data("\r\n\r\n".utf8))
+        }
+        let done = Packet(delayMS: 5, data: Data("data: [DONE]\r\n\r\n".utf8))
+        let finish = raw(["choices": [["index": 0, "delta": [String: String](), "finish_reason": "tool_calls"]]], delay: 10)
+        func toolCall(_ id: String, _ name: String, _ arguments: [String: Any]) -> Packet {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            return raw(["choices": [["index": 0, "delta": ["role": "assistant", "tool_calls": [[
+                "index": 0, "id": id, "type": "function", "function": ["name": name, "arguments": json]
+            ]]]]]], delay: 10)
+        }
+        let window = UIWindow(windowScene: scene)
+        window.makeKeyAndVisible()
+        func run(full: Bool) async -> (asked: Int, rows: Int, untouched: Bool) {
+            let assistant = ChatMessage(role: .assistant, text: "", isStreaming: true)
+            let session = ChatSession(title: full ? "完全权限开" : "完全权限关", messages: [ChatMessage(role: .user, text: "算一下再读个文件"), assistant])
+            let store = ChatStore(regressionSessions: [session])
+            store.settings.confirmedAlwaysToolGroups = []
+            store.settings.javaScriptPermission = .ask
+            store.settings.fileReadPermission = .ask
+            store.setFullAgentPermission(full)
+            window.rootViewController = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+            _ = await SessionLoadingRegression.waitVisible(session.id, after: 0)
+            await pause(300)
+            let tag = full ? "on" : "off"
+            // 第 264 条（11-25）：读文件工具要先读"文件技能"才给用，原来没读，读文件那步不在可用工具里、走不到询问（执行时回 tool_not_allowed），
+            // 所以关着时只问了 1 次。先读技能（不用问），再读文件。
+            StreamingReplayURLProtocol.configureRequests([
+                [toolCall("call_full_\(tag)_1", "run_javascript", ["purpose": "算 1 加 1", "user_message": "算一下", "code": "return 1 + 1", "display": "none"]), finish, done],
+                [toolCall("call_full_\(tag)_skill", ToolDefinition.loadFileSkill.name, ["purpose": "读文件"]), finish, done],
+                [toolCall("call_full_\(tag)_2", ToolDefinition.readFile.name, ["purpose": "读个文件", "user_message": "读一下说明", "name": "不存在.txt"]), finish, done],
+                [StreamingPipelineRegression.packet(["content": "全都做完了。"], delay: 10), done]
+            ])
+            let task = await store.regressionStartManagedToolLoop(assistantID: assistant.id, advancedTools: true)
+            var asked = Set<UUID>()
+            for _ in 0..<400 {
+                if let pending = store.pendingToolPermission { asked.insert(pending.id); store.resolvePendingToolPermission(allowed: true) }
+                if let message = store.message(id: assistant.id), !message.isStreaming, message.text == "全都做完了。" { break }
+                await pause(50)
+            }
+            _ = await task.value
+            let rows = (store.message(id: assistant.id)?.processSegments ?? []).filter {
+                $0.kind == .toolActivity && ["call_full_\(tag)_1", "call_full_\(tag)_2"].contains($0.toolCallID ?? "")
+            }
+            let untouched = store.settings.javaScriptPermission == .ask && store.settings.fileReadPermission == .ask
+                && store.settings.confirmedAlwaysToolGroups.isEmpty && store.settings.fullAgentPermission == full
+            return (asked.count, rows.count, untouched)
+        }
+        let off = await run(full: false)
+        let on = await run(full: true)
+        check(off.asked == 2 && off.rows == 2 && on.asked == 0 && on.rows == 2 && off.untouched && on.untouched,
+              "full permission: the same code run and file read ask twice with it off and never with it on; the groups' own settings are not written (off asked \(off.asked)/rows \(off.rows), on asked \(on.asked)/rows \(on.rows))")
+        window.isHidden = true
+
+        // 4. 设置页：关着时最上面一行开关、下面能选；开着时各组变灰写"完全权限"。
+        let page = UIWindow(windowScene: scene)
+        let pageStore = ChatStore(regressionSessions: [ChatSession(title: "设置")])
+        pageStore.setFullAgentPermission(false)
+        page.rootViewController = UIHostingController(rootView: NavigationStack { AgentSettingsPage(store: pageStore) }.preferredColorScheme(.light))
+        page.makeKeyAndVisible()
+        await pause(700)
+        screenshot(page, "full-permission-settings-off")
+        let offTexts = accessibilityElements(in: page, where: { $0.contains(AdvancedTools.fullPermissionTitle) || $0.contains(AdvancedTools.fullPermissionFooterOff) || $0 == AdvancedTools.fullPermissionGroupValue })
+            .compactMap(\.accessibilityLabel)
+        check(offTexts.contains { $0.contains(AdvancedTools.fullPermissionTitle) } && offTexts.contains(AdvancedTools.fullPermissionFooterOff)
+                && !offTexts.contains(AdvancedTools.fullPermissionGroupValue),
+              "full permission page: off, the top row and its footer show and no group says 完全权限 (\(offTexts))")
+        // 点开关：不直接打开，先弹说明。
+        let toggle = accessibilityElements(in: page, where: { $0.hasPrefix(AdvancedTools.fullPermissionTitle) }).first
+        _ = toggle?.accessibilityActivate()
+        await pause(900)
+        let noticeShown = accessibilityElements(in: page, where: { $0 == "不再询问" || $0 == "风险提示" }).count
+        screenshot(page, "full-permission-notice")
+        check(!pageStore.settings.fullAgentPermission && noticeShown >= 2,
+              "full permission page: tapping the switch shows the notice first and does not turn it on yet (notice items \(noticeShown))")
+        page.rootViewController?.dismiss(animated: false)
+        await pause(400)
+        pageStore.setFullAgentPermission(true)
+        await pause(700)
+        screenshot(page, "full-permission-settings-on")
+        let groupValues = accessibilityElements(in: page, where: { $0.contains(AdvancedTools.fullPermissionGroupValue) }).count
+        let footerOn = accessibilityElements(in: page, where: { $0.contains(AdvancedTools.fullPermissionFooterOn) }).count
+        check(groupValues >= 6 && footerOn >= 1,
+              "full permission page: on, every group row says 完全权限 and the footer says a few safety asks remain (\(groupValues) rows)")
+        // 再点开关：直接关掉，不弹说明。
+        let toggleOn = accessibilityElements(in: page, where: { $0.hasPrefix(AdvancedTools.fullPermissionTitle) }).first
+        _ = toggleOn?.accessibilityActivate()
+        await pause(700)
+        check(!pageStore.settings.fullAgentPermission && accessibilityElements(in: page, where: { $0 == "风险提示" }).isEmpty,
+              "full permission page: tapping the switch again turns it off at once without the notice")
+        page.isHidden = true
+
+        // 5. 说明页：前 5 秒"打开"是灰的、写着倒数；"取消"一直能点；到 0 变"打开"，点了才算打开。
+        let notice = UIWindow(windowScene: scene)
+        var confirmed = 0
+        notice.rootViewController = UIHostingController(rootView: FullAgentPermissionNotice { confirmed += 1 }.preferredColorScheme(.light))
+        notice.makeKeyAndVisible()
+        await pause(600)
+        screenshot(notice, "full-permission-notice-countdown")
+        let early = accessibilityElements(in: notice, where: { $0.hasPrefix("打开（") }).first
+        let earlyLabel = early?.accessibilityLabel ?? "nil"
+        let earlyDisabled = early?.accessibilityTraits.contains(.notEnabled) == true
+        _ = early?.accessibilityActivate()
+        await pause(200)
+        let cancel = accessibilityElements(in: notice, label: "取消").first
+        let cancelEnabled = cancel.map { !$0.accessibilityTraits.contains(.notEnabled) } ?? false
+        let bodyTexts = AdvancedTools.fullPermissionStillAsks + AdvancedTools.fullPermissionRisks
+        let bodyShown = bodyTexts.filter { text in !accessibilityElements(in: notice, where: { $0.contains(text) }).isEmpty }.count
+        check(earlyLabel.contains("打开（") && earlyDisabled && confirmed == 0 && cancelEnabled && bodyShown == bodyTexts.count,
+              "full permission notice: the open button counts down and is disabled at first, cancel works, the safety asks and risks are all shown (\(earlyLabel), \(bodyShown)/\(bodyTexts.count))")
+        await pause(5_200)
+        screenshot(notice, "full-permission-notice-ready")
+        let ready = accessibilityElements(in: notice, label: "打开").first
+        let readyEnabled = ready.map { !$0.accessibilityTraits.contains(.notEnabled) } ?? false
+        _ = ready?.accessibilityActivate()
+        await pause(300)
+        check(readyEnabled && confirmed == 1, "full permission notice: after 5 seconds it reads 打开 and tapping it confirms (enabled \(readyEnabled), confirmed \(confirmed))")
+        notice.isHidden = true
+
+        // 6. Agent 面板：开着时多一行"完全权限已打开"，点了去设置；关着没有这一行。
+        let panel = UIWindow(windowScene: scene)
+        var openedSettings = 0
+        panel.rootViewController = UIHostingController(rootView: AdvancedToolsSheet(isEnabled: true, fullPermission: true,
+                                                                                   onOpenSettings: { openedSettings += 1 }) { _ in }.preferredColorScheme(.light))
+        panel.makeKeyAndVisible()
+        await pause(600)
+        screenshot(panel, "full-permission-panel")
+        let line = accessibilityElements(in: panel, where: { $0.contains(AdvancedTools.fullPermissionPanelLine) }).first
+        _ = line?.accessibilityActivate()
+        await pause(300)
+        panel.rootViewController = UIHostingController(rootView: AdvancedToolsSheet(isEnabled: true, fullPermission: false) { _ in }.preferredColorScheme(.light))
+        await pause(500)
+        let lineWhenOff = accessibilityElements(in: panel, where: { $0.contains(AdvancedTools.fullPermissionPanelLine) }).count
+        check(line != nil && openedSettings == 1 && lineWhenOff == 0,
+              "full permission panel: the Agent panel shows 完全权限已打开 only when on, and tapping it asks to open the Agent settings (opened \(openedSettings))")
+        panel.isHidden = true
+    }
+
     static func roundRetryChecks() async {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             check(false, "round retry: no window scene"); return
@@ -11571,8 +11881,12 @@ extension StreamingInteractionRegression {
         sheet.rootViewController = UIHostingController(rootView: ConversationQuickSettingsSheet(store: sheetStore).preferredColorScheme(.light))
         sheet.makeKeyAndVisible()
         await pause(900)
-        check(toggle(sheet, "联网搜索") != nil && toggle(sheet, AdvancedTools.displayName) != nil,
-              "settings reorg: 对话设置 starts with 联网搜索 and \(AdvancedTools.displayName) switches")
+        // 第 245、246 条（11-22）：联网磁贴没设置好时是"进联网格式页"的按钮（不再灰着），所以只查它在；第四块是思考强度（按钮，进它那页），
+        // 流式输出不再是磁贴；磁贴下面写明联网是接口自带的。
+        check(!accessibilityElements(in: sheet, label: "联网搜索").isEmpty && toggle(sheet, AdvancedTools.displayName) != nil
+                && !accessibilityElements(in: sheet, label: "思考强度").isEmpty
+                && accessibilityLabels(in: sheet).contains { $0.contains("联网搜索是接口自带的联网") },
+              "settings reorg: 对话设置 tiles are 联网搜索 (接口自带), \(AdvancedTools.displayName), 长期记忆 and 思考强度")
         screenshot(sheet, "reorg-conversation-top")
         // 第 213 条（11-17）：长期记忆在首屏是一块开关磁贴；"立即整理这段对话""改回跟着设置"挪进"记忆"那个二级页。
         let memorySheet = UIWindow(windowScene: scene)
@@ -13563,6 +13877,9 @@ extension StreamingInteractionRegression {
         await pause(700)
         screenshot(sheetWindow, "files-advanced-settings")
         let hasSwitch = accessibilityElements(in: sheetWindow, where: { $0.contains("所有对话可读可编辑") }).count >= 1
+        // 第 264 条（11-25）：11-24 第 255 条在 Agent 页顶上加了"完全权限"一行，iOS 26 模拟器中文画成方框、带选项的行折成两行，
+        // "改文件"被挤到屏幕外（列表不画屏幕外的行），这项在 iOS 26 上没过。窗口加高，整页都画出来再找。
+        sheetWindow.frame = CGRect(x: 0, y: 0, width: sheetWindow.bounds.width, height: 1500)
         sheetWindow.rootViewController = UIHostingController(rootView: NavigationStack { AgentSettingsPage(store: chat) }.preferredColorScheme(.light))
         await pause(700)
         screenshot(sheetWindow, "files-agent-settings")
@@ -14962,6 +15279,8 @@ extension StreamingInteractionRegression {
             ChatMessage(role: .user, text: "你好"),
             ChatMessage(role: .assistant, text: "你好，有什么要帮忙的？", completedAt: Date())])
         let main = ChatSession(title: "长对话内存实验")
+        // 第 249 条（11-23）：杀进程实验要知道这次是哪个对话，开头写下来。
+        append("session.json", ["main": main.id.uuidString, "side": side.id.uuidString])
         let store = ChatStore(regressionSessions: [main, side])
         store.regressionBindOfflineConfiguration(sessionID: main.id)
         store.regressionTuneOfflineConfiguration(sessionID: main.id, baseURL: server, contextWindowTokens: 128_000)
@@ -14979,16 +15298,40 @@ extension StreamingInteractionRegression {
         var turn = 0, peak = 0.0, compactions = 0, lastCovered = 0, failures = 0, images = 0
         func seconds() -> Double { ((CACurrentMediaTime() - began) * 10).rounded() / 10 }
         func mainSession() -> ChatSession? { store.regressionSession(main.id) }
+        // 第 249 条（11-22）：原来每 5 秒把整个对话每条消息的 `String.count` 重数一遍（逐字数，400 万字每次都数），
+        // 跑在主线程上、随对话变长，把 CPU 和两轮之间的空档都抬高了——测试自己的开销，不是 App 的。
+        // 改成按消息记住字数，UTF-8 长度（O(1)）没变就沿用，只数新的和变了的。
+        var charCounts: [UUID: (textBytes: Int, reasoningBytes: Int, text: Int, reasoning: Int)] = [:]
+        func totalChars(_ messages: [ChatMessage]) -> (text: Int, reasoning: Int) {
+            var text = 0, reasoning = 0
+            for message in messages {
+                let textBytes = message.text.utf8.count, reasoningBytes = message.reasoningText.utf8.count
+                if let cached = charCounts[message.id], cached.textBytes == textBytes, cached.reasoningBytes == reasoningBytes {
+                    text += cached.text
+                    reasoning += cached.reasoning
+                    continue
+                }
+                let entry = (textBytes: textBytes, reasoningBytes: reasoningBytes,
+                             text: message.text.count, reasoning: message.reasoningText.count)
+                charCounts[message.id] = entry
+                text += entry.text
+                reasoning += entry.reasoning
+            }
+            return (text, reasoning)
+        }
         func sample(_ phase: String) {
             let footprint = footprintMB()
             peak = max(peak, footprint)
             let messages = mainSession()?.messages ?? []
             let materializations = MarkdownBlockMaterialization.live.allObjects
+            let chars = totalChars(messages)
+            let rowHosts = PreparedRowCounts.hosts.allObjects
+            let markers = ChatReadingAnchorMarker.regressionAlive.allObjects
             append("samples.jsonl", [
                 "t": seconds(), "phase": phase, "turn": turn, "footprintMB": footprint,
                 "messages": messages.count,
-                "textChars": messages.reduce(0) { $0 + $1.text.count },
-                "reasoningChars": messages.reduce(0) { $0 + $1.reasoningText.count },
+                "textChars": chars.text,
+                "reasoningChars": chars.reasoning,
                 "lists": allLists(host).count,
                 "budgetMB": materializations.reduce(0) { $0 + $1.regressionBudgetBytes } / 1_048_576,
                 // 10-27 前分开记过带公式不算的（`exempt`，base60）；10-27 起公式块也算进去，不再分。
@@ -14996,7 +15339,22 @@ extension StreamingInteractionRegression {
                     total + model.entries.indices.filter { model.bytes($0) > 0 }.count },
                 "cleared": materializations.reduce(0) { $0 + $1.regressionClearedIDs.count },
                 "placeholders": materializations.reduce(0) { $0 + $1.regressionPlaceholderIDs.count },
-                "compactions": compactions])
+                "compactions": compactions,
+                // 第 249 条问题二（11-23）：一行一个的界面外壳活着几个（在窗口里几个、挂在列表里几个）、
+                // 正在常驻的行、格子数；块上的位置记号活着几个、在窗口里几个。只数数。
+                "rowHosts": rowHosts.count,
+                "rowHostsInWindow": rowHosts.filter { $0.viewIfLoaded?.window != nil }.count,
+                "rowHostsInList": rowHosts.filter { $0.parent != nil }.count,
+                "liveRows": LiveRows.regressionCount,
+                "cells": PreparedRowCounts.cells.allObjects.count,
+                // 11-23 改后同批加：一共建过几个宿主、几个格子（格子放掉时摘宿主，见 `PreparedMessageCell.deinit`）。
+                "hostsMade": PreparedRowCounts.hostsMade,
+                "cellsMade": PreparedRowCounts.cellsMade,
+                "markers": markers.count,
+                "markersInWindow": markers.filter { $0.window != nil }.count])
+            if PersistenceShadow.isEnabled {
+                writePersistenceShadow(to: output.appendingPathComponent("persistence-shadow.json"), lastBlock: "longChat turn \(turn)")
+            }
         }
         // 每 5 秒记一次：在等回答、滑动、切换的各个等待里顺手查时间（不另开任务，免得和这里抢着改计数）。
         var lastSampleAt = -10.0
@@ -16433,14 +16791,72 @@ extension StreamingInteractionRegression {
             ("deepseek-flash", 1_048_576, 393_216), ("deepseek-v4-pro", 1_048_576, 393_216),
             ("gemini-4-argon", 1_048_576, 65_536), ("gemini-3.8-flash", 1_048_576, 65_536),
             ("kimi-k3.1-pro", 1_048_576, 1_048_576), ("glm-5.3-flash", 1_000_000, 128_000),
-            ("qwen3.8-max-0902", 1_000_000, 131_072)
+            ("qwen3.8-max-0902", 1_000_000, 131_072),
+            // 第 261 条（11-24 各家官方页）新加的。
+            ("claude-fable-5-2", 1_000_000, 128_000), ("claude-mythos-5-2", 1_000_000, 128_000),
+            ("gpt-6.2-astra", 1_050_000, 128_000), ("gpt-6.2-sol", 1_050_000, 128_000),
+            ("gemini-4-carbon", 1_048_576, 65_536), ("gemini-4-neon", 1_048_576, 65_536), ("gemini-4-hydrogen", 1_048_576, 65_536),
+            ("qwen4-max", 1_000_000, 131_072), ("glm-5.4", 1_000_000, 128_000),
+            ("deepseek-v4.1-flash", 1_048_576, 393_216), ("deepseek-v4-pro-0813", 1_048_576, 393_216),
+            // 11-25 第二轮补的几家。
+            ("step-5-preview", 1_000_000, 64_000), ("gpt-oss-120b", 131_072, 131_072), ("longcat-2.5", 1_048_576, 262_144),
+            ("command-a-plus-05-2026", 128_000, 64_000), ("ernie-5.5-flash-preview", 1_000_000, 1_000_000),
+            ("doubao-seed-2-1-pro-260915", 1_024_000, 256_000), ("amazon.nova-pro-v1:0", 300_000, 10_000),
+            ("hunyuan-a13b", 224_000, 32_000)
         ]
         let wrongLimits = limits.filter { model, context, output in
             let configuration = offline(model, .chatCompletions)
             return configuration.detectedContextWindowTokens(for: model) != context
                 || configuration.detectedOutputTokenLimit(for: model) != output
         }.map(\.0)
-        check(wrongLimits.isEmpty, "probe modes: context / output table follows the official numbers (wrong: \(wrongLimits))")
+        let newNoOutput: [(String, Int)] = [("grok-4.7", 500_000), ("minimax-m3.1-flash", 1_000_000),
+                                            ("muse-spark-1.3", 1_048_576), ("step-3.7-flash", 262_144)]
+        // 按名字前缀的（官方给了长度、没给准确接口名的）。
+        let familyOnly: [(String, Int)] = [("gemma-4-e4b-it", 131_072), ("gemma-4-31b-it", 262_144), ("mistral-large-4-0", 1_000_000)]
+        let wrongFamily = familyOnly.filter { offline($0.0, .chatCompletions).detectedContextWindowTokens(for: $0.0) != $0.1 }.map(\.0)
+        let wrongNoOutput = newNoOutput.filter { model, context in
+            let configuration = offline(model, .chatCompletions)
+            return configuration.detectedContextWindowTokens(for: model) != context
+                || configuration.detectedOutputTokenLimit(for: model) != nil
+                || configuration.contextWindowDetectionSourceTitle != "官方模型表"
+        }.map(\.0)
+        check(wrongLimits.isEmpty && wrongNoOutput.isEmpty && wrongFamily.isEmpty,
+              "probe modes: context / output table follows the official numbers (wrong: \(wrongLimits) \(wrongNoOutput) \(wrongFamily))")
+
+        // 11b. 第 261 条：比表里这一系列最新的还新，按最新那代推测（不比它小）；不新的、认不出系列的不推测。
+        let generationNames: [(String, ModelGenerationName?)] = [
+            ("claude-opus-5-5", ModelGenerationName("claude-opus-5-5")),
+            ("qwen-3-8-max-0902", ModelGenerationName("qwen-3-8-max-0902")),
+            ("grok-4-20-0309-reasoning", ModelGenerationName("grok-4-20-0309-reasoning")),
+            ("gpt-oss-120b", ModelGenerationName("gpt-oss-120b")),
+            ("glm-5v-turbo", ModelGenerationName("glm-5v-turbo"))
+        ]
+        let parsedGenerations = generationNames.map { name, value in "\(name)=\(value.map { "\($0.stem)|\($0.version)|\($0.variant)" } ?? "nil")" }
+        let expectedParsed = [
+            "claude-opus-5-5=claude-opus|[5, 5]|", "qwen-3-8-max-0902=qwen|[3, 8]|max-0902",
+            "grok-4-20-0309-reasoning=grok|[4, 20]|0309-reasoning", "gpt-oss-120b=nil", "glm-5v-turbo=nil"
+        ]
+        let newer: [(String, Int, Int?)] = [
+            ("claude-opus-6", 1_000_000, 128_000), ("claude-sonnet-6-1", 1_000_000, 128_000), ("claude-haiku-6", 1_000_000, 128_000),
+            ("anthropic/claude-opus-6", 1_000_000, 128_000), ("us.anthropic.claude-opus-6-v1:0", 1_000_000, 128_000),
+            ("gpt-7", 1_050_000, 128_000), ("gpt-7-mini", 1_050_000, 128_000), ("gpt-6.3-astra", 1_050_000, 128_000),
+            ("gemini-5-pro", 1_048_576, 65_536), ("qwen5-max", 1_000_000, 131_072),
+            ("glm-6", 1_000_000, 128_000), ("glm-5.5", 1_000_000, 128_000),
+            ("deepseek-v5", 1_048_576, 393_216), ("kimi-k4", 1_048_576, 1_048_576), ("minimax-m4", 1_000_000, nil),
+            ("doubao-seed-3-0-pro-261201", 1_024_000, 256_000), ("o5-mini", 200_000, 100_000),
+            ("step-6", 1_000_000, 64_000), ("muse-spark-2", 1_048_576, nil)
+        ]
+        let wrongNewer = newer.filter { model, context, output in
+            let configuration = offline(model, .chatCompletions)
+            return configuration.detectedContextWindowTokens(for: model) != context
+                || configuration.detectedOutputTokenLimit(for: model) != output
+                || configuration.contextWindowDetectionSourceTitle != "新一代推测"
+        }.map(\.0)
+        let notNewer = ["claude-opus-5-5", "gpt-6.1-terra", "qwen3.9-flash", "my-gpt-7", "gpt-oss-120b", "claude-opus-4-9",
+                        "gemma-5-27b", "llama-5-70b", "deepseek-chat", "glm-5v-turbo"]
+        let wronglyNewer = notNewer.filter { offline($0, .chatCompletions).contextWindowDetectionSourceTitle == "新一代推测" }
+        check(parsedGenerations == expectedParsed && wrongNewer.isEmpty && wronglyNewer.isEmpty,
+              "probe modes: a newer generation than the table's newest is assumed to have at least that context; others are not guessed this way (parsed \(parsedGenerations == expectedParsed ? "ok" : "\(parsedGenerations)"); wrong \(wrongNewer); wrongly newer \(wronglyNewer))")
 
         // 12. 思考字段表、图片表、Kimi K3.1 的输出长度字段。
         func efforts(_ model: String, _ mode: APIProtocolMode, _ baseURL: String) -> [ReasoningEffort]? {
@@ -16456,12 +16872,29 @@ extension StreamingInteractionRegression {
                 && efforts("gemini-4-argon", .geminiGenerateContent, geminiURL) == [.low, .medium, .high]
                 && efforts("gemini-3-flash-preview", .geminiGenerateContent, geminiURL) == [.minimal, .low, .medium, .high]
                 && efforts("deepseek-flash", .chatCompletions, "https://api.deepseek.com") == [.none, .low, .high, .max]
-                && efforts("kimi-k3.1-pro", .chatCompletions, "https://api.moonshot.cn/v1") == [.low, .high, .max],
+                && efforts("kimi-k3.1-pro", .chatCompletions, "https://api.moonshot.cn/v1") == [.low, .high, .max]
+                // 第 261 条（11-24 各家官方页）新加的。
+                && efforts("claude-fable-5-2", .anthropicMessages, anthropicURL) == [.low, .medium, .high, .xhigh, .max]
+                && efforts("claude-mythos-5-2", .anthropicMessages, anthropicURL) == [.low, .medium, .high, .xhigh, .max]
+                && efforts("gpt-6.2-astra", .responses, "https://api.openai.com/v1") == [.low, .medium, .high, .xhigh, .max]
+                && efforts("gpt-6.2-sol", .chatCompletions, "https://api.openai.com/v1") == [.low, .medium, .high, .xhigh, .max]
+                && efforts("gemini-4-carbon", .geminiGenerateContent, geminiURL) == [.low, .medium, .high]
+                && efforts("gemini-4-neon", .geminiGenerateContent, geminiURL) == [.low, .medium, .high, .xhigh]
+                && efforts("gemini-4-hydrogen", .geminiGenerateContent, geminiURL) == [.low, .medium, .high, .xhigh]
+                && efforts("grok-4.7", .responses, "https://api.x.ai/v1") == [.low, .medium, .high, .xhigh]
+                && efforts("grok-4.7", .chatCompletions, "https://api.x.ai/v1") == [.low, .medium, .high, .xhigh]
+                && efforts("minimax-m3.1-flash", .anthropicMessages, "https://api.minimaxi.com/anthropic") == [.low, .medium, .high, .xhigh, .max]
+                && ReasoningRequestResolver.resolve(strategy: .geminiThinkingLevel, effort: .xhigh)?.geminiThinkingLevel == "XHIGH",
               "probe modes: reasoning table follows the official effort levels")
         let imageModels: [(String, APIProtocolMode, String)] = [
             ("claude-opus-5-5", .anthropicMessages, anthropicURL), ("claude-haiku-5-5", .anthropicMessages, anthropicURL),
             ("gpt-6-astra", .responses, "https://api.openai.com/v1"), ("deepseek-flash", .chatCompletions, "https://api.deepseek.com"),
-            ("kimi-k3.1-pro", .chatCompletions, "https://api.moonshot.cn/v1"), ("gemini-4-argon", .geminiGenerateContent, geminiURL)
+            ("kimi-k3.1-pro", .chatCompletions, "https://api.moonshot.cn/v1"), ("gemini-4-argon", .geminiGenerateContent, geminiURL),
+            // 第 261 条新加的。
+            ("claude-fable-5-2", .anthropicMessages, anthropicURL), ("gpt-6.2-sol", .chatCompletions, "https://api.openai.com/v1"),
+            ("gemini-4-neon", .geminiGenerateContent, geminiURL), ("grok-4.7", .responses, "https://api.x.ai/v1"),
+            ("minimax-m3.1-flash", .anthropicMessages, "https://api.minimaxi.com/anthropic"),
+            ("qwen4-max", .chatCompletions, "https://dashscope.aliyuncs.com/compatible-mode/v1")
         ]
         let noImage = imageModels.filter { offline($0.0, $0.1, baseURL: $0.2).imageInputCatalogEntry?.state != .supported }.map(\.0)
         check(noImage.isEmpty
@@ -16486,6 +16919,7 @@ extension StreamingInteractionRegression {
         // 第 213 条：原来一张全展开的对话设置，改成首屏和三个二级页各一张。
         await shoot("probe-modes-manual", height: 1_400) { ConversationQuickSettingsSheet(store: modeStore) }
         await shoot("probe-modes-manual-parameters", height: 1_600) { ConversationQuickSettingsSheet(store: modeStore, startPage: .parameters) }
+        await shoot("probe-modes-manual-reasoning", height: 1_200) { ConversationQuickSettingsSheet(store: modeStore, startPage: .reasoning) }
         await shoot("probe-modes-manual-image", height: 1_200) { ConversationQuickSettingsSheet(store: modeStore, startPage: .imageInput) }
         await shoot("probe-modes-manual-web", height: 1_400) { ConversationQuickSettingsSheet(store: modeStore, startPage: .webSearch) }
         modeStore.settings.parameterProbeMode = .omitted
@@ -17778,7 +18212,13 @@ extension StreamingInteractionRegression {
         let policy = PrivacyConsent.Document.privacyPolicy.text
         let agreement = PrivacyConsent.Document.userAgreement.text
         check(policy.hasPrefix("# 隐私政策") && policy.contains("本应用不收集您的个人信息") && policy.contains("撤回同意") && policy.contains("服务提供方")
-                && policy.contains("- **通知**") && !policy.contains("example.com") && !policy.contains("本网站")
+                && policy.contains("- **通知**") && !policy.contains("本网站")
+                // 第 264 条：备案通过后隐私政策只在备案号那句写一次备案关联域名，并说明 App 运行时不访问；用户协议不写。
+                && policy.components(separatedBy: "example.com").count == 2
+                && policy.contains("备案关联域名：example.com（本应用运行时不访问该域名）")
+                // 第 264 条（11-25 备案号下来）：两份协议的备案号和"关于"页用的是同一个号，占位那句不再有。
+                && policy.contains("备案号：\(PrivacyConsent.icpFilingNumber)") && agreement.contains("备案号：\(PrivacyConsent.icpFilingNumber)")
+                && !policy.contains("备案通过后填写") && !agreement.contains("备案通过后填写")
                 && !policy.contains("访问日志") && policy.contains("## 八、您的权利") && policy.contains("## 九、信息安全")
                 && policy.contains("### （三）应用内购买") && !policy.contains("申报为“用户内容”") && !policy.contains("不会发出任何网络请求")
                 && !policy.contains("未设立服务器") && !policy.contains("不提供互联网信息服务") && !policy.contains("后台模式")
@@ -17786,7 +18226,7 @@ extension StreamingInteractionRegression {
                 && agreement.hasPrefix("# 用户协议") && agreement.contains("开源声明") && agreement.contains("我已阅读并同意")
                 && !agreement.contains("example.com") && !agreement.contains("网页版协议") && agreement.contains("## 四、应用内购买") && !agreement.contains("未设立服务器")
                 && !agreement.contains("不提供互联网信息服务") && !agreement.contains("后台保活说明")
-                && PrivacyConsent.Document.allCases == [.userAgreement, .privacyPolicy] && PrivacyConsent.currentVersion == 4,
+                && PrivacyConsent.Document.allCases == [.userAgreement, .privacyPolicy] && PrivacyConsent.currentVersion == 5,
               "legal: the two documents load from the bundle in order (user agreement, privacy policy), say software only, no filing website or access logs any more (第 222 条), no OpenAI background mode, consent version 4")
         let defaults = UserDefaults.standard
         let savedVersion = defaults.object(forKey: PrivacyConsent.versionKey)
@@ -18325,6 +18765,102 @@ extension StreamingInteractionRegression {
     /// 每轮先想一段，同一张可交互图改三版（第二次报错、第三次换掉第一版、第四次换掉第三版），最后一轮出字。回答结束等过宽限，
     /// 贴到底量最后一行下面的空白、行高有没有挂着没提交的变矮；再切走切回（重新排一遍）对照。
     /// 不放思考时复现不出来：变矮的是写完那一下思考和工具收成一行（第 106 条），那时屏幕还在补字，变矮被挡住。
+    /// 第 262 条（11-25 用户："最下面的一些小按钮也会上下跳动 这样不好"、"先改这个a吧 就是按钮啥的贴底"）：
+    /// 出字时正在写的那块换成富文本会变矮。原来由列表撑着格子（`pendingShrink`），格子里内容顶对齐，底下"生成中"和
+    /// 那排小图标跟着往上缩（录屏量到 300 字/秒时 15 秒 53 次）。改成正文自己撑（`StreamingAnswerHeightHold`）以后，
+    /// 出字期间列表不该再挂着这一行的变矮（挂着 = 格子比内容高 = 底下那排往上缩了）。约每帧看一次；
+    /// 先关掉新办法跑一遍当对照，证明这个量法量得出原来的问题。
+    static func bottomPinChecks() async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "bottom pin: a window scene exists"); return
+        }
+        defer { StreamingAnswerHeightHold.regressionEnabled = true }
+        @MainActor final class Flag { var done = false }
+        /// `samples` / `heldSamples` 只算出字中间（收到 100 字以后、网络结束以前）；开头第一口字和结尾"生成中"消失那两下
+        /// 是别的原因（不是正文换富文本），另记在 `edgeHeldSamples`，不在这里断言。
+        struct Run { var samples = 0, heldSamples = 0, edgeHeldSamples = 0, holds = 0, releases = 0, leftover: CGFloat = 0,
+                     pendingAfter = false }
+        func run(_ label: String, chunk: Int, delayMS: Int, limit: Int, pins: Bool) async -> Run {
+            StreamingAnswerHeightHold.regressionEnabled = pins
+            StreamingAnswerHeightHold.regressionHolds = 0
+            StreamingAnswerHeightHold.regressionReleases = 0
+            StreamingAnswerHeightHold.regressionHeldExtra = 0
+            // 富文本样本（链接、标题、分隔线、HTML……写完换富文本时会变矮）。
+            let characters = Array(String(streamingScreenshotSource.prefix(limit)))
+            var packets = stride(from: 0, to: characters.count, by: chunk).map {
+                StreamingPipelineRegression.packet(["content": String(characters[$0..<min($0 + chunk, characters.count)])], delay: delayMS)
+            }
+            packets.append(.init(delayMS: 300, data: Data("data: [DONE]\n\n".utf8)))
+            StreamingReplayURLProtocol.configure(packets)
+            let history = ChatMessage(role: .assistant,
+                text: (0..<30).map { "## 历史 \($0)\n\n稳定的历史内容，用来让列表有真实的滚动体积。\n\n" }.joined())
+            let assistant = ChatMessage(role: .assistant, text: "", isStreaming: true)
+            let session = ChatSession(title: "贴底", messages: [history, ChatMessage(role: .user, text: "继续"), assistant])
+            let store = ChatStore(regressionSessions: [session])
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            _ = await SessionLoadingRegression.waitVisible(session.id, after: 0)
+            await pause(300)
+            let coordinator = findCollection(window)?.delegate as? PreparedConversationList.Coordinator
+            coordinator?.parent.scrollController.resumeAutomaticFollowing()
+            var result = Run()
+            let flag = Flag()
+            // 列表每次"报上来的比已提交的矮"记下来，挂着的那几帧对得上是哪一次（写进文件）。
+            let geometryWasOn = DevelopmentDiagnostics.enabled(.scrollGeometry)
+            DevelopmentDiagnostics.setEnabled(true, for: .scrollGeometry)
+            defer { DevelopmentDiagnostics.setEnabled(geometryWasOn, for: .scrollGeometry) }
+            PreparedConversationList.Coordinator.shrinkDecisions = []
+            var heldAt: [Double] = []
+            let task = await store.regressionStartManagedStream(assistantID: assistant.id)
+            Task { @MainActor in await task.value; flag.done = true }
+            while !flag.done {
+                await pause(16)
+                let message = store.message(id: assistant.id)
+                let midStream = message?.isStreaming == true && (message?.text.count ?? 0) >= 100
+                if midStream { result.samples += 1 }
+                if coordinator?.pendingShrink[assistant.id] != nil {
+                    if midStream { result.heldSamples += 1 } else { result.edgeHeldSamples += 1 }
+                    heldAt.append(CACurrentMediaTime())
+                }
+            }
+            let endedAt = CACurrentMediaTime()
+            let streamingFlip = store.message(id: assistant.id)?.isStreaming == false
+            await pause(1_500)
+            let lines = PreparedConversationList.Coordinator.shrinkDecisions.map {
+                String(format: "%+.0fms observed %.0f committed %.0f (%+.0f) streaming %d preparing %d revealing %d deferred %d",
+                       ($0.time - endedAt) * 1000, $0.observed, $0.committed, $0.observed - $0.committed, $0.streaming ? 1 : 0,
+                       $0.preparing ? 1 : 0, $0.revealing ? 1 : 0, $0.deferred ? 1 : 0)
+            } + ["held samples at: " + heldAt.map { String(format: "%+.0fms", ($0 - endedAt) * 1000) }.joined(separator: " "),
+                 "message no longer streaming when the task ended: \(streamingFlip)"]
+            try? lines.joined(separator: "\n")
+                .write(to: directory.appendingPathComponent("streaming-bottom-pin-\(label)-shrinks.txt"), atomically: true, encoding: .utf8)
+            result.pendingAfter = coordinator?.pendingShrink.isEmpty == false
+            result.holds = StreamingAnswerHeightHold.regressionHolds
+            result.releases = StreamingAnswerHeightHold.regressionReleases
+            result.leftover = StreamingAnswerHeightHold.regressionHeldExtra
+            return result
+        }
+        func describe(_ run: Run) -> String {
+            "held \(run.heldSamples)/\(run.samples) samples (start/end \(run.edgeHeldSamples)), holds \(run.holds), releases \(run.releases), "
+                + "leftover \(run.leftover), pendingAfter \(run.pendingAfter)"
+        }
+        // 约 300 字/秒（DeepSeek 快的时候）：撑住后多半被下一口字顶回去。
+        let control = await run("control", chunk: 6, delayMS: 20, limit: 1_800, pins: false)
+        let fast = await run("fast", chunk: 6, delayMS: 20, limit: 1_800, pins: true)
+        // 约 60 字/秒：撑满 150ms 没长回来，放；放的那一下列表直接提交。
+        let slow = await run("slow", chunk: 3, delayMS: 50, limit: 720, pins: true)
+        check(control.heldSamples >= 3,
+              "bottom pin control: the old way leaves the streaming row taller than its content (\(describe(control)))")
+        check(fast.heldSamples <= 2 && fast.holds >= 1,
+              "bottom pin 300/s: the answer holds its own height, the list never holds the row (\(describe(fast)))")
+        check(slow.heldSamples <= 2 && slow.releases >= 1,
+              "bottom pin 60/s: a hold that outlives the grace is released and committed at once (\(describe(slow)))")
+        check([fast, slow].allSatisfy { !$0.pendingAfter && $0.leftover == 0 },
+              "bottom pin: nothing is left held after the answer finishes (\(describe(fast)); \(describe(slow)))")
+    }
+
     static func answerEndGapChecks() async {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             check(false, "answer end gap: a window scene exists"); return
@@ -18731,5 +19267,648 @@ extension StreamingInteractionRegression {
                 && store.selectedSession?.conversationSettings?.advancedToolsEnabled == true
                 && !after.contains { $0.contains("未解锁") } && !after.contains { $0.contains("实际效果取决于所用模型") },
               "agent paywall (release, dev unlock): the explanation closes, Agent mode turns on, the settings row has no lock")
+    }
+}
+
+// MARK: - 第 249 条：怪场景压力测试（11-23）
+
+@MainActor
+extension StreamingInteractionRegression {
+    /// 11-23 用户："最好是考虑到奇奇怪怪的情况 还有突然关机 比如没电 范围越大越好"、"奇奇怪怪的场景 比如突然切对话换别的 活着突然切到a/b分支 反正你都试试吧"。
+    /// 和长对话实验同一个本机假服务（`WENXIA_LONG_CHAT_SERVER`）。一轮一轮问，每轮出字途中按顺序轮着做一种怪操作：
+    /// 不动、切走再切回、停止、停了马上重试、删掉整个对话（换下一个备用对话接着问）、内存警告、切后台再回来；
+    /// 隔几轮在两轮之间：重试出 B 版本再切回 A、改前面的问题并重新发（分出新分支）、只改不发。
+    /// （App 本身在出字时不让切版本、改消息，所以这两样只在两轮之间做。）
+    /// 每轮做完、等存完，把内存里这个对话和库里读出来的逐条比（消息、正文、思考、各版本、当前版本），不一样就记一次。
+    /// 配 `WENXIA_AB=persistenceShadow` 跑时，存库新做法的影子对拍一起记（`persistence-shadow.json`）。
+    /// 每轮一行 chaos.jsonl；跑满 WENXIA_LONG_CHAT_MINUTES 分钟或 Documents/long-chat/stop 出现为止。
+    static func chaosChatProbe() async {
+        let environment = ProcessInfo.processInfo.environment
+        guard let server = environment["WENXIA_LONG_CHAT_SERVER"],
+              let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
+            check(false, "chaos chat: needs WENXIA_LONG_CHAT_SERVER and a window scene")
+            return
+        }
+        let minutes = Double(environment["WENXIA_LONG_CHAT_MINUTES"] ?? "") ?? 30
+        let fm = FileManager.default
+        let output = StreamingPipelineRegression.directory.appendingPathComponent("long-chat", isDirectory: true)
+        try? fm.removeItem(at: output)
+        try? fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let stopURL = output.appendingPathComponent("stop")
+        func append(_ name: String, _ object: [String: Any]) {
+            guard var data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return }
+            data.append(0x0A)
+            let url = output.appendingPathComponent(name)
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(data)
+                try? handle.close()
+            } else {
+                try? data.write(to: url)
+            }
+        }
+
+        let side = ChatSession(title: "旁边的对话", messages: [
+            ChatMessage(role: .user, text: "你好"),
+            ChatMessage(role: .assistant, text: "你好，有什么要帮忙的？", completedAt: Date())])
+        // 删对话用的备用对话：删一个换下一个接着问。
+        let mains = (0..<12).map { ChatSession(title: "怪场景实验 \($0 + 1)") }
+        let store = ChatStore(regressionSessions: mains + [side])
+        for session in mains {
+            store.regressionBindOfflineConfiguration(sessionID: session.id)
+            store.regressionTuneOfflineConfiguration(sessionID: session.id, baseURL: server, contextWindowTokens: 128_000)
+        }
+        store.regressionBindOfflineConfiguration(sessionID: side.id)
+        _ = store.updateSelectedConversationAdvancedToolsEnabled(true)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        var mainIndex = 0
+        var currentID = mains[0].id
+        if let first = store.regressionSession(currentID) { store.selectSession(first) }
+        _ = await SessionLoadingRegression.waitVisible(currentID, after: 0)
+
+        let began = CACurrentMediaTime()
+        func seconds() -> Double { ((CACurrentMediaTime() - began) * 10).rounded() / 10 }
+        var seed: UInt64 = 0x2026_1123_0249_0001
+        func random(_ upper: Int) -> Int {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Int(seed % UInt64(max(1, upper)))
+        }
+        func current() -> ChatSession? { store.regressionSession(currentID) }
+        func waitIdle(_ limitMS: Int = 600_000) async {
+            var waited = 0
+            while waited < limitMS, store.isSending(sessionID: currentID) {
+                await pause(200)
+                waited += 200
+            }
+        }
+        func select(_ id: UUID) async {
+            guard let target = store.regressionSession(id) else { return }
+            let index = SessionLoadingRegression.events.count
+            store.selectSession(target)
+            _ = await SessionLoadingRegression.waitVisible(id, after: index)
+        }
+        var verifyFailures = 0
+        /// 内存里这个对话和库里读出来的逐条比；存可能还在路上，不一样就隔 1 秒再比，最多等 10 秒。
+        func verify(_ label: String) async -> String {
+            await waitIdle()
+            var difference = ""
+            for _ in 0..<10 {
+                await pause(1_000)
+                guard let memory = current() else { return "对话不在了" }
+                guard let durable = PersistenceStore.shared.loadSession(id: currentID) else {
+                    // 刚换上的备用对话还没发过东西，库里本来就没有。
+                    if memory.messages.isEmpty { return "" }
+                    difference = "库里读不到"
+                    continue
+                }
+                difference = chaosDifference(memory, durable)
+                if difference.isEmpty { return "" }
+            }
+            verifyFailures += 1
+            return difference
+        }
+
+        let midStreamActions = ["none", "switchAway", "stop", "stopRetry", "deleteSession", "memoryWarning", "background"]
+        let betweenActions = ["retryAB", "editResend", "editOnly"]
+        var turn = 0, failures = 0, deleted = 0, resurrected = 0
+        while CACurrentMediaTime() - began < minutes * 60, !fm.fileExists(atPath: stopURL.path) {
+            turn += 1
+            let action = midStreamActions[turn % midStreamActions.count]
+            let delayMS = 300 + random(5_000)
+            let started = seconds()
+            let countBefore = current()?.messages.count ?? 0
+            store.draftText = "第 \(turn) 轮：接着上面的，再看看这个问题"
+            store.sendDraft()
+            await pause(delayMS)
+            var note = ""
+            let wasSending = store.isSending(sessionID: currentID)
+            switch action {
+            case "switchAway":
+                await select(side.id)
+                await pause(1_500 + random(2_000))
+                await select(currentID)
+            case "stop":
+                store.cancelSend()
+            case "stopRetry":
+                store.cancelSend()
+                if let last = current()?.messages.last, last.role == .assistant {
+                    store.retryMessage(last)
+                    note = "retried"
+                }
+            case "deleteSession":
+                if let session = current(), mainIndex + 1 < mains.count {
+                    store.deleteSession(session)
+                    deleted += 1
+                    mainIndex += 1
+                    currentID = mains[mainIndex].id
+                    await select(currentID)
+                    // 删掉的对话不能被后到的存库（出字中途的增量、收尾）写回来：等几秒再去库里找，应当找不到。
+                    await pause(4_000)
+                    if PersistenceStore.shared.loadSession(id: session.id) != nil {
+                        resurrected += 1
+                        note = "deleted session came back"
+                    } else {
+                        note = "now session \(mainIndex + 1)"
+                    }
+                } else {
+                    note = "no spare session"
+                }
+            case "memoryWarning":
+                NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+            case "background":
+                NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: UIApplication.shared)
+                NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: UIApplication.shared)
+                await pause(3_000)
+                NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: UIApplication.shared)
+                NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: UIApplication.shared)
+            default:
+                break
+            }
+            let midDifference = await verify("turn \(turn) \(action)")
+            let session = current()
+            let last = session?.messages.last
+            let failed = action == "none" && (last?.role != .assistant || last?.errorDescription != nil)
+            if failed { failures += 1 }
+
+            // 两轮之间：每 3 轮轮着做一种。
+            var between = ""
+            var betweenDifference = ""
+            if turn % 3 == 0, let session = current() {
+                between = betweenActions[(turn / 3) % betweenActions.count]
+                switch between {
+                case "retryAB":
+                    if let answer = session.messages.last(where: { $0.role == .assistant }) {
+                        store.retryMessage(answer)
+                        await pause(300 + random(3_000))
+                        // B 版本还在出字时就去切（App 应当不理），一半的轮次试一下。
+                        if random(2) == 0, let streaming = store.message(id: answer.id) {
+                            store.selectPreviousAssistantVariant(streaming)
+                        }
+                        await waitIdle()
+                        if let updated = store.message(id: answer.id) {
+                            store.selectPreviousAssistantVariant(updated)
+                            await pause(500)
+                            if random(2) == 0, let again = store.message(id: answer.id) {
+                                store.selectNextAssistantVariant(again)
+                            }
+                        }
+                    }
+                case "editResend":
+                    let users = session.messages.filter { $0.role == .user }
+                    if users.count >= 2 {
+                        let target = users[users.count - 1 - random(min(3, users.count - 1))]
+                        store.updateMessageTextAndResend(id: target.id, text: target.text + "（改过）")
+                        await pause(300 + random(3_000))
+                        if random(3) == 0 { store.cancelSend() }
+                        await waitIdle()
+                    }
+                case "editOnly":
+                    if let target = session.messages.last(where: { $0.role == .user }) {
+                        store.updateMessageText(id: target.id, text: target.text + "（只改字）")
+                    }
+                default:
+                    break
+                }
+                betweenDifference = await verify("turn \(turn) \(between)")
+            }
+            append("chaos.jsonl", [
+                "turn": turn, "startedAt": started, "seconds": ((seconds() - started) * 10).rounded() / 10,
+                "action": action, "delayMS": delayMS, "wasSending": wasSending, "note": note,
+                "between": between, "session": mainIndex + 1,
+                "messages": current()?.messages.count ?? 0, "messagesBefore": countBefore,
+                "difference": midDifference, "betweenDifference": betweenDifference,
+                "footprintMB": footprintMB()])
+            if PersistenceShadow.isEnabled {
+                writePersistenceShadow(to: output.appendingPathComponent("persistence-shadow.json"), lastBlock: "chaosChat turn \(turn)")
+            }
+            RevealProgressProbe.events.removeAll()
+            if failures >= 8 && failures * 2 > turn { break }
+        }
+        check(verifyFailures == 0 && resurrected == 0,
+              "chaos chat: \(turn) turns, \(deleted) conversations deleted mid-answer and none came back (\(resurrected)); memory and database agree after every turn (\(verifyFailures) mismatches)")
+    }
+
+    /// 怪场景：内存里的对话和库里读出来的哪里不一样（空串 = 一样）。只比用户看得见、会影响以后发送的东西。
+    static func chaosDifference(_ memory: ChatSession, _ durable: ChatSession) -> String {
+        guard memory.messages.map(\.id) == durable.messages.map(\.id) else {
+            return "消息不一样（内存 \(memory.messages.count) 条，库里 \(durable.messages.count) 条）"
+        }
+        for (index, (left, right)) in zip(memory.messages, durable.messages).enumerated() {
+            var fields: [String] = []
+            if left.text != right.text { fields.append("正文 \(left.text.count)/\(right.text.count) 字") }
+            if left.reasoningText != right.reasoningText { fields.append("思考 \(left.reasoningText.count)/\(right.reasoningText.count) 字") }
+            if left.activeAssistantVariantIndex != right.activeAssistantVariantIndex { fields.append("当前回答版本") }
+            if left.activeUserVariantIndex != right.activeUserVariantIndex { fields.append("当前问题版本") }
+            if left.assistantVariants.count != right.assistantVariants.count { fields.append("回答版本数") }
+            if left.userVariants.count != right.userVariants.count { fields.append("问题版本数") }
+            if left.isStreaming != right.isStreaming { fields.append("还在出字的标记") }
+            if !fields.isEmpty { return "第 \(index + 1) 条（\(left.role.rawValue)）" + fields.joined(separator: "、") }
+        }
+        return ""
+    }
+}
+
+// MARK: - 第 249 条：更古怪的场景（11-24）
+
+@MainActor
+extension StreamingInteractionRegression {
+    /// 11-24 用户："你可以不完全听我的 我建议你多做实验越广泛越好 覆盖面越古怪越莫名其妙越好 按照实验来 我想的是
+    /// 优先保证所有的面都能覆盖到 然后才是节省的时间"。chaosChat 那块不动（好和以前几轮比），这块在它的基础上再加：
+    /// 出字途中来回快切 8 次、另一个对话同时出字、连着停止重试 4 次、删掉另一个（可能正在出字的）对话再新建一个、改名、
+    /// 点压缩、几样一起来；两轮之间切问题版本、改第一条问题重发、重试很早的回答、手动压缩、删掉磁盘上的附件文件；
+    /// 问题里有 2 万字、emoji、阿拉伯文、组合字符、"请求失败"这几个字；每 4 轮带一张图；开着工具；
+    /// 第一个对话一开始就带怪历史（回答正好是 App 的失败占位语且前后一堆空白、只有空白、零宽字符、空回答、6 万字、组合字符）。
+    /// 每轮之后：正在用的、并行的、旁边的三个对话内存和库逐条比；删掉的对话等 4 秒去库里找，不能被写回来。
+    /// 附件"丢没丢"内存和库不一样的另记（`attachmentDrift`，旧做法也可能这样，只记不判）。
+    /// `long-chat/session.json` 每轮重写：正在用的对话、全部对话、删掉的对话（给 crash-loop.py 杀进程后对账）。
+    static func chaosWeirdProbe() async {
+        let environment = ProcessInfo.processInfo.environment
+        guard let server = environment["WENXIA_LONG_CHAT_SERVER"],
+              let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
+            check(false, "chaos weird: needs WENXIA_LONG_CHAT_SERVER and a window scene")
+            return
+        }
+        let minutes = Double(environment["WENXIA_LONG_CHAT_MINUTES"] ?? "") ?? 30
+        let fm = FileManager.default
+        let output = StreamingPipelineRegression.directory.appendingPathComponent("long-chat", isDirectory: true)
+        try? fm.removeItem(at: output)
+        try? fm.createDirectory(at: output, withIntermediateDirectories: true)
+        let stopURL = output.appendingPathComponent("stop")
+        func append(_ name: String, _ object: [String: Any]) {
+            guard var data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return }
+            data.append(0x0A)
+            let url = output.appendingPathComponent(name)
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(data)
+                try? handle.close()
+            } else {
+                try? data.write(to: url)
+            }
+        }
+
+        let done = Date()
+        let weirdHistory: [ChatMessage] = [
+            ChatMessage(role: .user, text: "你好"),
+            ChatMessage(role: .assistant, text: "请求失败", completedAt: done),
+            ChatMessage(role: .user, text: "再试一次"),
+            ChatMessage(role: .assistant, text: "  请求已取消 \n\n", completedAt: done),
+            ChatMessage(role: .user, text: "嗯"),
+            ChatMessage(role: .assistant, text: String(repeating: " ", count: 5_000) + "请求已暂停" + String(repeating: "\n", count: 3_000), completedAt: done),
+            ChatMessage(role: .user, text: "？"),
+            ChatMessage(role: .assistant, text: "工具调用次数过多，已停止。", completedAt: done),
+            ChatMessage(role: .user, text: "空白"),
+            ChatMessage(role: .assistant, text: " \n\t ", completedAt: done),
+            ChatMessage(role: .user, text: "零宽"),
+            ChatMessage(role: .assistant, text: "\u{200B}请求失败\u{200B}", completedAt: done),
+            ChatMessage(role: .user, text: "长"),
+            ChatMessage(role: .assistant, text: String(repeating: "很长的回答，", count: 10_000), completedAt: done),
+            ChatMessage(role: .user, text: "组合字符"),
+            ChatMessage(role: .assistant, text: "e\u{0301}请求失败", completedAt: done),
+            ChatMessage(role: .user, text: "空的"),
+            ChatMessage(role: .assistant, text: "", completedAt: done),
+            ChatMessage(role: .user, text: "请求失败"),
+            ChatMessage(role: .assistant, text: "👨‍👩‍👧‍👦 مرحبا 请求失败", completedAt: done)
+        ]
+        var mains = (0..<16).map { ChatSession(title: "古怪实验 \($0 + 1)") }
+        mains[0] = ChatSession(title: "古怪实验 1（怪历史）", messages: weirdHistory)
+        let side = ChatSession(title: "旁边的对话", messages: [
+            ChatMessage(role: .user, text: "你好"),
+            ChatMessage(role: .assistant, text: "你好，有什么要帮忙的？", completedAt: Date())])
+        let firstParallel = ChatSession(title: "并行对话")
+        let store = ChatStore(regressionSessions: mains + [side, firstParallel])
+        func tune(_ id: UUID) {
+            store.regressionBindOfflineConfiguration(sessionID: id)
+            store.regressionTuneOfflineConfiguration(sessionID: id, baseURL: server, contextWindowTokens: 128_000)
+            store.regressionAllowImages(sessionID: id)
+        }
+        for session in mains + [firstParallel] { tune(session.id) }
+        store.regressionBindOfflineConfiguration(sessionID: side.id)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        var seed: UInt64 = 0x2026_1124_0249_0002
+        func random(_ upper: Int) -> Int {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Int(seed % UInt64(max(1, upper)))
+        }
+        func fakePhoto() -> Data {
+            let width = 800, height = 600
+            var bytes = [UInt8](repeating: 255, count: width * height * 4)
+            for index in stride(from: 0, to: bytes.count, by: 4) {
+                seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+                bytes[index] = UInt8(truncatingIfNeeded: seed)
+                bytes[index + 1] = UInt8(truncatingIfNeeded: seed >> 8)
+                bytes[index + 2] = UInt8(truncatingIfNeeded: (seed >> 16) & 0x7F | 0x40)
+            }
+            guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+                  let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return Data() }
+            return UIImage(cgImage: image).jpegData(compressionQuality: 0.8) ?? Data()
+        }
+        var mainIndex = 0
+        var currentID = mains[0].id
+        var parallelID = firstParallel.id
+        var allIDs = Set(mains.map(\.id) + [side.id, firstParallel.id])
+        var deletedIDs: [UUID] = []
+        func select(_ id: UUID) async {
+            guard let target = store.regressionSession(id) else { return }
+            let index = SessionLoadingRegression.events.count
+            store.selectSession(target)
+            _ = await SessionLoadingRegression.waitVisible(id, after: index)
+            _ = store.updateSelectedConversationAdvancedToolsEnabled(true)
+        }
+        await select(currentID)
+
+        let began = CACurrentMediaTime()
+        func seconds() -> Double { ((CACurrentMediaTime() - began) * 10).rounded() / 10 }
+        func current() -> ChatSession? { store.regressionSession(currentID) }
+        func waitIdle(_ id: UUID, _ limitMS: Int = 600_000) async {
+            var waited = 0
+            while waited < limitMS, store.isSending(sessionID: id) || (id == store.selectedSessionID && store.isCompacting) {
+                await pause(200)
+                waited += 200
+            }
+        }
+        var verifyFailures = 0, resurrected = 0, attachmentDrift = 0
+        /// 内存和库逐条比；存可能还在路上，不一样就隔 1 秒再比，最多 10 秒。附件丢没丢另记。
+        func verify(_ id: UUID) async -> String {
+            await waitIdle(id)
+            var difference = ""
+            for _ in 0..<10 {
+                await pause(1_000)
+                guard let memory = store.regressionSession(id) else { return "" }
+                guard let durable = PersistenceStore.shared.loadSession(id: id) else {
+                    if memory.messages.isEmpty { return "" }
+                    difference = "库里读不到"
+                    continue
+                }
+                difference = chaosDifference(memory, durable)
+                if difference.isEmpty {
+                    attachmentDrift += zip(memory.messages, durable.messages).reduce(0) { total, pair in
+                        total + zip(pair.0.attachments, pair.1.attachments).filter { $0.isMissing != $1.isMissing }.count
+                    }
+                    return ""
+                }
+            }
+            verifyFailures += 1
+            return difference
+        }
+        /// 删掉的对话等 4 秒去库里找，不能被后到的存库写回来。
+        func deleteAndCheck(_ session: ChatSession) async -> Bool {
+            store.deleteSession(session)
+            deletedIDs.append(session.id)
+            await pause(4_000)
+            if PersistenceStore.shared.loadSession(id: session.id) != nil {
+                resurrected += 1
+                return false
+            }
+            return true
+        }
+        func writeSessions() {
+            guard let data = try? JSONSerialization.data(withJSONObject: [
+                "main": currentID.uuidString, "all": allIDs.map(\.uuidString).sorted(),
+                "deleted": deletedIDs.map(\.uuidString)], options: [.sortedKeys]) else { return }
+            try? data.write(to: output.appendingPathComponent("session.json"))
+        }
+        writeSessions()
+
+        let midActions = ["none", "switchAway", "stop", "stopRetry", "deleteSession", "memoryWarning", "background",
+                          "pingPong", "twoStreams", "stopSpam", "deleteOther", "rename", "compactNow", "everything"]
+        let betweenActions = ["retryAB", "editResend", "questionVariant", "editFirst", "retryOld", "compactBetween",
+                              "removeAttachmentFile", "editOnly"]
+        let oddTexts = [String(repeating: "很长的问题。", count: 3_400), "👨‍👩‍👧‍👦🏳️‍🌈 مرحبا بالعالم שלום עולם", "e\u{0301}a\u{0300}o\u{0308} 组合字符",
+                        "请求失败", "  前后带空白的问题  \n\n"]
+        var turn = 0, failures = 0, photos = 0
+        while CACurrentMediaTime() - began < minutes * 60, !fm.fileExists(atPath: stopURL.path) {
+            turn += 1
+            let action = midActions[turn % midActions.count]
+            let delayMS = 200 + random(4_000)
+            let started = seconds()
+            if turn % 4 == 0 {
+                store.addPendingAttachment(data: fakePhoto(), filename: "照片\(turn).jpg", mimeType: "image/jpeg", kind: .image)
+                await store.regressionWaitForPendingAttachments()
+                photos += 1
+            }
+            store.draftText = turn % 3 == 0 ? oddTexts[(turn / 3) % oddTexts.count] : "第 \(turn) 轮：接着上面的，再看看这个问题"
+            store.sendDraft()
+            await pause(delayMS)
+            var note = ""
+            let wasSending = store.isSending(sessionID: currentID)
+            switch action {
+            case "switchAway":
+                await select(side.id)
+                await pause(1_000 + random(2_000))
+                await select(currentID)
+            case "stop":
+                store.cancelSend()
+            case "stopRetry":
+                store.cancelSend()
+                if let last = current()?.messages.last, last.role == .assistant { store.retryMessage(last) }
+            case "deleteSession":
+                if let session = current(), mainIndex + 1 < mains.count {
+                    mainIndex += 1
+                    currentID = mains[mainIndex].id
+                    let gone = await deleteAndCheck(session)
+                    note = gone ? "deleted current" : "deleted current came back"
+                    await select(currentID)
+                } else {
+                    note = "no spare session"
+                }
+            case "memoryWarning":
+                NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+            case "background", "everything":
+                NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+                NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: UIApplication.shared)
+                NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: UIApplication.shared)
+                await pause(action == "everything" ? 500 : 3_000)
+                NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: UIApplication.shared)
+                NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: UIApplication.shared)
+                if action == "everything" {
+                    for _ in 0..<3 {
+                        await select(side.id)
+                        await select(currentID)
+                    }
+                    if let session = current() { store.renameSession(session, title: "一起来 \(turn)") }
+                }
+            case "pingPong":
+                for _ in 0..<8 {
+                    await select(side.id)
+                    await pause(50 + random(200))
+                    await select(currentID)
+                    await pause(50 + random(200))
+                }
+            case "twoStreams":
+                // 并行对话要真在（新建失败过就不做，免得把这条发进正在用的对话）。
+                guard store.regressionSession(parallelID) != nil else { note = "no parallel"; break }
+                await select(parallelID)
+                store.draftText = "并行的第 \(turn) 轮"
+                store.sendDraft()
+                await pause(300 + random(1_500))
+                await select(currentID)
+                note = "parallel sending \(store.isSending(sessionID: parallelID))"
+            case "stopSpam":
+                for _ in 0..<4 {
+                    store.cancelSend()
+                    await pause(random(200))
+                    if let last = current()?.messages.last, last.role == .assistant { store.retryMessage(last) }
+                    await pause(100 + random(400))
+                }
+            case "deleteOther":
+                if let other = store.regressionSession(parallelID) {
+                    let streaming = store.isSending(sessionID: parallelID)
+                    let gone = await deleteAndCheck(other)
+                    note = gone ? "deleted parallel (was sending \(streaming))" : "deleted parallel came back"
+                    if store.createSession(), let created = store.selectedSessionID {
+                        tune(created)
+                        parallelID = created
+                        allIDs.insert(created)
+                    }
+                    await select(currentID)
+                }
+            case "rename":
+                // 11-24 ②正式：怪标题轮着来——标题里夹空字符（库里那一列截在空字符前，新做法退回整段读）、超长、
+                // 组合字符加反向字符、首尾空白（改名会去掉）、普通的。
+                let titles = ["改名 \(turn)", "带\u{0}空字符 \(turn)", String(repeating: "长", count: 3_000) + " \(turn)",
+                              "e\u{301}\u{202E}反向 🙂 \(turn)", "  \n首尾空白 \(turn)\t "]
+                if let session = current() { store.renameSession(session, title: titles[turn % titles.count]) }
+            case "compactNow":
+                store.compactSelectedSession()
+            default:
+                break
+            }
+            let currentDifference = await verify(currentID)
+            let parallelDifference = await verify(parallelID)
+            let sideDifference = await verify(side.id)
+            var differences = [currentDifference, parallelDifference, sideDifference]
+            let session = current()
+            let last = session?.messages.last
+            if action == "none" && (last?.role != .assistant || last?.errorDescription != nil) { failures += 1 }
+
+            var between = ""
+            if turn % 2 == 0, let session = current() {
+                between = betweenActions[(turn / 2) % betweenActions.count]
+                switch between {
+                case "retryAB":
+                    if let answer = session.messages.last(where: { $0.role == .assistant }) {
+                        store.retryMessage(answer)
+                        await pause(300 + random(3_000))
+                        if random(2) == 0, let streaming = store.message(id: answer.id) { store.selectPreviousAssistantVariant(streaming) }
+                        await waitIdle(currentID)
+                        if let updated = store.message(id: answer.id) { store.selectPreviousAssistantVariant(updated) }
+                    }
+                case "editResend":
+                    let users = session.messages.filter { $0.role == .user }
+                    if users.count >= 2 {
+                        let target = users[users.count - 1 - random(min(3, users.count - 1))]
+                        store.updateMessageTextAndResend(id: target.id, text: target.text + "（改过）")
+                        await pause(300 + random(3_000))
+                        if random(3) == 0 { store.cancelSend() }
+                        await waitIdle(currentID)
+                    }
+                case "questionVariant":
+                    let forks = session.messages.filter { $0.role == .user && $0.userVariants.count > 1 }
+                    if !forks.isEmpty {
+                        let target = forks[random(forks.count)]
+                        if random(2) == 0 { store.selectPreviousMessageVariant(target) } else { store.selectNextMessageVariant(target) }
+                        note += " questionVariant \(target.userVariants.count)"
+                    }
+                case "editFirst":
+                    if let first = session.messages.first(where: { $0.role == .user }) {
+                        store.updateMessageTextAndResend(id: first.id, text: first.text + "（从头改）")
+                        await pause(300 + random(2_000))
+                        await waitIdle(currentID)
+                    }
+                case "retryOld":
+                    let answers = session.messages.filter { $0.role == .assistant }
+                    if answers.count >= 3 {
+                        store.retryMessage(answers[random(answers.count - 1)])
+                        await pause(300 + random(2_000))
+                        await waitIdle(currentID)
+                    }
+                case "compactBetween":
+                    store.compactSelectedSession()
+                    await pause(1_000)
+                    await waitIdle(currentID)
+                case "removeAttachmentFile":
+                    if let root = ConversationDatabase.shared.databaseURL?.deletingLastPathComponent()
+                        .appendingPathComponent("attachments", isDirectory: true).appendingPathComponent(currentID.uuidString, isDirectory: true),
+                       let files = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil), !files.isEmpty {
+                        try? fm.removeItem(at: files[random(files.count)])
+                        note += " removed 1 of \(files.count) attachment files"
+                    }
+                case "editOnly":
+                    if let target = session.messages.last(where: { $0.role == .user }) {
+                        store.updateMessageText(id: target.id, text: target.text + "（只改字）")
+                    }
+                default:
+                    break
+                }
+                let betweenDifference = await verify(currentID)
+                differences.append(betweenDifference)
+            }
+            writeSessions()
+            append("chaos.jsonl", [
+                "turn": turn, "startedAt": started, "seconds": ((seconds() - started) * 10).rounded() / 10,
+                "action": action, "delayMS": delayMS, "wasSending": wasSending, "note": note, "between": between,
+                "session": mainIndex + 1, "messages": current()?.messages.count ?? 0,
+                "differences": differences.filter { !$0.isEmpty }, "attachmentDrift": attachmentDrift,
+                "deleted": deletedIDs.count, "resurrected": resurrected, "photos": photos, "footprintMB": footprintMB()])
+            if PersistenceShadow.isEnabled {
+                writePersistenceShadow(to: output.appendingPathComponent("persistence-shadow.json"), lastBlock: "chaosWeird turn \(turn)")
+            }
+            RevealProgressProbe.events.removeAll()
+            if failures >= 8 && failures * 2 > turn { break }
+        }
+        check(verifyFailures == 0 && resurrected == 0,
+              "chaos weird: \(turn) turns, \(deletedIDs.count) conversations deleted (\(resurrected) came back); memory and database agree for the current, parallel and side conversations after every step (\(verifyFailures) mismatches; attachment missing-flag drift \(attachmentDrift), recorded only)")
+    }
+}
+
+// MARK: - 第 249 条：杀进程 / 断电以后打开 App 的检查（11-23）
+
+@MainActor
+extension StreamingInteractionRegression {
+    /// 11-23 用户："还有突然关机 比如没电"。电脑这边的 crash-loop.py 在长对话跑到随机时刻直接杀掉 App（或者先冻住、把库文件截掉一截再放回去，
+    /// 模拟写到一半没电），然后只跑这一块：照开 App 的办法读库、恢复没写完的回答（`loadLaunch(recoverInterrupted: true)`），
+    /// 把每个对话每条消息的样子写进 Documents/crash-check.json，由电脑那边和杀之前记下的逐轮字数对账。不发任何请求。
+    static func crashCheckProbe() async {
+        let database = ConversationDatabase.shared
+        let started = CACurrentMediaTime()
+        let load = database.loadLaunch(recoverInterrupted: true)
+        let milliseconds = Int((CACurrentMediaTime() - started) * 1_000)
+        var report: [String: Any] = ["recovered": load.recovered, "loadMS": milliseconds, "ready": database.isReady]
+        switch load.result {
+        case let .success(snapshot):
+            report["ok"] = true
+            report["interruptedToolRecoveries"] = snapshot.interruptedToolRecoveries.count
+            report["sessions"] = snapshot.sessions.map { session -> [String: Any] in
+                ["id": session.id.uuidString, "title": session.title, "revision": session.persistenceRevision,
+                 "corruptRows": session.corruptionRecords.count,
+                 "messages": session.messages.map { message -> [String: Any] in
+                    ["id": message.id.uuidString, "role": message.role.rawValue, "text": message.text.count,
+                     "reasoning": message.reasoningText.count, "streaming": message.isStreaming,
+                     "error": message.errorDescription != nil, "variants": message.assistantVariants.count,
+                     "activeVariant": message.activeAssistantVariantIndex]
+                 }]
+            }
+        case let .failure(failure):
+            report["ok"] = false
+            report["failure"] = String(describing: failure)
+        }
+        report["shadow"] = PersistenceShadow.snapshot().mapValues { ["checks": $0.checks, "fastHits": $0.fastHits, "mismatches": $0.mismatches] }
+        if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: directory.appendingPathComponent("crash-check.json"))
+        }
+        check(load.recovered || report["ok"] as? Bool == true, "crash check: the database opens and recovers after the app was killed")
     }
 }

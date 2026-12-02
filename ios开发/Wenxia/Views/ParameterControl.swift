@@ -8,11 +8,20 @@ private struct ReasoningPrimaryOption: Identifiable {
     var id: String { value }
 }
 
+/// 第 245 条（11-22 用户："思考强度不应该放到这个啥里面"）：思考强度在对话设置里单独一页，"生成参数"页只放温度这类。
+enum ParameterGroupScope {
+    /// 温度、Top P、最大输出长度这类（不含思考强度）。
+    case generation
+    /// 只有思考强度。
+    case reasoning
+}
+
 struct ParameterControlGroup: View {
     @Binding var configuration: APIConfiguration
     let parameterSupport: ModelParameterSupport
-    /// 第 111 条：高级设置"参数"怎么定。不传入只剩思考强度；手动指定不看探测结果、每个都能开。
+    /// 第 111 条：高级设置"参数"怎么定（只管温度这类）；手动指定不看探测结果、每个都能开。思考强度不受它影响。
     var probeMode: CapabilityProbeMode = .automatic
+    var scope: ParameterGroupScope = .generation
     let onModeChange: (APIConfiguration, ModelParameter, ParameterOverride) -> Void
 
     private var visibleParameters: [ModelParameter] {
@@ -25,7 +34,10 @@ struct ParameterControlGroup: View {
             if parameter == .reasoningEffort {
                 // 思考能力需要显示“非思考模型/未确认”等解释，即使底层参数表把
                 // reasoningEffort 记为 unsupported，也不能把整行静默隐藏。
-                return true
+                return scope == .reasoning
+            }
+            guard scope == .generation else {
+                return false
             }
             switch probeMode {
             case .omitted:
@@ -39,7 +51,7 @@ struct ParameterControlGroup: View {
     }
 
     private var unsupportedParameters: [ModelParameter] {
-        guard probeMode == .automatic else {
+        guard probeMode == .automatic, scope == .generation else {
             return []
         }
         let normalized = configuration.providerCompatibleConfiguration
@@ -89,6 +101,11 @@ struct ParameterControlGroup: View {
     }
 
     private var featureCapability: ModelFeatureCapability {
+        Self.featureCapability(configuration: configuration, parameterSupport: parameterSupport)
+    }
+
+    /// 思考强度用的能力：探测结果再叠上内置表。对话设置首屏的"思考强度"磁贴也用这一份（第 245 条）。
+    static func featureCapability(configuration: APIConfiguration, parameterSupport: ModelParameterSupport) -> ModelFeatureCapability {
         let normalized = configuration.providerCompatibleConfiguration
         let key = ModelKey(configID: normalized.id, baseURL: normalized.baseURL, protocolMode: normalized.protocolMode, model: normalized.model)
         var feature = parameterSupport.featureCapability(key)
@@ -96,6 +113,36 @@ struct ParameterControlGroup: View {
             feature.applyReasoningCatalog(catalog)
         }
         return feature
+    }
+
+    /// 第 245 条：对话设置首屏"思考强度"磁贴那行小字（现在是哪一档）和亮不亮（开着思考才亮）。
+    /// 判断和下面 `ParameterControl` 里的分段选择一致：开关类看是不是关了，只能思考的看是自动还是手选了某档。
+    static func reasoningSummary(configuration: APIConfiguration, parameterSupport: ModelParameterSupport) -> (title: String, isOn: Bool) {
+        let feature = featureCapability(configuration: configuration, parameterSupport: parameterSupport)
+        let normalized = configuration.providerCompatibleConfiguration
+        let key = ModelKey(configID: normalized.id, baseURL: normalized.baseURL, protocolMode: normalized.protocolMode, model: normalized.model)
+        let override = parameterSupport.capability(key, .reasoningEffort).override
+        let current = ReasoningEffort(rawValue: configuration.reasoningEffort)
+        let namedLevel = current.flatMap { effort in
+            effort.isNamedReasoningLevel && feature.supportedReasoningLevels.contains(effort) ? effort : nil
+        }
+        switch feature.reasoningControlKind {
+        case .toggle:
+            let isOff = override == .off || current == ReasoningEffort.none
+            return (isOff ? "关闭" : "开启", !isOff)
+        case .toggleWithEffort:
+            let isOff = override == .off || current == ReasoningEffort.none
+            return (isOff ? "关闭" : (namedLevel?.title ?? "开启"), !isOff)
+        case .thinkingOnly:
+            if override == .manual, let namedLevel {
+                return (namedLevel.title, true)
+            }
+            return ("自动", true)
+        case .nonThinking:
+            return ("非思考模型", false)
+        case .unconfirmed:
+            return ("未确认", false)
+        }
     }
 }
 
@@ -197,7 +244,7 @@ struct ParameterControl: View {
                         .font(.caption2)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("查看推理强度未确认的原因")
+                .accessibilityLabel("查看思考强度未确认的原因")
                 .popover(
                     isPresented: $isShowingReasoningProbeHelp,
                     attachmentAnchor: .rect(.bounds),
@@ -307,7 +354,7 @@ struct ParameterControl: View {
                     if reasoningPrimarySelection == "on" {
                         reasoningLevelPicker(
                             title: "开启时的等级",
-                            emptyMessage: "当前没有已确认支持的推理档位",
+                            emptyMessage: "当前没有已确认支持的思考档位",
                             includesDefault: true
                         )
                     }
@@ -321,7 +368,7 @@ struct ParameterControl: View {
                     if reasoningPrimarySelection == "manual" {
                         reasoningLevelPicker(
                             title: "手动选择等级",
-                            emptyMessage: "当前没有已确认可选的推理档位",
+                            emptyMessage: "当前没有已确认可选的思考档位",
                             includesDefault: false
                         )
                     }
