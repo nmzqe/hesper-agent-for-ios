@@ -481,3 +481,43 @@ struct HelpAnswerPage: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 }
+
+// MARK: - 更新日志
+
+/// 设置 → 更新日志（第 189 条）：按版本从新到旧排，每版下面是改了什么；当前装着的那版标"当前版本"。
+struct ReleaseChangelogPage: View {
+    private let changelog = ReleaseChangelog.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ForEach(changelog.entries) { entry in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("版本 \(entry.version)")
+                                .font(.title3.weight(.semibold))
+                            if entry.version == AboutPage.shortVersion {
+                                Text("当前版本")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        LegalTextBlocks(text: entry.notes)
+                    }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .overlay {
+            if changelog.entries.isEmpty {
+                Text("没有找到更新日志文件。")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .textSelection(.enabled)
+        .navigationTitle("更新日志")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

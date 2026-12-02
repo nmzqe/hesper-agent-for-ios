@@ -288,6 +288,8 @@ struct AgentSettingsPage: View {
         switch group {
         case .javaScript: return "在手机上算数、画图，不联网"
         case .browser: return "会联网，会在网页上点按、填表"
+        case .webDownload: return "把网页上的文件存进这个对话的文件夹"
+        case .webUpload: return "把这个对话文件夹里的文件传到网页上"
         case .conversationSearch: return "只读这台手机上的旧对话"
         case .userFiles: return "发送的附件，每个对话问一次"
         case .fileRead: return "读 AI 生成/编辑的文件、别的对话的文件"
@@ -682,10 +684,13 @@ struct AboutPage: View {
     }
 
     static var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "—"
-        let build = info?["CFBundleVersion"] as? String ?? "—"
-        return "\(short)（\(build)）"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
+        return "\(shortVersion)（\(build)）"
+    }
+
+    /// 第 189 条：设置首页"更新日志"那行写的短版本号（"1.1"），和更新日志里的版本号同一种写法。
+    static var shortVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
     }
 }
 

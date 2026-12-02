@@ -97,6 +97,8 @@ struct CompactionEngine: Sendable {
     /// 现在用了多少：最后一条有真实数的回答那次请求的真实数（输入 + 输出，不算思考），加上它后面的消息和这次要发的话（粗算、按模型校准）。
     /// 那条回答在最近一次压缩之前就有的，用压缩时算好的数。一个真实数都没有就全部粗算。
     /// 代码过 3 轮截短不减，还按截前算（10-22 用户定"保险起见"）。
+    /// 第 183 条（11-13）：按真正发给模型的消息算（`eligibleMessages`）：出错、被打断的回答和它做过的工具下次照样发，
+    /// 以前这里把它们漏了，长工具回答中断后右上角的数偏小；中断时 ChatStore 把中途最后算到的数记在那条回答上，这里当真实数用。
     func contextUsage(session: ChatSession, configuration: APIConfiguration, pendingText: String = "") -> ContextUsage {
         let messages = eligibleMessages(in: session)
         let state = session.activeCompactState
@@ -146,7 +148,11 @@ struct CompactionEngine: Sendable {
             return nil
         }
         let id = messages[index].id
-        guard let state, state.coveredMessageIDs.contains(id) || state.keptRecentMessageIDs.contains(id) else {
+        guard let state else { return (index, tokens) }
+        let compacted = Set(state.coveredMessageIDs).union(state.keptRecentMessageIDs)
+        guard compacted.contains(id) else {
+            // 压缩不收出错的回答：它排在压缩过的消息前面，数里还含着压掉的那些，不能用。
+            if let last = messages.lastIndex(where: { compacted.contains($0.id) }), last > index { return nil }
             return (index, tokens)
         }
         // 这条回答压缩时就在：它的真实数还含着压掉的那些，换成压缩时算好的数。
@@ -437,14 +443,11 @@ struct CompactionEngine: Sendable {
         )
     }
 
-    /// 用户和写完的回答。只筛条数和角色，不再把工具记录改写进正文（第 105 条：那一遍在主线程上要 0.5 秒；
-    /// 第 104 条起工具按原样发，压缩也是平时那份请求）。
+    /// 和真正发给模型的一样（`ModelHistoryMessagePolicy.historyMessages`）：只筛条数和角色，不再把工具记录改写进正文
+    /// （第 105 条：那一遍在主线程上要 0.5 秒；第 104 条起工具按原样发，压缩也是平时那份请求）。
+    /// 第 183 条（11-14）：出错、被打断的回答也收，压掉以后它和它做过的工具不再每次照发（工具进压缩后的工具目录）。
     private func eligibleMessages(in session: ChatSession) -> [ChatMessage] {
-        session.messages.filter {
-            ($0.role == .user || $0.role == .assistant)
-                && !$0.isStreaming
-                && $0.errorDescription == nil
-        }
+        ModelHistoryMessagePolicy.historyMessages(in: session)
     }
 
     /// 从倒数第 3 个用户提问起（最近 3 轮）原样留着；不到 3 轮就全留。

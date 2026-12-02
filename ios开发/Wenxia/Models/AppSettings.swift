@@ -3262,10 +3262,15 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// 系统"提醒事项"、闹钟（第 116、117 条），默认都是"询问"。
     var remindersPermission: ToolPermissionLevel
     var alarmsPermission: ToolPermissionLevel
+    /// 网页下载、网页上传（第 184 条），默认都是"询问"。
+    var webDownloadPermission: ToolPermissionLevel
+    var webUploadPermission: ToolPermissionLevel
     /// 高级设置"所有对话可读可编辑"（第 81 条⑦）：打开后 AI 能用别的对话的文件夹；默认关，只用自己这个对话的。
     var allConversationFilesAccessible: Bool
     /// 浏览器危险动作里用户选过"这一类以后不再问"的类别；设置里能改回。
     var browserSkippedAskCategories: Set<BrowserActionCategory>
+    /// AI 搜索用哪家（第 186 条，设置 → 浏览器），默认必应。
+    var browserSearchEngine: BrowserSearchEngine
     /// 确认过"始终"的工具组（第 68 条）：询问卡上点过"所有对话始终允许"，或在设置里自己选了"始终"。
     /// 权限是"始终"但不在这里的（默认的代码执行、搜旧对话），第一次要用时也先问一次。
     var confirmedAlwaysToolGroups: Set<AdvancedTools.PermissionGroup>
@@ -3301,6 +3306,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         webSearchProbeMode: CapabilityProbeMode = .automatic,
         browserPermission: ToolPermissionLevel = .ask,
         browserSkippedAskCategories: Set<BrowserActionCategory> = [],
+        browserSearchEngine: BrowserSearchEngine = .bing,
         javaScriptPermission: ToolPermissionLevel = .always,
         conversationSearchPermission: ToolPermissionLevel = .always,
         userFilesPermission: ToolPermissionLevel = .ask,
@@ -3308,6 +3314,8 @@ struct AppSettings: Codable, Equatable, Sendable {
         fileWritePermission: ToolPermissionLevel = .ask,
         remindersPermission: ToolPermissionLevel = .ask,
         alarmsPermission: ToolPermissionLevel = .ask,
+        webDownloadPermission: ToolPermissionLevel = .ask,
+        webUploadPermission: ToolPermissionLevel = .ask,
         allConversationFilesAccessible: Bool = false,
         confirmedAlwaysToolGroups: Set<AdvancedTools.PermissionGroup> = [],
         homeScreen: HomeScreenSettings = .defaults
@@ -3339,6 +3347,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         self.webSearchProbeMode = webSearchProbeMode
         self.browserPermission = browserPermission
         self.browserSkippedAskCategories = browserSkippedAskCategories
+        self.browserSearchEngine = browserSearchEngine
         self.javaScriptPermission = javaScriptPermission
         self.conversationSearchPermission = conversationSearchPermission
         self.userFilesPermission = userFilesPermission
@@ -3346,6 +3355,8 @@ struct AppSettings: Codable, Equatable, Sendable {
         self.fileWritePermission = fileWritePermission
         self.remindersPermission = remindersPermission
         self.alarmsPermission = alarmsPermission
+        self.webDownloadPermission = webDownloadPermission
+        self.webUploadPermission = webUploadPermission
         self.allConversationFilesAccessible = allConversationFilesAccessible
         self.confirmedAlwaysToolGroups = confirmedAlwaysToolGroups
         self.homeScreen = homeScreen
@@ -3386,8 +3397,11 @@ struct AppSettings: Codable, Equatable, Sendable {
         case fileWritePermission
         case remindersPermission
         case alarmsPermission
+        case webDownloadPermission
+        case webUploadPermission
         case allConversationFilesAccessible
         case browserSkippedAskCategories
+        case browserSearchEngine
         case confirmedAlwaysToolGroups
         case homeScreen
     }
@@ -3437,8 +3451,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         fileWritePermission = try container.decodeIfPresent(ToolPermissionLevel.self, forKey: .fileWritePermission) ?? .ask
         remindersPermission = try container.decodeIfPresent(ToolPermissionLevel.self, forKey: .remindersPermission) ?? .ask
         alarmsPermission = try container.decodeIfPresent(ToolPermissionLevel.self, forKey: .alarmsPermission) ?? .ask
+        webDownloadPermission = try container.decodeIfPresent(ToolPermissionLevel.self, forKey: .webDownloadPermission) ?? .ask
+        webUploadPermission = try container.decodeIfPresent(ToolPermissionLevel.self, forKey: .webUploadPermission) ?? .ask
         allConversationFilesAccessible = try container.decodeIfPresent(Bool.self, forKey: .allConversationFilesAccessible) ?? false
         browserSkippedAskCategories = try container.decodeIfPresent(Set<BrowserActionCategory>.self, forKey: .browserSkippedAskCategories) ?? []
+        // 认不出的（以后版本加的搜索引擎）退回必应，不让整份设置读不出来。
+        browserSearchEngine = (try? container.decodeIfPresent(BrowserSearchEngine.self, forKey: .browserSearchEngine)) ?? .bing
         confirmedAlwaysToolGroups = try container.decodeIfPresent(Set<AdvancedTools.PermissionGroup>.self, forKey: .confirmedAlwaysToolGroups) ?? []
         homeScreen = try container.decodeIfPresent(HomeScreenSettings.self, forKey: .homeScreen) ?? .defaults
     }

@@ -8,6 +8,19 @@ enum ModelHistoryMessagePolicy {
         "工具调用次数过多，已停止。"
     ]
 
+    /// 发给模型的历史消息：用户和回答（正在写的不算）；出错、被打断的回答照样在，App 写的失败占位只去掉字，那条回答做过的工具照样带。
+    /// 第 183 条（11-14 用户："这个压缩不就应该是全都送进去吗 这样也省钱"）：压缩挑消息、算用量也用这一份，
+    /// 以前压缩跳过出错、被打断的回答，它们和它们的工具压不掉、每次照发。
+    static func historyMessages(in session: ChatSession) -> [ChatMessage] {
+        session.messages.compactMap { message in
+            guard (message.role == .user || message.role == .assistant) && !message.isStreaming else { return nil }
+            guard isFailurePlaceholder(message) else { return message }
+            var projected = message
+            projected.text = ""
+            return projected
+        }
+    }
+
     static func isFailurePlaceholder(_ message: ChatMessage) -> Bool {
         message.role == .assistant
             && appGeneratedFailurePlaceholders.contains(
@@ -449,13 +462,7 @@ struct ModelContextBuilder: Sendable {
     /// 第 104 条（10-29 用户："啥都别变了 就累加下去就行 反正有压缩兜底"）：历史原样发，回答正文不再夹工具记录文字；
     /// 做过的工具由 `historicalToolRounds` 逐批带上。App 写的失败占位不发，那条回答做过的工具照样带。
     private func eligibleMessages(in session: ChatSession) -> [ChatMessage] {
-        session.messages.compactMap { message in
-            guard (message.role == .user || message.role == .assistant) && !message.isStreaming else { return nil }
-            guard ModelHistoryMessagePolicy.isFailurePlaceholder(message) else { return message }
-            var projected = message
-            projected.text = ""
-            return projected
-        }
+        ModelHistoryMessagePolicy.historyMessages(in: session)
     }
 
     /// 以前每条回答做过的各批工具，按发给模型的样子（和那一轮里当时发的一样，结果后面的图也带着，第 125 条）。

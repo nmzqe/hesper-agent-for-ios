@@ -2,7 +2,7 @@
 // 就是模型正在用的那些 WKWebView 搬进来（WebBrowserTool.present），有地址栏（能随便换网址）、前进后退刷新、
 // "好了，交还"和"取消"；设置页"打开浏览器"也用它（mode = .free，按钮叫"完成"）；浏览器小窗点开全屏也用它
 // （mode = .watch，只有右上角"缩小"，模型照常用；模型这时停下等接手就原地换成接手模式，见 enterHandBack）。
-// 10-22 下午用户定"允许同时打开多个网页"：这个对话开着的网页都在顶上的切换条里（"p1 外网""p2 本地"），左右点着换；
+// 10-22 下午用户定"允许同时打开多个网页"：这个对话开着的网页都在顶上的切换条里（"p1 互联网""p2 局域网"），左右点着换；
 // 10-26 第 84 条（用户："直接模仿谷歌啥的在这个上面的网页条上加一个x号"）：切换条改成标签页，每格带 ×，只开一个网页也显示；
 // 同一条晚上（用户："就像谷歌一样显示就行""最好一个图标让人一眼能看到""可以一个ai一个鼠标"）：标签只写网页标题，
 // AI 正在用的那格前面一个"鼠标 + AI"图标，正看着它时网页四周一圈强调色；顶上那行"AI 正在浏览"去掉。
@@ -31,7 +31,7 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
         let sandboxTitle: String
         let webView: WKWebView
 
-        /// 标签上写的（第 84 条，照浏览器：不写 p1、外网 / 本地）：网页标题；还没有标题写站名，什么都没开写"空白页"。
+        /// 标签上写的（第 84 条，照浏览器：不写 p1、互联网 / 局域网）：网页标题；还没有标题写站名，什么都没开写"空白页"。
         @MainActor var title: String {
             if let title = webView.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { return title }
             if let host = webView.url?.host(), !host.isEmpty { return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host }
@@ -65,6 +65,10 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
     private let reasonLabel = UILabel()
     private let addressField = UITextField()
     private let pageStrip = UIStackView()
+    /// 第 187 条（11-13）：一个对话最多 6 个网页，一排放不下时网页条能左右滑；3 个以内照旧铺满。
+    private let pageStripScroll = UIScrollView()
+    private static let minimumPageTabWidth: CGFloat = 96
+    private var pageStripMinimumWidth: NSLayoutConstraint?
     private let backButton = UIButton(type: .system)
     private let forwardButton = UIButton(type: .system)
     private let reloadButton = UIButton(type: .system)
@@ -134,7 +138,11 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
         pageStrip.distribution = .fillEqually
         pageStrip.spacing = 4
         pageStrip.translatesAutoresizingMaskIntoConstraints = false
-        topBar.addSubview(pageStrip)
+        pageStripScroll.showsHorizontalScrollIndicator = false
+        pageStripScroll.alwaysBounceHorizontal = false
+        pageStripScroll.translatesAutoresizingMaskIntoConstraints = false
+        pageStripScroll.addSubview(pageStrip)
+        topBar.addSubview(pageStripScroll)
 
         reasonLabel.font = .preferredFont(forTextStyle: .footnote)
         reasonLabel.textColor = .secondaryLabel
@@ -173,9 +181,13 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
         stack.translatesAutoresizingMaskIntoConstraints = false
         bottomBar.addSubview(stack)
 
-        let switcherHeight = pageStrip.heightAnchor.constraint(equalToConstant: 0)
+        let switcherHeight = pageStripScroll.heightAnchor.constraint(equalToConstant: 0)
         self.switcherHeight = switcherHeight
-        let reasonTop = reasonLabel.topAnchor.constraint(equalTo: pageStrip.bottomAnchor,
+        let stripMinimumWidth = pageStrip.widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
+        self.pageStripMinimumWidth = stripMinimumWidth
+        let stripFillWidth = pageStrip.widthAnchor.constraint(equalTo: pageStripScroll.frameLayoutGuide.widthAnchor)
+        stripFillWidth.priority = .defaultLow
+        let reasonTop = reasonLabel.topAnchor.constraint(equalTo: pageStripScroll.bottomAnchor,
                                                          constant: (reasonLabel.text ?? "").isEmpty ? 0 : 6)
         self.reasonTop = reasonTop
         NSLayoutConstraint.activate([
@@ -192,10 +204,18 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
             addressField.trailingAnchor.constraint(equalTo: doneButton.leadingAnchor, constant: -10),
             addressField.centerYAnchor.constraint(equalTo: cancelButton.centerYAnchor),
             addressField.heightAnchor.constraint(equalToConstant: 34),
-            pageStrip.topAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: 6),
-            pageStrip.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 14),
-            pageStrip.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -14),
+            pageStripScroll.topAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: 6),
+            pageStripScroll.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 14),
+            pageStripScroll.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -14),
             switcherHeight,
+            pageStrip.topAnchor.constraint(equalTo: pageStripScroll.contentLayoutGuide.topAnchor),
+            pageStrip.bottomAnchor.constraint(equalTo: pageStripScroll.contentLayoutGuide.bottomAnchor),
+            pageStrip.leadingAnchor.constraint(equalTo: pageStripScroll.contentLayoutGuide.leadingAnchor),
+            pageStrip.trailingAnchor.constraint(equalTo: pageStripScroll.contentLayoutGuide.trailingAnchor),
+            pageStrip.heightAnchor.constraint(equalTo: pageStripScroll.frameLayoutGuide.heightAnchor),
+            pageStrip.widthAnchor.constraint(greaterThanOrEqualTo: pageStripScroll.frameLayoutGuide.widthAnchor),
+            stripMinimumWidth,
+            stripFillWidth,
             reasonLabel.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 14),
             reasonLabel.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -14),
             progressView.topAnchor.constraint(equalTo: reasonLabel.bottomAnchor, constant: 6),
@@ -276,7 +296,7 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
         view.bringSubviewToFront(aiBorder)
     }
 
-    /// 每个网页的标题变了就重排标签（最多 3 个，整排重建）。
+    /// 每个网页的标题变了就重排标签（一个对话最多 6 个，整排重建）。
     private func observeTitles() {
         titleObservations.forEach { $0.invalidate() }
         titleObservations = pages.map { page in
@@ -304,8 +324,16 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
                                                  onSelect: { [weak self] id in self?.select(pageID: id) },
                                                  onClose: { [weak self] id in self?.onClosePage?(id) }))
         }
-        pageStrip.isHidden = pages.isEmpty
+        pageStripScroll.isHidden = pages.isEmpty
         switcherHeight?.constant = pages.isEmpty ? 0 : 32
+        // 每格至少这么宽，放不下就能滑；滑到选中的那格。
+        pageStripMinimumWidth?.constant = CGFloat(pages.count) * Self.minimumPageTabWidth
+            + CGFloat(max(0, pages.count - 1)) * pageStrip.spacing
+        if let index = pages.firstIndex(where: { $0.id == selectedPageID }),
+           pageStrip.arrangedSubviews.indices.contains(index) {
+            pageStripScroll.layoutIfNeeded()
+            pageStripScroll.scrollRectToVisible(pageStrip.arrangedSubviews[index].frame, animated: false)
+        }
     }
 
     /// 把选中的网页摆进界面（旧的拿掉），地址栏、前进后退跟着换。
@@ -354,7 +382,7 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
             cancelButton.setTitle("取消", for: .normal)
             doneButton.setTitle("完成", for: .normal)
             doneButton.setImage(nil, for: .normal)
-            reasonLabel.text = "在这里登录，所有对话共用；AI 拿不到你的密码。外网和本地分开登。"
+            reasonLabel.text = "在这里登录，所有对话共用；AI 拿不到你的密码。互联网和局域网分开登。"
         case .watch:
             cancelButton.isHidden = true
             doneButton.setTitle("缩小", for: .normal)

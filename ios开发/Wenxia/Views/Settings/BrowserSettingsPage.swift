@@ -1,7 +1,7 @@
 // 2026-10-21（问题清单第 52 条，浏览器"你来接手"）：设置里的"浏览器"页。
 // 能直接打开浏览器（先登录各网站）、看哪些网站存着登录数据、按站点清 / 全部清、
 // 把选过"这一类以后不再问"的动作改回询问、清掉"发过的地址"记录。
-// 10-22 下午用户定分两个沙箱：外网、本地（家里设备）的登录数据分开列、分开清。
+// 10-22 下午用户定分两个沙箱：互联网、局域网（家里设备）的登录数据分开列、分开清（11-14 用户：不再说内网外网，改叫局域网和互联网）。
 
 import SwiftUI
 import WebKit
@@ -22,7 +22,21 @@ struct BrowserSettingsPage: View {
                     Label("打开浏览器", systemImage: "safari")
                 }
             } footer: {
-                Text("在这里先登录各网站，所有对话共用。顶上能切“外网”和“本地”，家里的设备在“本地”登。AI 拿不到你的密码和 cookie；密码、付款、验证码都由你自己输。")
+                Text("在这里先登录各网站，所有对话共用。顶上能切“互联网”和“局域网”，家里的设备在“局域网”登。AI 拿不到你的密码和 cookie；密码、付款、验证码都由你自己输。")
+            }
+
+            // 第 186 条（11-14 用户："能不能加入一个设置 模型可以选择搜索引擎 反正safari可以选择"）。
+            Section {
+                Picker("搜索引擎", selection: Binding(
+                    get: { store.settings.browserSearchEngine },
+                    set: { store.updateBrowserSearchEngine($0) }
+                )) {
+                    ForEach(BrowserSearchEngine.allCases) { engine in
+                        Text(engine.title).tag(engine)
+                    }
+                }
+            } footer: {
+                Text("AI 上网搜索时先用这一家；搜不到时它可能自己换别家再搜。谷歌要能连上才能用。")
             }
 
             ForEach(WebBrowserPolicy.BrowserSandbox.allCases, id: \.self) { sandbox in
@@ -57,11 +71,11 @@ struct BrowserSettingsPage: View {
                         }
                     }
                 } header: {
-                    Text(sandbox == .external ? "外网沙箱：存着登录数据的网站" : "本地沙箱：存着登录数据的设备")
+                    Text(sandbox == .external ? "互联网沙箱：存着登录数据的网站" : "局域网沙箱：存着登录数据的设备")
                 } footer: {
                     Text(sandbox == .external
                          ? "普通网站和公网 IP 在这边。清除会退出这个网站的登录。邮箱网站的网页缓存用完会自动清掉，只留登录。"
-                         : "localhost、192.168.x 这类内网地址、.local 这类本地名字在这边，和外网互相看不到。清除会退出这个设备的登录。")
+                         : "localhost、192.168.x 这类局域网地址、.local 这类名字在这边，和互联网那边互相看不到。清除会退出这个设备的登录。")
                 }
             }
 
@@ -106,7 +120,7 @@ struct BrowserSettingsPage: View {
         .navigationTitle("浏览器")
         .navigationBarTitleDisplayMode(.inline)
         .task { await reloadSites() }
-        .confirmationDialog(confirmingClearAll == .local ? "清除本地沙箱里所有设备的登录数据？" : "清除外网沙箱里所有网站的登录数据？",
+        .confirmationDialog(confirmingClearAll == .local ? "清除局域网沙箱里所有设备的登录数据？" : "清除互联网沙箱里所有网站的登录数据？",
                             isPresented: Binding(get: { confirmingClearAll != nil }, set: { if !$0 { confirmingClearAll = nil } }), titleVisibility: .visible) {
             Button("全部清除", role: .destructive) {
                 let sandbox = confirmingClearAll ?? .external
@@ -117,7 +131,7 @@ struct BrowserSettingsPage: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text(confirmingClearAll == .local ? "这边的设备都会退出登录；外网那边不动。" : "这边的网站都会退出登录；本地那边不动。")
+            Text(confirmingClearAll == .local ? "这边的设备都会退出登录；互联网那边不动。" : "这边的网站都会退出登录；局域网那边不动。")
         }
     }
 

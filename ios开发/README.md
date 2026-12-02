@@ -1,5 +1,9 @@
 # Hesper iOS（开发版）
 
+> **2026-11-13 · 第 178 条：GitHub 私有仓库已通过网页上传，440 个文件回下载核验一致；App 代码未改。** 见 [RESULTS](tests/results/20261113-github-private/RESULTS.md)。
+
+> **2026-11-12 02:10 已装机（主力手机，开发版 1.0（6）；发布版 1.0（6）02:14 已上传）·去掉 OpenAI 后台模式、"切到后台"只认真进后台、流式超时 3 分钟（问题清单第 179 条）**：`ResponsesAPIClient.swift`、`HTTPTransport.swift` 恢复成 11-11 22:55 加后台模式之前那份；`ChatStore` 到点不再 `park`，`appIsActive` / `lastInactiveAt` 换成 `appIsInBackground` / `lastInBackgroundAt`（`ContentView` 传 `scenePhase == .background`）；`HTTPTransport.streamIdleTimeout = 180`（请求和会话都设），超时仍是 `URLError(.timedOut)`、只换那句话；聊天页"正在接上回答"、设置"OpenAI 后台模式"、帮助和隐私政策那段去掉（同意版本仍 3）。回归准备脚本 HTTPTransport 锚点两种写法都接。回归四组全跑，12 项思考框旧问题没过（第 181 条，测试要清 `reasoning.expandsNewThinking`、分块期望跟上 780）。证据 [RESULTS](tests/results/20261112-release-1.0-6/RESULTS.md)。
+>
 > **2026-11-12 01:15 已装机（主力手机，只装开发版）·开发版加回定位保活（问题清单第 180 条）**：`Wenxia/Info-Dev.plist`（Debug 配置专用，多了后台定位和定位说明；Release 仍用 `Info.plist`，两份的其他键要一起改）；`AnswerBackgroundRun` 的定位保活全在 `#if DEBUG` 里（`willResignActive` 开、`didBecomeActive` / 全部写完关，UserDefaults `dev.locationKeepAlive` 默认开，`covers(_:)` 商店版恒 false）；`ChatStore.beginSendBackgroundTask` 到点先看 `covers`；设置"后台与提醒"最上面 `#if DEBUG` 开关。Release 另编核对没有定位；回归测试两项跟着改，回归副本只编译成功、没跑。证据 [RESULTS](tests/results/20261112-dev-location-keepalive/RESULTS.md)。
 >
 > **2026-11-11 23:40 已装机（主力手机，开发版 1.0（5））；发布版 1.0（5）已打包、没上传·补改 App 内帮助、回归测试跟上（问题清单第 173 条）**：`Resources/Help/faq.md` 去掉"定位保活"、三份协议，补"回答时屏幕不锁"、OpenAI 后台模式、图片"强制发送"；`tests/StreamingInteractionRegression.swift` 31 处跟上（后台模式、定位都没有，后台与提醒页，两份协议、同意版本 3，压缩不再保活，图片自动探测认单个模型的选择、强制发送）；`scripts/prepare-streaming-regressions.mjs` 两处锚点跟上 11-10 的思考框改动；`scripts/install-ios-device.sh` 的 `JOBS` 默认 0；`CURRENT_PROJECT_VERSION` = 5（1.0（4）打了包没上传，快照不覆盖所以加一）。回归副本只编译成功、没跑。证据 [RESULTS](tests/results/20261111-release-1.0-5/RESULTS.md)。
@@ -18,11 +22,9 @@
 >
 > **2026-11-03 18:12 已装机（主力手机）·工具行留说明、工具详情只给简单结果（问题清单第 167 条①、第 168 条）**：第 167 条①：`BrowserActivityRun.finishedLineText`（最后一个写了说明的那步，没有才 `toolSummaryText`）、`explanationStep`、`lineID`，`ToolActivityLine` 正在做和做完写说明走同一分支、身份不变；`chromeRevision` → `chrome-13`。第 168 条：`ToolFailureText.reason`（`Services/ToolCalling.swift`）按错误代码给一句失败原因，状态那行和浏览器详情都用它；`ToolStepDescriber` 结果只给跑代码的返回值、打印、报错（删了 `modelOnlyResultKeys`）；`BrowserStepDescriber.withoutToolHints` 去掉提示里点了工具名、参数名的半句。发给模型的结果、提示词没动。两台全套 1177 / 27 / 167 / 78。UUID `111CC00A-29A4-3BAD-981E-AAFF0A3F7710`，见 [RESULTS](tests/results/20261103-tool-line-results/RESULTS.md)。
 >
-> **2026-11-03 17:11 已装机（主力手机）·重试报错一行、工具详情不露提示、多张 SVG 不空一片（问题清单第 164、165、166 条）**：第 164 条：`APIError.retryNote(for:)` 出 `RetryErrorNote`（一行"error code: 代码 · 一句报错"+ 原始报错），`AssistantStatusPhase.retrying` 带它，`MessageBubble` 的 `RetryErrorLine`（`ViewThatFits`，放不下截断加 ⓘ 弹"详细报错"）；自动重试失败不再存版本（`recordFailedAttempt`、`insertFailedAttemptVariant` 删了）。第 165 条：`ToolStepDescriber.modelOnlyResultKeys` 去掉结果里写给模型的键。第 166 条：`JSWidgetStore` 截图按字节记账（每对话 150MB，按 `cardOrder` 扔离最近上屏 4 张最远的，最底下两屏不扔，切走 / 后台 / 内存警告只留这些），后台读图解码；`JSWidgetCard` 框一直留着、没图 0.12 秒后转圈、读好淡入、失败的再出现时重排；可交互卡片页面进程被杀盖回截图；打开对话时底下两屏的图在加载画面里读好；行高钥匙带卡片大小、估高按每张 300。新回归组 `widgetGap`。两台全套 1176 / 27 / 167 / 78。UUID `12036FCD-5122-32D1-8F24-5E8705C47C1E`，见 [RESULTS](tests/results/20261103-retry-error-line/RESULTS.md)。
->
 > 更早的批次说明见 [批次记录.md](批次记录.md)（2026-10-24 搬过去）。
 >
-> **本目录入口**：交付状态与近期批次索引看根 [README.md](../文档/README.md#交付状态)；SSE／呈现／滚动的当前技术约定看 [流式显示技术约定.md](../文档/流式显示技术约定.md#当前技术约定)；仓库规则看 [AGENTS.md](../文档/AGENTS.md)。每批的构建、回归、安装、启动证据在 [tests/results/](tests/results/) 对应目录，更早的日期叙述已收进根目录 [更新记录.md](../文档/更新记录.md)（冷存档）。
+> **本目录入口**：交付状态与近期批次索引看根 [README.md](../文档/README.md#交付状态)；SSE／呈现／滚动的当前技术约定看 [流式显示技术约定.md](../文档/流式显示技术约定.md#当前技术约定)；仓库规则看 [AGENTS.md](../文档/AGENTS.md)。每批的构建、回归、安装、启动证据在 [tests/results/](tests/results) 对应目录，更早的日期叙述已收进根目录 [更新记录.md](../文档/更新记录.md)（冷存档）。
 >
 
 这是 Hesper（曾用名开发测试、问匣）的 iOS 开发版客户端，使用 SwiftUI 开发。功能设计和协议行为是安卓版本对齐的主要参考。当前工程 Bundle ID 是 `local.wenxia.app`，Xcode 安装显示名和 App 内主标题都是“开发测试”。
@@ -206,7 +208,7 @@ ChatStore
 | 默认 iOS 真机 | `<设备名>`，Xcode id `<设备 UDID>`，CoreDevice id `<CoreDevice ID>` |
 | 安卓版工程 | `<项目根目录>/安卓开发/` |
 
-iOS 不使用 `<项目目录>/安卓开发环境/`。安卓工具链和 iOS 工具链互不影响。
+iOS 不使用 `<旧项目根目录>/安卓开发环境/`。安卓工具链和 iOS 工具链互不影响。
 
 ## 打开和运行
 
@@ -468,7 +470,7 @@ DashScope 额外按请求格式分开：
 - `qwen3.5-omni-plus` 当前属于 Chat Completions 兼容方式模型，不伪装成 DashScope 多模态生成格式的型号；`qwen-omni-turbo` 则保留多模态端点资料。
 - 图片附件、模型列表模态字段和上下文资料都不能自动改变请求格式或端点。
 
-（此处涉及个人、账号、备案或凭据信息，开源版删去）
+Debug 运行时，应用只接受按配置 UUID 显式绑定的开发 Key。变量名格式为 `WENXIA_API_KEY_<CONFIGURATION_UUID_WITH_UNDERSCORES>`；配置名称、模型名称、Base URL 和 `QWEN_API_KEY` 等服务商通用变量都不会触发自动导入。写入前会保留已有 Keychain 值；同一 UUID 的多个来源出现不同值时直接跳过。模拟器配合 `scripts/run-ios-sim.sh` 可以在 Mac 用户目录的固定 Qwen/Codex/Claude 文件中查找同名 UUID 绑定；真机不能直接读取这些 Mac 文件，因此默认仍以设备 Keychain 或设置页手动输入为准。该机制只存在于 Debug，不会读取根目录 `url apikey.md`。
 
 ## 注意事项
 

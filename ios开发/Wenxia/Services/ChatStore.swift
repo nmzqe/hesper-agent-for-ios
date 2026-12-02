@@ -75,7 +75,7 @@ final class ChatStore: ObservableObject {
         let title: String
         /// 下面的说明：模型给用户的话 / 收件地址 / 这条规则的提示；可以为空。
         let message: String
-        /// 醒目提示（10-22 下午用户定）：这次对话用过本地沙箱之后，在外网网页上的询问都加一行"AI 打开过内网页面，请核实"。
+        /// 醒目提示（10-22 下午用户定）：这次对话用过局域网沙箱之后，在互联网网页上的询问都加一行"AI 打开过局域网页面，请核实"。
         var warning: String? = nil
         /// 询问卡的大标题，一句问话（10-22 晚改成 Claude 问答卡的样子）；空着就用 title。
         var question: String = ""
@@ -116,7 +116,7 @@ final class ChatStore: ObservableObject {
     private var userAskNotes: [String: String] = [:]
     @Published private(set) var pendingToolPermission: PendingToolPermission?
     private var pendingToolPermissionContinuation: CheckedContinuation<ToolPermissionAnswer, Never>?
-    /// 这次对话里用过本地沙箱之后，开外网网页已经再问过一次的对话（10-22 下午用户定；不落盘）。
+    /// 这次对话里用过局域网沙箱之后，开互联网网页已经再问过一次的对话（10-22 下午用户定；不落盘）。
     private var externalAskedAfterLocal: Set<UUID> = []
     /// 这次对话里点过"始终允许"的工具组（不落盘：换对话、重开 App 都重新问）。
     private var conversationAllowedToolGroups: [UUID: Set<AdvancedTools.PermissionGroup>] = [:]
@@ -147,6 +147,9 @@ final class ChatStore: ObservableObject {
         var createdAt = Date()
     }
     @Published private(set) var compactionNotices: [UUID: CompactionNotice] = [:]
+    /// 第 183 条（11-13）：一轮回答中途每调完一批工具算一次的上下文数（键是正在写的那条回答）。
+    /// 右上角在回答没写完时用它；回答被停、被打断、出错时记到那条回答上，写完就丢。只在内存里。
+    @Published private(set) var liveContextTokens: [UUID: Int] = [:]
     @Published var memoryStatusMessage: String?
     @Published var isUpdatingMemory = false
     @Published private(set) var persistentMemories: [PersistentMemoryItem] = []
@@ -3039,6 +3042,7 @@ final class ChatStore: ObservableObject {
         }
         var session = sessions[location.sessionIndex]
         var message = session.messages[location.messageIndex]
+        liveContextTokens.removeValue(forKey: checkpoint.assistantID)
         message.isStreaming = false
         message.statusText = ""
         message.errorDescription = nil
@@ -3063,10 +3067,6 @@ final class ChatStore: ObservableObject {
         markFirstResponseCompletedSuccessfully(
             assistantID: checkpoint.assistantID,
             in: &session
-        )
-        _ = applyPendingAutomaticTitleIfReady(
-            to: &session,
-            completedAssistantID: checkpoint.assistantID
         )
         touchSession(&session)
         sessions[location.sessionIndex] = session
@@ -3137,6 +3137,7 @@ final class ChatStore: ObservableObject {
                 break
             }
         }
+        recordLiveContextTokens(into: &message)
         message.isStreaming = false
         message.statusText = ""
         message.errorDescription = "执行已中断。"
@@ -3156,6 +3157,7 @@ final class ChatStore: ObservableObject {
         var session = sessions[location.sessionIndex]
         var message = session.messages[location.messageIndex]
         failRunningToolProcessSegments(in: &message)
+        recordLiveContextTokens(into: &message)
         message.isStreaming = false
         message.statusText = ""
         message.completedAt = Date()
@@ -3493,17 +3495,35 @@ final class ChatStore: ObservableObject {
             return
         }
         activeSendIDs.removeValue(forKey: sessionID)
-        activeSendAssistantMessageIDs.removeValue(forKey: sessionID)
+        let finishedAssistantID = activeSendAssistantMessageIDs.removeValue(forKey: sessionID)
         activeInterruptedToolRecoveryGenerationIDs.removeValue(forKey: sessionID)
         sendTasks.removeValue(forKey: sessionID)
         sendingSessionIDs.remove(sessionID)
         endSendBackgroundTask(for: sessionID, sendID: sendID)
+        // 第 183 条：第一条回答结束（写完、停下、打断、出错），存着的自动标题这时用上；下面写完的通知也带上它。
+        commitPendingAutomaticTitleIfReady(for: sessionID)
         // 第 138 条：这个对话写完了（开着提醒、App 在后台时发通知）；都写完了，屏幕恢复自动锁定。
         AnswerBackgroundRun.shared.end(sessionID: sessionID, title: sessions.first { $0.id == sessionID }?.title ?? "")
         // 回答结束：浏览器小窗自动缩成小圆点（第 52 条）。
         BrowserLiveWindow.shared.answerDidFinish(sessionID: sessionID)
         // 第 118 条：扣着的图放出来，只剩最后一版。
-        JSWidgetStore.shared.answerDidFinish(sessionID: sessionID)
+        // 第 183 条（11-14 用户："没有正常结束 包括手动暂停 不要突然出现svg"）：只有正常写完的回答放出来；停下、中断、出错的不放。
+        JSWidgetStore.shared.answerDidFinish(sessionID: sessionID,
+                                             finishedCallIDs: finishedWidgetCallIDs(sessionID: sessionID, assistantID: finishedAssistantID))
+    }
+
+    /// 第 183 条：这条回答正常写完（不在写、没出错）时，它调过的 run_javascript（按回答里显示的那几步，和聊天里出卡片用的同一份）；
+    /// 不是正常写完就是空的。点停止时这里先于消息改状态被叫（消息还在写），算没写完。
+    private func finishedWidgetCallIDs(sessionID: UUID, assistantID: UUID?) -> Set<String> {
+        guard let assistantID, let location = messageLocation(id: assistantID),
+              sessions[location.sessionIndex].id == sessionID else {
+            return []
+        }
+        let message = sessions[location.sessionIndex].messages[location.messageIndex]
+        guard !message.isStreaming, message.errorDescription == nil else { return [] }
+        return Set(message.processSegments
+            .filter { $0.kind == .toolActivity && $0.toolName == ToolDefinition.runJavaScript.name }
+            .compactMap(\.toolCallID))
     }
 
     func cancelSend() {
@@ -3637,6 +3657,7 @@ final class ChatStore: ObservableObject {
                     text: message.text, reasoningText: message.reasoningText)
             }
             failRunningToolProcessSegments(in: &message)
+            recordLiveContextTokens(into: &message)
             let hasPublishedText = !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if !hasPublishedText {
                 message.text = "请求已取消"
@@ -4017,6 +4038,12 @@ final class ChatStore: ObservableObject {
         persist()
     }
 
+    /// 设置 → 浏览器：AI 搜索用哪家（第 186 条）。
+    func updateBrowserSearchEngine(_ engine: BrowserSearchEngine) {
+        settings.browserSearchEngine = engine
+        persist()
+    }
+
     /// 设置页：把某一类危险动作改回询问（或再次跳过）。
     func updateBrowserSkippedCategory(_ category: BrowserActionCategory, skipped: Bool) {
         if skipped { settings.browserSkippedAskCategories.insert(category) } else { settings.browserSkippedAskCategories.remove(category) }
@@ -4089,7 +4116,8 @@ final class ChatStore: ObservableObject {
             sessionID: sessionID,
             toolCallID: toolCall.id,
             assistantID: assistantID,
-            imagesAllowed: allowedToolNames.contains(ToolDefinition.webPageScreenshot.name)
+            imagesAllowed: allowedToolNames.contains(ToolDefinition.webPageScreenshot.name),
+            searchEngine: settings.browserSearchEngine
         )
         // 浏览器小窗（第 52 条）：模型一用浏览器就浮出来，下面一行写它正在做什么。
         let text = toolCall.normalizedStringArgument(named: "user_message", limit: 120)
@@ -4131,9 +4159,10 @@ final class ChatStore: ObservableObject {
               !(toolCall.name == ToolDefinition.listFiles.name && !settings.allConversationFilesAccessible) else {
             return true
         }
-        // 10-22 下午用户定：这次对话用过本地沙箱之后，外网网页上的询问都加一行醒目提示；下一次开外网网页先再问一次
+        // 10-22 下午用户定：这次对话用过局域网沙箱之后，互联网网页上的询问都加一行醒目提示；下一次开互联网网页先再问一次
         // （就算权限是"始终"或点过"始终允许"），用户这次再点"始终允许"才不再问。
-        let warning = group == .browser
+        // 第 184 条：往互联网网页上传文件也一样提醒（下载是拿进来，不带出去，也照样提醒一声）。
+        let warning = group == .browser || group == .webDownload || group == .webUpload
             ? WebBrowserTool.shared.localUseWarning(sessionID: sessionID, sandbox: WebBrowserTool.shared.sandbox(for: toolCall, sessionID: sessionID))
             : nil
         let forcedAfterLocal = toolCall.name == ToolDefinition.openWebPage.name && warning != nil && !externalAskedAfterLocal.contains(sessionID)
@@ -6574,6 +6603,7 @@ final class ChatStore: ObservableObject {
                     lastResult: result,
                     configuration: configurationSnapshot
                 )
+                liveContextTokens[assistantID] = usage
                 let window = configurationSnapshot.effectiveContextWindowTokens
                 switch compactionGate.decide(
                     usage: usage,
@@ -6595,6 +6625,8 @@ final class ChatStore: ObservableObject {
                     ) {
                     case true?:
                         compactionGate.didCompact()
+                        // 压完了，中途那个数作废，右上角改按压缩后的算。
+                        liveContextTokens.removeValue(forKey: assistantID)
                         // 服务端上下文链里还是压缩前的全文：之后从本地摘要接着发。
                         loopPreviousResponseID = nil
                     case false?:
@@ -8332,8 +8364,9 @@ final class ChatStore: ObservableObject {
            let object = decodedToolResult(result.content) {
             message.processSegments[segmentIndex].askedQuestions = UserQuestionTool.askedQuestions(toolCall, result: object)
         }
-        // 第 81 条：写了文件的那一段存下写了哪些，聊天里挂文件卡片。
-        if toolCall.name == ToolDefinition.writeFile.name || toolCall.name == ToolDefinition.processFiles.name,
+        // 第 81 条：写了文件的那一段存下写了哪些，聊天里挂文件卡片（第 184 条：网页下载存进来的也挂）。
+        if toolCall.name == ToolDefinition.writeFile.name || toolCall.name == ToolDefinition.processFiles.name
+            || toolCall.name == ToolDefinition.webPageDownload.name,
            statusOverride == nil, outcome.status == .completed,
            let object = decodedToolResult(result.content) {
             let paths = ConversationFileTool.writtenPaths(object)
@@ -8897,6 +8930,7 @@ final class ChatStore: ObservableObject {
     private func updateAssistantResult(id: UUID, result: ClientResult) {
         guard !isStorageInterruptedGeneration(assistantID: id) else { return }
         streamingUpdateState.removeValue(forKey: id)
+        liveContextTokens.removeValue(forKey: id)
         streamingPersistenceSnapshots[id] = StreamingPersistenceSnapshot(
             text: result.text,
             reasoningText: result.reasoningText
@@ -8918,6 +8952,14 @@ final class ChatStore: ObservableObject {
         sessions[location.sessionIndex] = session
     }
 
+    /// 第 183 条（11-13）：回答没正常写完（停了、断了、出错）时，把中途最后算到的上下文数记在这条回答上，右上角之后按它算。
+    private func recordLiveContextTokens(into message: inout ChatMessage) {
+        guard let live = liveContextTokens.removeValue(forKey: message.id) else { return }
+        if message.contextTokenCount == nil {
+            message.contextTokenCount = live
+        }
+    }
+
     private func finishAssistantMessage(
         id: UUID,
         responseID: String?,
@@ -8929,6 +8971,7 @@ final class ChatStore: ObservableObject {
     ) {
         guard !isStorageInterruptedGeneration(assistantID: id) else { return }
         streamingUpdateState.removeValue(forKey: id)
+        liveContextTokens.removeValue(forKey: id)
         guard let location = messageLocation(id: id) else {
             return
         }
@@ -8954,10 +8997,6 @@ final class ChatStore: ObservableObject {
         markFirstResponseCompletedSuccessfully(
             assistantID: id,
             in: &session
-        )
-        _ = applyPendingAutomaticTitleIfReady(
-            to: &session,
-            completedAssistantID: id
         )
         touchSession(&session)
         sessions[location.sessionIndex] = session
@@ -9067,20 +9106,19 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    /// 第 183 条（11-13，用户："如果已经有标题了 就自动加上"；又："如果中断了就停下 没有中断就回答结束出现"）：
+    /// 第一条回答还在写时标题先存着，回答结束（写完、被停下、被打断、出错都算）时用上（`finishSendOperation`）；
+    /// 回答结束后才生成好的，生成好就用上。不再等第一条回答成功（以前回答被打断的对话一直没标题）。开 App 时存着没用上的也补上。
     @discardableResult
-    private func applyPendingAutomaticTitleIfReady(
-        to session: inout ChatSession,
-        completedAssistantID: UUID? = nil
-    ) -> Bool {
+    private func applyPendingAutomaticTitleIfReady(to session: inout ChatSession) -> Bool {
         let candidate = session.pendingAutomaticTitle?
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstAnswerID = session.messages.first { $0.role == .assistant }?.id
         guard session.titleGenerationState == .pending,
               session.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              session.firstResponseCompletedSuccessfully,
               let candidate,
               !candidate.isEmpty,
-              let turn = firstConversationTurnForTitle(in: session),
-              completedAssistantID == nil || turn.assistant.id == completedAssistantID else {
+              firstAnswerID == nil || activeSendAssistantMessageIDs[session.id] != firstAnswerID else {
             return false
         }
         session.title = candidate
@@ -9108,32 +9146,6 @@ final class ChatStore: ObservableObject {
             return
         }
         session.firstResponseCompletedSuccessfully = true
-    }
-
-    private func firstConversationTurnForTitle(
-        in session: ChatSession
-    ) -> (user: ChatMessage, assistant: ChatMessage)? {
-        let conversationMessages = session.messages.filter {
-            $0.role == .user || $0.role == .assistant
-        }
-        guard let firstMessage = conversationMessages.first,
-              firstMessage.role == .user,
-              let assistant = conversationMessages.dropFirst().first(where: {
-                  $0.role == .assistant
-              }),
-              assistant.completedAt != nil,
-              assistant.errorDescription == nil else {
-            return nil
-        }
-        let assistantText = assistant.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let assistantReasoning = assistant.reasoningText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !assistantText.isEmpty
-                || !assistantReasoning.isEmpty
-                || assistant.imageURL != nil
-                || assistant.imageDataURL != nil else {
-            return nil
-        }
-        return (firstMessage, assistant)
     }
 
     private func schedulePendingAutomaticTitlesAfterLaunch() {
@@ -9375,6 +9387,7 @@ final class ChatStore: ObservableObject {
         session.messages[location.messageIndex].isStreaming = false
         session.messages[location.messageIndex].statusText = ""
         failRunningToolProcessSegments(in: &session.messages[location.messageIndex])
+        recordLiveContextTokens(into: &session.messages[location.messageIndex])
         session.messages[location.messageIndex].errorDescription = message
         session.messages[location.messageIndex].errorDetails = errorDetails
         session.messages[location.messageIndex].completedAt = Date()
@@ -9419,6 +9432,7 @@ final class ChatStore: ObservableObject {
             ? "请求失败"
             : resolvedText
         session.messages[location.messageIndex].reasoningText = resolvedReasoning
+        recordLiveContextTokens(into: &session.messages[location.messageIndex])
         session.messages[location.messageIndex].isStreaming = false
         session.messages[location.messageIndex].statusText = ""
         session.messages[location.messageIndex].errorDescription = failure.errorDescription
@@ -9649,6 +9663,7 @@ final class ChatStore: ObservableObject {
                 && trimmedResolvedText != "请求失败"
         )
         session.messages[location.messageIndex].reasoningText = resolvedReasoning
+        recordLiveContextTokens(into: &session.messages[location.messageIndex])
         switch reason {
         case .background:
             if !hasGeneratedText {
@@ -10257,16 +10272,9 @@ final class ChatStore: ObservableObject {
         session.previousResponseID = nil
 
         // If the normal completion callback won a very narrow MainActor race,
-        // undo only its automatic-title success. Preserve the generated title
-        // as a hidden candidate so a later successful retry can still use it.
+        // undo its first-response mark. 第 183 条起自动标题不看回答成没成功，已用上的标题不撤。
         if firstResponseTitleGenerationAssistantIDs.contains(assistantID) {
             session.firstResponseCompletedSuccessfully = false
-            if session.titleGenerationState == .generated,
-               !session.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                session.pendingAutomaticTitle = session.title
-                session.title = ""
-                session.titleGenerationState = .pending
-            }
         }
 
         touchSession(&session)

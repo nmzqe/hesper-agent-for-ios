@@ -187,3 +187,47 @@ struct HelpFAQ {
         self.groups = groups
     }
 }
+
+/// 第 189 条（11-14 用户："设置里面加一个更新日志 和 版本号 现在发布的是1.0 后面每次发布新的都要写更新了哪些"）：
+/// 原文在 App 包 Help/changelog.md。`## ` 是版本号（新的在上），下面到下一个 `## ` 是这一版改了什么（写法同协议原文）。
+/// 发版时在最上面加一版，版本号和工程的 MARKETING_VERSION 一样（回归核对第一版就是 App 自己的版本号）。
+struct ReleaseChangelog {
+    struct Entry: Identifiable, Hashable {
+        let version: String
+        let notes: String
+        var id: String { version }
+    }
+
+    let entries: [Entry]
+
+    static let shared = ReleaseChangelog(text: {
+        guard let url = Bundle.main.url(forResource: "changelog", withExtension: "md", subdirectory: "Help"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else {
+            return ""
+        }
+        return text
+    }())
+
+    init(text: String) {
+        var entries: [Entry] = []
+        var version: String?
+        var notes: [String] = []
+        func close() {
+            if let version {
+                entries.append(Entry(version: version, notes: notes.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+            version = nil
+            notes = []
+        }
+        for line in text.components(separatedBy: "\n") {
+            if line.hasPrefix("## ") {
+                close()
+                version = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+            } else if version != nil {
+                notes.append(line)
+            }
+        }
+        close()
+        self.entries = entries
+    }
+}

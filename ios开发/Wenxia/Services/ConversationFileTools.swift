@@ -879,7 +879,7 @@ enum ConversationFileTool {
             "rules": "〔文件技能·使用规则（App 给的）〕\n\(ToolDefinition.fileSkillRules)\n〔文件技能结束〕",
             "folder_id": ConversationFiles.folderID(for: sessionID),
             "files": files.prefix(maxListedFiles).map {
-                "\($0.name)（\(ByteCountFormatter.string(fromByteCount: Int64($0.byteCount), countStyle: .file))，\($0.source == .user ? "用户放的" : "你写的")）"
+                "\($0.name)（\(ByteCountFormatter.string(fromByteCount: Int64($0.byteCount), countStyle: .file))，\($0.source == .user ? "用户放的" : $0.source == .web ? "从网页下载的" : "你写的")）"
             }
         ]
         if !folders.isEmpty { payload["folders"] = folders }

@@ -140,6 +140,34 @@ final class JavaScriptSandbox: NSObject {
         CGSize(width: min(max(minWidth, width), maxWidth), height: min(max(minHeight, height), maxHeight))
     }
 
+    /// 截图一共最多等这么久（第 183 条，11-14 用户定 20 秒）。
+    static let snapshotTimeout: TimeInterval = 20
+    static let snapshotTimeoutMessage = "截图 20 秒没出来，这次没有截图；self_check 照常做了。"
+    static let backgroundSnapshotMessage = "App 在后台，系统不画画面，这次没截到图；self_check 照常做了。先按自查和日志判断，别为了看图反复重画；卡片的图等用户回到 App 时补上。"
+
+    /// 后台直接截出来的图是不是一片纯色（空白）：缩成 24×24 看每个像素和左上角差多少，都差不到 3 就算空白。
+    static func isBlank(_ image: UIImage) -> Bool {
+        let side = 24
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn: Bool = pixels.withUnsafeMutableBytes { buffer in
+            guard let cgImage = image.cgImage,
+                  let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return true }
+        let first = Array(pixels[0..<4])
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            for channel in 0..<4 where abs(Int(pixels[index + channel]) - Int(first[channel])) >= 3 {
+                return false
+            }
+        }
+        return true
+    }
+
     /// 代码跑完后最多再等这么久让页面稳定；改过大小后再等的上限。
     static let settleBudget: TimeInterval = 2.5
     static let resettleBudget: TimeInterval = 1.0
@@ -717,16 +745,36 @@ final class JavaScriptSandbox: NSObject {
             configuration.rect = CGRect(origin: .zero, size: pageSize)
             // 截图按卡片显示的宽度存（第 78 条⑤）：比卡片宽的页面在卡片里本来就缩小显示，存原尺寸白占内存。
             configuration.snapshotWidth = NSNumber(value: Double(min(pageSize.width, Self.chatCardWidth())))
-            configuration.afterScreenUpdates = true
+            // 第 183 条（11-14 用户："拍不了就继续干 别干等着 还有放宽到20s"）：截图一共最多等 20 秒，原来没有上限——
+            // App 在后台时系统不画画面，"等画面更新再截"会一直等到用户回来（手机上那段 3D 对话等过 4～7 分钟）。
+            // 在后台不等画面更新、直接截一张；截出来一片纯色（空白）就算没截到，接着往下走，卡片的图等回到前台再补。
+            let deadline = CACurrentMediaTime() + Self.snapshotTimeout
             for attempt in 0..<3 {
-                do {
-                    runResult.snapshot = try await webView.takeSnapshot(configuration: configuration)
+                let active = UIApplication.shared.applicationState == .active
+                configuration.afterScreenUpdates = active
+                let remaining = deadline - CACurrentMediaTime()
+                guard remaining > 0 else {
+                    runResult.snapshotError = Self.snapshotTimeoutMessage
+                    break
+                }
+                let outcome = await Self.withTimeout(seconds: remaining) { finish in
+                    webView.takeSnapshot(with: configuration) { image, _ in finish(image) }
+                }
+                if case let .finished(image?) = outcome, active || !Self.isBlank(image) {
+                    runResult.snapshot = image
                     runResult.snapshotError = nil
                     break
-                } catch {
-                    runResult.snapshotError = String(describing: error)
-                    if attempt < 2 { try? await Task.sleep(for: .milliseconds(120)) }
                 }
+                if case .timedOut = outcome {
+                    runResult.snapshotError = active ? Self.snapshotTimeoutMessage : Self.backgroundSnapshotMessage
+                    break
+                }
+                if case .cancelled = outcome {
+                    runResult.snapshotError = "已停止，没有截图。"
+                    break
+                }
+                runResult.snapshotError = active ? "没有截到图。" : Self.backgroundSnapshotMessage
+                if attempt < 2 { try? await Task.sleep(for: .milliseconds(active ? 120 : 1_000)) }
             }
             mark("snapshot")
             runResult.durationMS = elapsedMS()

@@ -90,7 +90,7 @@ struct WebBrowserAsk: Sendable, Equatable {
     let kind: Kind
     let title: String
     let message: String
-    /// 条上的醒目提示（10-22 下午用户定：这次对话用过本地沙箱之后，在外网网页上的询问都加一行"AI 打开过内网页面，请核实"）。
+    /// 条上的醒目提示（10-22 下午用户定：这次对话用过局域网沙箱之后，在互联网网页上的询问都加一行"AI 打开过局域网页面，请核实"）。
     var warning: String? = nil
     /// 询问卡的大标题（一句问话）和灰框里的内容（10-22 晚改成 Claude 问答卡的样子）。
     var question: String = ""

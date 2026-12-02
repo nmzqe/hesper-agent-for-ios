@@ -22,6 +22,10 @@ enum AdvancedTools {
     enum PermissionGroup: String, CaseIterable, Identifiable, Codable, Sendable {
         case javaScript
         case browser
+        /// 第 184 条（11-13 用户："上网的工具应该继续放开 可以上传/下载文件 但仅限于当前的虚拟文件夹内"）：
+        /// 网页文件存进这个对话的文件夹、把这个对话文件夹里的文件传到网页上，各一组，默认都是"询问"。
+        case webDownload
+        case webUpload
         case conversationSearch
         /// 读用户自己放进这个对话文件夹的文件（第 83 条：开着 Agent 时附件不解析、原文件放进文件夹，AI 要读得用工具）：
         /// "询问"时每个对话第一次读问一次，询问卡上点"允许"这个对话就不再问。
@@ -44,6 +48,8 @@ enum AdvancedTools {
             switch self {
             case .javaScript: return "代码执行"
             case .browser: return "浏览器"
+            case .webDownload: return "网页下载"
+            case .webUpload: return "网页上传"
             case .conversationSearch: return "搜旧对话"
             case .userFiles: return "读附件"
             case .fileRead: return "读文件"
@@ -60,6 +66,8 @@ enum AdvancedTools {
         /// 文件工具按参数分组，这里只给最严的一组；问不问以 `group(for:)` 为准。
         static func group(forTool name: String) -> PermissionGroup? {
             if name == ToolDefinition.runJavaScript.name { return .javaScript }
+            if name == ToolDefinition.webPageDownload.name { return .webDownload }
+            if name == ToolDefinition.webPageUploadFile.name { return .webUpload }
             if ToolDefinition.webBrowserToolNames.contains(name) { return .browser }
             if ToolDefinition.conversationSearchToolNames.contains(name) { return .conversationSearch }
             if name == ToolDefinition.readFile.name || name == ToolDefinition.listFiles.name { return .fileRead }
@@ -116,6 +124,8 @@ enum AdvancedTools {
         let action = actionName(forTool: toolCall.name) ?? "调用工具"
         if toolCall.name == ToolDefinition.openWebPage.name {
             let url = (toolCall.normalizedStringArgument(named: "url", limit: 300) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let query = toolCall.normalizedStringArgument(named: "search", limit: 100) ?? ""
+            if url.isEmpty, !query.isEmpty { return "AI 想搜索：\(query)" }
             return url.isEmpty ? "AI 想打开网页" : "AI 想打开：\(url)"
         }
         // 浏览器别的调用：summary 本身就是"在 某站 上：点…""继续读当前网页"这样的句子。
@@ -126,7 +136,12 @@ enum AdvancedTools {
     /// 询问卡的大标题：一句问话（10-22 晚用户发来 Claude 手机版问答卡截图："就类似这种"）。
     static func askQuestion(for toolCall: ToolCall, sessionID: UUID? = nil) -> String {
         switch toolCall.name {
-        case ToolDefinition.openWebPage.name: return "要让 AI 打开这个网页吗？"
+        case ToolDefinition.openWebPage.name:
+            let searching = (toolCall.normalizedStringArgument(named: "url", limit: 10) ?? "").isEmpty
+                && !(toolCall.normalizedStringArgument(named: "search", limit: 10) ?? "").isEmpty
+            return searching ? "要让 AI 上网搜索吗？" : "要让 AI 打开这个网页吗？"
+        case ToolDefinition.webPageDownload.name: return "要让 AI 把这个文件存进对话文件夹吗？"
+        case ToolDefinition.webPageUploadFile.name: return "要让 AI 把这些文件传到这个网页吗？"
         case ToolDefinition.runJavaScript.name:
             return ConversationFileTool.readNames(of: toolCall).isEmpty ? "要让 AI 运行代码吗？" : "要让 AI 读这些文件、运行代码吗？"
         case let name where ToolDefinition.conversationSearchToolNames.contains(name): return "要让 AI 看你的旧对话吗？"
@@ -142,7 +157,10 @@ enum AdvancedTools {
     @MainActor
     static func askDetail(for toolCall: ToolCall, sessionID: UUID? = nil) -> String {
         if toolCall.name == ToolDefinition.openWebPage.name {
-            return (toolCall.normalizedStringArgument(named: "url", limit: 300) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let url = (toolCall.normalizedStringArgument(named: "url", limit: 300) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let query = toolCall.normalizedStringArgument(named: "search", limit: 200) ?? ""
+            if url.isEmpty, !query.isEmpty { return "搜索：\(query)" }
+            return url
         }
         if ToolDefinition.webBrowserToolNames.contains(toolCall.name) {
             return permissionDetail(for: toolCall, sessionID: sessionID)
@@ -173,6 +191,8 @@ extension AppSettings {
         switch group {
         case .javaScript: return javaScriptPermission
         case .browser: return browserPermission
+        case .webDownload: return webDownloadPermission
+        case .webUpload: return webUploadPermission
         case .conversationSearch: return conversationSearchPermission
         case .userFiles: return userFilesPermission
         case .fileRead: return fileReadPermission
@@ -186,6 +206,8 @@ extension AppSettings {
         switch group {
         case .javaScript: javaScriptPermission = level
         case .browser: browserPermission = level
+        case .webDownload: webDownloadPermission = level
+        case .webUpload: webUploadPermission = level
         case .conversationSearch: conversationSearchPermission = level
         case .userFiles: userFilesPermission = level
         case .fileRead: fileReadPermission = level
@@ -222,7 +244,9 @@ extension ToolDefinition {
         这样用户滑走、重开 App 再回来还在（小部件滑出屏幕会停掉，再出现时页面重新运行一遍）。工具这次运行时 localStorage 是空的。\
         静态图和可交互两种都可以，由你按内容选：只是看一眼的图、公式推导、数据图表选 static；需要拖动、播放、点按才有意义的演示选 interactive。\
         改已经做好的小部件（用户要改、补功能、修毛病）时，把 replaces 填成旧的那次调用的 call_id 或 tool_ref：旧卡片会换成新的，聊天里不会叠两个；不要为了小改动另做一个。\
-        出画面时结果里有 self_check（App 在页面画好后自查：内容超出画面、文字被裁、按钮折行、字太小、画布发虚等）；模型能看图时还会附上画出来的截图，就是用户看到的样子（按用户现在的深浅色画，见 widget.color_scheme；另一种 App 自己补）。有问题就修正后用 replaces 重做。\
+        只改上一版的几处时不用整段重写：edit_of 填上一版那次调用的 call_id 或 tool_ref，edits 写要改的地方（old 是上一版原文，new 是改成什么），code 填空字符串；App 在上一版的 code 和 html 上替换后运行，没写的 display、title、大小、libraries 照上一版，旧卡片自动换成新的。\
+        同一条回答里标题一样的卡片，新的出来旧的自动换掉。\
+        出画面时结果里有 self_check（App 在页面画好后自查：内容超出画面、文字被裁、按钮折行、字太小、画布发虚等）；模型能看图时还会附上画出来的截图，就是用户看到的样子（按用户现在的深浅色画，见 widget.color_scheme；另一种 App 自己补）。有问题就修正后重做（只改几处用 edit_of）。\
         页面宽度默认就是聊天里卡片的宽度（手机上约 320～380，写了更宽的也按卡片宽建），高度先按 height（默认 200）；App 会等页面渲染稳定后按实际内容大小调整（内容更大就放大，最大 1024），结果里 widget.width/height 是实际用的。比卡片宽的页面会整体缩小显示、字跟着变小，所以不要写死比卡片宽的像素宽度：布局用百分比或 flex，SVG 写 viewBox 加 width="100%"。页面背景已按用户的深浅色设好，用 currentColor 或 prefers-color-scheme 取色。\
         timeout_ms 只管加载页面和跑代码，默认 5 秒，最多 60 秒；出画面的之后还要缩放、量大小、自查、截图，不算在里面，结果里 timing_ms 是各段用时。超时或出错会返回 ok:false 和原因，请修正后再调用。
         """,
@@ -241,7 +265,7 @@ extension ToolDefinition {
                 ]),
                 "code": .object([
                     "type": .string("string"),
-                    "description": .string("要运行的 JavaScript。作为 async 函数体执行，可用 await，用 return 交回结果。display 不为 none 时，可以用 document/wx.svg(markup)/wx.canvas(w,h) 往页面上画。最多 60000 字符。")
+                    "description": .string("要运行的 JavaScript。作为 async 函数体执行，可用 await，用 return 交回结果。display 不为 none 时，可以用 document/wx.svg(markup)/wx.canvas(w,h) 往页面上画。最多 60000 字符。用 edit_of 时填空字符串。")
                 ]),
                 "html": .object([
                     "type": .string("string"),
@@ -276,6 +300,29 @@ extension ToolDefinition {
                 "replaces": .object([
                     "type": .string("string"),
                     "description": .string("可选。这次是改之前做的哪个小部件或图：填那次调用的 call_id 或 tool_ref。填了以后旧卡片换成这次的新卡片，不叠两个。display 为 none 时不用填。")
+                ]),
+                "edit_of": .object([
+                    "type": .string("string"),
+                    "description": .string("可选。只改上一版的几处时填上一版那次调用的 call_id 或 tool_ref，和 edits 一起用；这时 code 填空字符串、不写 html。")
+                ]),
+                "edits": .object([
+                    "type": .string("array"),
+                    "items": .object([
+                        "type": .string("object"),
+                        "properties": .object([
+                            "old": .object([
+                                "type": .string("string"),
+                                "description": .string("上一版 code 或 html 里要换掉的原文，一字不差，只能出现一次。")
+                            ]),
+                            "new": .object([
+                                "type": .string("string"),
+                                "description": .string("换成什么，可以是空字符串。")
+                            ])
+                        ]),
+                        "required": .array([.string("old"), .string("new")]),
+                        "additionalProperties": .bool(false)
+                    ]),
+                    "description": .string("可选。和 edit_of 一起用：按顺序一处处替换，最多 50 条。")
                 ]),
                 "libraries": .object([
                     "type": .string("array"),
@@ -520,12 +567,25 @@ final class JSToolExecutor {
                 // 第 118 条：回答还没结束就先扣着，接着放框。
                 JSWidgetStore.shared.didFinishDrawing(sessionID: sessionID, callID: toolCall.id)
                 // 第 78 条③：改的是之前的哪个，旧卡片换成这个新的。
+                var replacedExplicitly = false
                 if let replacing {
-                    if JSWidgetStore.shared.markReplaced(sessionID: sessionID, callID: replacing, by: toolCall.id) {
-                        widgetInfo["replaced"] = replacing
-                    } else {
-                        payload["replace_error"] = "replaces 指的不是这个对话里做过的小部件，旧卡片没换。"
-                    }
+                    replacedExplicitly = JSWidgetStore.shared.markReplaced(sessionID: sessionID, callID: replacing, by: toolCall.id)
+                    if replacedExplicitly { widgetInfo["replaced"] = replacing }
+                }
+                // 第 183 条（11-14，手机上那段 3D 对话：改了 10 版，有两次没写 replaces，旧版本没换掉，回答结束一下冒出 4 张）：
+                // 这条回答里标题一样、还没被换掉的旧版本，新的出来就自动换掉。
+                let autoReplaced = JSWidgetStore.shared.heldWidgets(sessionID: sessionID, titled: title, excluding: toolCall.id)
+                    .filter { $0 != replacing && JSWidgetStore.shared.markReplaced(sessionID: sessionID, callID: $0, by: toolCall.id) }
+                if !autoReplaced.isEmpty { widgetInfo["auto_replaced"] = autoReplaced }
+                if replacing != nil, !replacedExplicitly, autoReplaced.isEmpty {
+                    payload["replace_error"] = "replaces 指的不是这个对话里做过的小部件，旧卡片没换。"
+                }
+                // 第 183 条（11-14 用户："多次修改 内置一条提示 就告诉他注意一下……不要破坏原有的上下文缓存"、"不要叫他停下 就叫他注意点就行"）：
+                // 同一张图这条回答里第 3、6、9……次改完，在这次结果里带一句提醒。只在这次新结果里，前面的内容和系统提示一个字不动，缓存照中；
+                // 键名排在最后（jsonString 按键名排序），模型最后读到。
+                let revisions = JSWidgetStore.shared.revisionCount(sessionID: sessionID, callID: toolCall.id)
+                if revisions > 0, revisions % 3 == 0 {
+                    payload["widget_reminder"] = "这张图这条回答里已经改了 \(revisions) 次。再改之前，先对照截图和自查结果把问题找全，想清楚再动手，尽量一次改好。"
                 }
             }
             payload["widget"] = widgetInfo
@@ -607,6 +667,10 @@ final class JSWidgetStore: ObservableObject {
         var libraries: [String]
         /// 被哪次调用的新版本换掉了（第 78 条③，`run_javascript` 的 replaces）；换掉的卡片不显示（第 88 条②）。旧记录没有这一项。
         var replacedBy: String?
+        /// 第 183 条（11-14 用户："没有正常结束 包括手动暂停 不要突然出现svg"）：画它的那条回答正常写完了没有。
+        /// 回答进行中画的先记 false，回答正常写完改成 true；停下、中断、出错的一直是 false，卡片不放出来（App 关了再开也一样）。
+        /// 旧记录、回答结束后才画好的没有这一项，照常显示。
+        var answerFinished: Bool?
 
         var kind: JavaScriptSandbox.Display { JavaScriptSandbox.Display(rawValue: display) ?? .none }
 
@@ -628,6 +692,7 @@ final class JSWidgetStore: ObservableObject {
             title = try container.decode(String.self, forKey: .title)
             libraries = try container.decodeIfPresent([String].self, forKey: .libraries) ?? []
             replacedBy = try container.decodeIfPresent(String.self, forKey: .replacedBy)
+            answerFinished = try container.decodeIfPresent(Bool.self, forKey: .answerFinished)
         }
     }
 
@@ -702,6 +767,7 @@ final class JSWidgetStore: ObservableObject {
     /// 活的页面进程被系统杀过、还没滑走的卡片：不在原地反复重建，滑回来再跑（第 166 条）。
     private var terminatedCards: Set<String> = []
     private var backgroundObserver: NSObjectProtocol?
+    private var activeObserver: NSObjectProtocol?
     /// 等着补截的（键带深浅色）；正在跑的也在里面，补完才拿掉。补截失败过的不再排，免得来回跑。
     private var snapshotQueue: [(widget: Widget, darkMode: Bool)] = []
     private var queuedSnapshotKeys: Set<String> = []
@@ -716,8 +782,9 @@ final class JSWidgetStore: ObservableObject {
     /// 第 134 条（10-31）：原来还记着猜的大小和标题，好先放一个"正在渲染"的框；框去掉了，只记是不是刚画的。
     private var drawings: Set<String> = []
     /// 第 118 条（10-30 用户："执行完了先不给用户看 先给ai反馈 最终ok了再给用户展示 过程中不必告知用户正在给ai反馈"，
-    /// 选 a：这整条回答结束时）：回答还没结束时画好的先扣着，AI 照常拿到自查和截图去改；回答结束（写完、停止、出错）一起放出来。
-    /// 扣着的时候什么都不显示（第 134 条，原来放"正在渲染"的框）。只在内存里：App 中途被关掉，下次打开时回答早已结束，照常显示。
+    /// 选 a：这整条回答结束时）：回答还没结束时画好的先扣着，AI 照常拿到自查和截图去改；回答正常写完一起放出来。
+    /// 扣着的时候什么都不显示（第 134 条，原来放"正在渲染"的框）。
+    /// 第 183 条（11-14）：停下、中断、出错的回答不放出来（记在小部件文件的 `answerFinished` 里，App 关了再开也不放）。
     private var answeringSessions: Set<UUID> = []
     private var held: Set<String> = []
 
@@ -736,6 +803,12 @@ final class JSWidgetStore: ObservableObject {
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.releaseSnapshotsOffScreen() }
+        }
+        // 第 183 条：在后台没补完的截图，回到前台接着补。
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renderQueuedSnapshotsIfNeeded() }
         }
     }
 
@@ -758,12 +831,39 @@ final class JSWidgetStore: ObservableObject {
     /// 回答里要画成卡片的那一个：被新版本换掉的（第 78 条③、第 88 条②）、没画东西的不算。
     /// 卡片本身（`JSWidgetCard`）和回答收起时要不要留这一串（第 106 条）都按它判断。
     /// 第 118 条：换掉它的新版本还扣着没给用户看时，旧的照旧显示（回答结束一起换）。
+    /// 第 183 条：画它的回答停下、中断、出错（`answerFinished == false` 且已经不扣着）的不显示；换掉旧卡片的新版本没放出来时，旧的照旧显示。
+    /// 还扣着的（回答在写）照旧算有卡片，由 `JSWidgetCard` 按 `isHeld` 先不画——回答那一行排版时就给卡片留好位置，
+    /// 写完放出来时不用重排（回归发现：扣着时算没有，写完后那一行没重排，卡片出不来）。
     func cardWidget(sessionID: UUID, callID: String) -> Widget? {
         guard let widget = widget(sessionID: sessionID, callID: callID), widget.kind != .none,
-              widget.replacedBy.map({ isHeld(sessionID: sessionID, callID: $0) }) ?? true else {
+              widget.answerFinished != false || isHeld(sessionID: sessionID, callID: callID),
+              widget.replacedBy.map({ self.widget(sessionID: sessionID, callID: $0)?.answerFinished == false }) ?? true else {
             return nil
         }
         return widget
+    }
+
+    /// 第 183 条（11-14）：这条回答里画好、还扣着、没被换掉、标题一样的卡片（同一张图的旧版本）。新版本出来时自动换掉它们。
+    func heldWidgets(sessionID: UUID, titled title: String, excluding callID: String) -> [String] {
+        guard !title.isEmpty else { return [] }
+        let prefix = sessionID.uuidString + "/"
+        return held.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }.filter { id in
+            guard id != callID, let widget = widget(sessionID: sessionID, callID: id) else { return false }
+            return widget.title == title && widget.replacedBy == nil && widget.kind != .none
+        }.sorted()
+    }
+
+    /// 第 183 条（11-14）：这张图在这条回答里改了几次——往回数被它（一层层）换掉、还扣着的旧版本。上一条回答里的不算。
+    func revisionCount(sessionID: UUID, callID: String) -> Int {
+        let prefix = sessionID.uuidString + "/"
+        let ids = held.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        var seen: Set<String> = [callID]
+        var current = callID
+        while let previous = ids.first(where: { !seen.contains($0) && widget(sessionID: sessionID, callID: $0)?.replacedBy == current }) {
+            seen.insert(previous)
+            current = previous
+        }
+        return seen.count - 1
     }
 
     /// 第 118 条：这条回答结束前画好的，还扣着不给看。
@@ -824,6 +924,8 @@ final class JSWidgetStore: ObservableObject {
         isRenderingSnapshots = true
         Task { @MainActor [weak self] in
             while let self, !self.snapshotQueue.isEmpty {
+                // 第 183 条：在后台截不了图，先停下，回到前台（`activeObserver`）接着补；排着的卡片照旧转圈。
+                guard UIApplication.shared.applicationState == .active else { break }
                 let (widget, darkMode) = self.snapshotQueue.removeFirst()
                 let key = Self.snapshotKey(sessionID: widget.sessionID, callID: widget.callID, darkMode: darkMode)
                 var request = JavaScriptSandbox.RunRequest(code: widget.code)
@@ -840,6 +942,10 @@ final class JSWidgetStore: ObservableObject {
                 let result = await JavaScriptSandbox().run(request)
                 if let image = result.snapshot {
                     self.storeSnapshot(image, widget: widget, darkMode: darkMode)
+                } else if UIApplication.shared.applicationState != .active {
+                    // 补到一半切到了后台：放回去，回到前台再补，不记失败。
+                    self.snapshotQueue.insert((widget, darkMode), at: 0)
+                    break
                 } else {
                     self.failedSnapshotKeys.insert(key)
                 }
@@ -853,6 +959,9 @@ final class JSWidgetStore: ObservableObject {
     // MARK: 写
 
     func save(_ widget: Widget, snapshot: UIImage?, darkMode: Bool) {
+        var widget = widget
+        // 第 183 条：回答进行中画的，等回答正常写完才算数。
+        if answeringSessions.contains(widget.sessionID) { widget.answerFinished = false }
         let key = Self.key(sessionID: widget.sessionID, callID: widget.callID)
         widgets[key] = widget
         knownMissing.remove(key)
@@ -896,11 +1005,24 @@ final class JSWidgetStore: ObservableObject {
         answeringSessions.insert(sessionID)
     }
 
-    func answerDidFinish(sessionID: UUID) {
+    /// `finishedCallIDs`：这条回答正常写完时，它画过的调用（ChatStore 按回答里的工具记录给；停下、中断、出错给空的）。
+    /// 第 183 条（11-14 用户："没有正常结束 包括手动暂停 不要突然出现svg"）：只有这些放出来；其余扣着的一直不显示。
+    /// 中断后续上、最后写完的回答，前面那段画的也在里面，一起放出来。
+    func answerDidFinish(sessionID: UUID, finishedCallIDs: Set<String> = []) {
         answeringSessions.remove(sessionID)
         let prefix = sessionID.uuidString + "/"
+        var changed = false
+        for callID in finishedCallIDs {
+            guard var widget = widget(sessionID: sessionID, callID: callID), widget.answerFinished == false else { continue }
+            widget.answerFinished = true
+            write(widget)
+            changed = true
+        }
         let released = held.filter { $0.hasPrefix(prefix) }
-        guard !released.isEmpty else { return }
+        guard !released.isEmpty else {
+            if changed { revision += 1 }
+            return
+        }
         held.subtract(released)
         // 被换掉、不会再出来的那些，"正在画"的记录一并清掉（要出来的卡片出现时自己拿走）。
         for key in released {
@@ -925,10 +1047,7 @@ final class JSWidgetStore: ObservableObject {
     func markReplaced(sessionID: UUID, callID: String, by newCallID: String) -> Bool {
         guard callID != newCallID, var old = widget(sessionID: sessionID, callID: callID) else { return false }
         old.replacedBy = newCallID
-        widgets[Self.key(sessionID: sessionID, callID: callID)] = old
-        if let data = try? JSONEncoder().encode(old) {
-            try? data.write(to: fileURL(sessionID: sessionID, callID: callID, extension: "json"), options: .atomic)
-        }
+        write(old)
         // 第 118 条：新的还扣着时旧卡片照旧显示、照旧能操作；回答结束旧卡片消失，离开屏幕时自己停。
         if !isHeld(sessionID: sessionID, callID: newCallID) {
             onScreen.removeAll { $0.sessionID == sessionID && $0.callID == callID }
@@ -937,6 +1056,14 @@ final class JSWidgetStore: ObservableObject {
         }
         revision += 1
         return true
+    }
+
+    /// 改了一项的小部件记录：内存里换掉，文件写回。
+    private func write(_ widget: Widget) {
+        widgets[Self.key(sessionID: widget.sessionID, callID: widget.callID)] = widget
+        if let data = try? JSONEncoder().encode(widget) {
+            try? data.write(to: fileURL(sessionID: widget.sessionID, callID: widget.callID, extension: "json"), options: .atomic)
+        }
     }
 
     private func storeSnapshot(_ snapshot: UIImage, widget: Widget, darkMode: Bool) {
@@ -1437,5 +1564,158 @@ final class UserQuestionTool {
     private static func result(_ toolCall: ToolCall, _ object: [String: Any]) -> ToolResult {
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         return ToolResult(toolCallID: toolCall.id, name: toolCall.name, content: String(decoding: data, as: UTF8.self))
+    }
+}
+
+/// 第 183 条（11-14 用户："看看哪里可以优化 让ai用着更顺手"，手机上那段 3D 对话：改了 10 版，每版整段重写 2 万多字，
+/// 两次出错都出在重写时；有一次 replaces 指到了失败的那次，旧卡片没换掉）：run_javascript 跑之前先在这里准备好参数。
+/// ① replaces / edit_of 里的 tool_ref 换成 call_id；replaces 指到没画出东西的那次（失败了），顺着那次自己的 replaces / edit_of
+///    往前找真正要换的卡片（最多 5 层）。
+/// ② edit_of + edits：拿上一版的 code / html——有小部件记录的用记录里的（那是实际跑过的全文），没有的从工具记录里的参数还原，
+///    参数本身也是 edit_of 的就接着往前还原（最多 10 层）——按 edits 一处处替换（old 必须恰好出现一次），没写的 display、title、
+///    大小、libraries 照上一版；出画面的、没写 replaces 时换掉上一版那张卡片。工具记录里留模型发来的原参数，跑的时候用拼好的全文。
+@MainActor
+enum JSEditResolver {
+    enum Prepared: Sendable {
+        case ready(ToolCall, replacing: String?)
+        case failure(ToolResult)
+    }
+
+    struct Source {
+        var code: String
+        var html: String
+        /// 没写就照上一版的参数（display、title、width、height、libraries）。
+        var inherited: [String: Any]
+        /// 上一版（或顺着往前找到的）画出来的卡片。
+        var widget: JSWidgetStore.Widget?
+    }
+
+    static let maxEdits = 50
+    static let inheritedKeys = ["display", "title", "width", "height", "libraries"]
+
+    static func prepare(_ toolCall: ToolCall, session: ChatSession) -> Prepared {
+        guard var object = arguments(toolCall.argumentsJSON) else {
+            return .ready(toolCall, replacing: nil) // 参数不是 JSON：交给执行器照常报错。
+        }
+        var replacing = nonEmpty(object["replaces"]).map { resolveReplaces($0, session: session) }
+        guard let rawBase = nonEmpty(object["edit_of"]) else {
+            return .ready(toolCall, replacing: replacing)
+        }
+        guard ((object["code"] as? String) ?? "").isEmpty, ((object["html"] as? String) ?? "").isEmpty else {
+            return .failure(failure(toolCall, code: "edit_conflict",
+                                    error: "用了 edit_of 就不要再写 code / html（code 填空字符串）：App 用上一版加 edits 拼出全文。",
+                                    guidance: "要整段重写就去掉 edit_of 和 edits；只改几处就把改动写进 edits。"))
+        }
+        guard var source = source(of: callID(for: rawBase, session: session), session: session, depth: 0) else {
+            return .failure(failure(toolCall, code: "edit_base_not_found",
+                                    error: "edit_of 指的 \(rawBase.prefix(40)) 不是这个对话里能找到的 run_javascript 调用，或者它的改动拼不出来。",
+                                    guidance: "edit_of 填之前一次 run_javascript 的 call_id 或 tool_ref；找不到就整段重写 code。"))
+        }
+        if let error = apply(object["edits"], code: &source.code, html: &source.html) {
+            return .failure(failure(toolCall, code: "edit_not_applied", error: error,
+                                    guidance: "old 要从上一版原文里原样复制（含空格、换行）；拿不准原文就用 retrieve_tool_history 查上一版，或者整段重写 code。"))
+        }
+        object["code"] = source.code
+        object["html"] = source.html
+        for key in inheritedKeys where object[key] == nil {
+            if let value = source.inherited[key] { object[key] = value }
+        }
+        object.removeValue(forKey: "edit_of")
+        object.removeValue(forKey: "edits")
+        if replacing == nil, let widget = source.widget, widget.kind != .none, (object["display"] as? String ?? "none") != "none" {
+            replacing = widget.callID
+        }
+        var effective = toolCall
+        effective.argumentsJSON = JSToolExecutor.jsonString(object)
+        return .ready(effective, replacing: replacing)
+    }
+
+    /// 按 edits 改：每条的 old 在 code 和 html 里合起来必须恰好出现一次。出错返回给模型看的一句话。
+    static func apply(_ value: Any?, code: inout String, html: inout String) -> String? {
+        guard let edits = value as? [Any], !edits.isEmpty else {
+            return "edits 要是一个非空数组，每条写 old（上一版里的原文）和 new（换成什么）。"
+        }
+        guard edits.count <= maxEdits else { return "edits 一次最多 \(maxEdits) 条；改动太多就整段重写 code。" }
+        for (index, item) in edits.enumerated() {
+            guard let edit = item as? [String: Any], let old = edit["old"] as? String, !old.isEmpty,
+                  let new = edit["new"] as? String else {
+                return "第 \(index + 1) 条 edits 要写 old（上一版里的原文，不能空）和 new（换成什么，可以是空字符串）。"
+            }
+            let inCode = code.components(separatedBy: old).count - 1
+            let inHTML = html.components(separatedBy: old).count - 1
+            switch inCode + inHTML {
+            case 0:
+                return "第 \(index + 1) 条 edits 的 old 在上一版的 code 和 html 里都找不到（要和原文一字不差，含空格和换行；前面几条改过的地方按改过的算）。"
+            case 1:
+                if inCode == 1 {
+                    code = code.replacingOccurrences(of: old, with: new)
+                } else {
+                    html = html.replacingOccurrences(of: old, with: new)
+                }
+            default:
+                return "第 \(index + 1) 条 edits 的 old 在上一版里出现了 \(inCode + inHTML) 次，多带几行前后文，让它只出现一次。"
+            }
+        }
+        return nil
+    }
+
+    /// 上一版的全文：有小部件记录用记录里的；没有就从工具记录的参数还原（参数也是 edit_of 的接着往前还原）。
+    static func source(of callID: String, session: ChatSession, depth: Int) -> Source? {
+        if let widget = JSWidgetStore.shared.widget(sessionID: session.id, callID: callID) {
+            return Source(code: widget.code, html: widget.html,
+                          inherited: ["display": widget.display, "title": widget.title, "width": widget.width,
+                                      "height": widget.height, "libraries": widget.libraries],
+                          widget: widget)
+        }
+        guard depth < 10, let record = record(callID, session: session), let args = arguments(record.argumentsJSON) else {
+            return nil
+        }
+        let own = args.filter { inheritedKeys.contains($0.key) }
+        if let base = nonEmpty(args["edit_of"]) {
+            guard var source = source(of: self.callID(for: base, session: session), session: session, depth: depth + 1),
+                  apply(args["edits"], code: &source.code, html: &source.html) == nil else {
+                return nil
+            }
+            source.inherited.merge(own) { _, new in new }
+            return source
+        }
+        return Source(code: (args["code"] as? String) ?? "", html: (args["html"] as? String) ?? "", inherited: own, widget: nil)
+    }
+
+    /// replaces 指到没画出东西的那次，顺着那次的 replaces / edit_of 往前找有卡片的（最多 5 层）。
+    static func resolveReplaces(_ raw: String, session: ChatSession) -> String {
+        var id = callID(for: raw, session: session)
+        for _ in 0..<5 {
+            if JSWidgetStore.shared.widget(sessionID: session.id, callID: id) != nil { return id }
+            guard let record = record(id, session: session), let args = arguments(record.argumentsJSON),
+                  let next = nonEmpty(args["replaces"]) ?? nonEmpty(args["edit_of"]) else { return id }
+            id = callID(for: next, session: session)
+        }
+        return id
+    }
+
+    /// tool_ref（tool_003）换成那次调用的 call_id；本来就是 call_id 的原样。
+    static func callID(for raw: String, session: ChatSession) -> String {
+        session.referenceLedger.targetUUID(for: raw, type: .tool)
+            .flatMap { session.activeBranchToolInteraction(id: $0)?.callID } ?? raw
+    }
+
+    private static func record(_ callID: String, session: ChatSession) -> ToolInteractionRecord? {
+        session.activeBranchToolInteractions.last { $0.callID == callID && $0.name == ToolDefinition.runJavaScript.name }
+    }
+
+    private static func arguments(_ json: String) -> [String: Any]? {
+        json.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+    }
+
+    private static func nonEmpty(_ value: Any?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    private static func failure(_ toolCall: ToolCall, code: String, error: String, guidance: String) -> ToolResult {
+        ToolResult(toolCallID: toolCall.id, name: toolCall.name, content: JSToolExecutor.jsonString([
+            "ok": false, "error_code": code, "error": error, "guidance": guidance
+        ]))
     }
 }

@@ -81,6 +81,10 @@ struct SettingsView: View {
                     NavigationLink(value: SettingsRoute.help) {
                         SettingsPlainRow(title: "Q&A", subtitle: "API Key、Token、上下文、费用", systemImage: "questionmark.circle")
                     }
+                    // 第 189 条（11-14 用户："设置里面加一个更新日志 和 版本号"）：右边小字写当前版本。
+                    NavigationLink(value: SettingsRoute.changelog) {
+                        SettingsPlainRow(title: "更新日志", subtitle: "当前版本 \(AboutPage.shortVersion)", systemImage: "clock.arrow.circlepath")
+                    }
                     // 第 115、114 条（10-30）：隐私与协议、开源声明各一行；"关于"只留版本。
                     NavigationLink(value: SettingsRoute.privacy) {
                         SettingsPlainRow(title: "隐私与协议", subtitle: "隐私政策、用户协议、撤回同意", systemImage: "hand.raised")
@@ -171,6 +175,8 @@ struct SettingsView: View {
                     AboutPage()
                 case .help:
                     HelpFAQPage()
+                case .changelog:
+                    ReleaseChangelogPage()
                 case .openSourceNotices:
                     OpenSourceNoticesPage()
                 case .privacy:
@@ -241,6 +247,8 @@ enum SettingsRoute: Hashable {
     case conversationFolder(UUID)
     case about
     case help
+    /// 设置 → 更新日志（第 189 条）。
+    case changelog
     case openSourceNotices
     case privacy
     /// 设置 → 后台与提醒（第 138 条；11-11 第 173 条前叫"定位保活"）。

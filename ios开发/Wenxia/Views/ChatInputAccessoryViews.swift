@@ -163,7 +163,7 @@ struct ToolPermissionBar: View {
                     .lineLimit(4)
                     .padding(.bottom, 6)
             }
-            // 10-22 下午用户定：这次对话 AI 用过本地沙箱之后，外网网页上的询问都加这一行醒目提示。
+            // 10-22 下午用户定：这次对话 AI 用过局域网沙箱之后，互联网网页上的询问都加这一行醒目提示。
             if let warning = pending.warning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote.weight(.semibold))
@@ -224,6 +224,8 @@ struct ToolPermissionBar: View {
             switch group {
             case .javaScript: return "chevron.left.forwardslash.chevron.right"
             case .browser: return "globe"
+            case .webDownload: return "arrow.down.doc"
+            case .webUpload: return "arrow.up.doc"
             case .conversationSearch: return "magnifyingglass"
             case .userFiles: return "folder"
             case .fileRead: return "doc.text"

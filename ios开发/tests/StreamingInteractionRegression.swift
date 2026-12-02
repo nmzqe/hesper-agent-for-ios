@@ -3317,6 +3317,53 @@ extension StreamingInteractionRegression {
                 && (state?.contextTokensAfter ?? .max) < 51_000 - 2_000
                 && afterCompaction.isAnchored && afterCompaction.tokens == state?.contextTokensAfter,
               "usage: after compacting, usage is the old real number minus what was removed plus the summary (\(state?.contextTokensAfter ?? -1), \(compactError))")
+        // 第 183 条（11-13）：出错、被打断的回答下次照样发给模型，也要算；它记下的数（中途最后算到的）当真实数用；
+        // 压缩没收它、它又排在压缩过的消息前面时，数里还含着压掉的，不用。
+        var ctxStopped = ChatMessage(role: .assistant, text: "做了一半")
+        ctxStopped.errorDescription = "执行已中断。"
+        ctxStopped.contextTokenCount = 80_000
+        var ctxInterrupted = growing
+        ctxInterrupted.messages.append(ChatMessage(role: .user, text: "再来一轮"))
+        ctxInterrupted.messages.append(ctxStopped)
+        let interruptedUsage = engine.contextUsage(session: ctxInterrupted, configuration: presend)
+        var ctxStaleSession = compactedSession
+        for index in ctxStaleSession.messages.indices { ctxStaleSession.messages[index].contextTokenCount = nil }
+        ctxStaleSession.messages.insert(ctxStopped, at: 2)
+        let staleUsage = engine.contextUsage(session: ctxStaleSession, configuration: presend)
+        check(interruptedUsage.isAnchored && interruptedUsage.tokens == 80_000 && state != nil && !staleUsage.isAnchored,
+              "usage: an interrupted answer is counted the way the next request sends it; its recorded number is used unless it sits before what a compaction covered (\(interruptedUsage.tokens), stale anchored \(staleUsage.isAnchored))")
+        // 第 183 条（11-14 用户："这个压缩不就应该是全都送进去吗 这样也省钱"）：压缩也收出错、被打断的回答和 App 写的失败占位；
+        // 压完以后下一次请求不再带它们（以前压缩跳过它们，它们和它们的工具每次照发）。最早那一轮只有一条被打断的回答，以前连"能压"都不算。
+        var errOld = ChatSession(title: "出错的旧回答", messages: [ChatMessage(role: .user, text: "第一问")])
+        var errInterrupted = ChatMessage(role: .assistant, text: "做了一半")
+        errInterrupted.errorDescription = "执行已中断。"
+        errOld.messages.append(errInterrupted)
+        errOld.messages.append(ChatMessage(role: .user, text: "第二问"))
+        var errPlaceholder = ChatMessage(role: .assistant, text: "请求失败")
+        errPlaceholder.errorDescription = "网络断了。"
+        errOld.messages.append(errPlaceholder)
+        for n in 3...5 {
+            errOld.messages.append(ChatMessage(role: .user, text: "第\(n)问"))
+            errOld.messages.append(ChatMessage(role: .assistant, text: "答\(n)"))
+        }
+        let errCanCompact = engine.canCompact(errOld)
+        StreamingReplayURLProtocol.configureRequests([
+            StreamingReplayURLProtocol.summaryStream(String(repeating: "摘要：第一问做了一半被打断，第二问网络断了。", count: 6), usage: (900, 120))
+        ])
+        var errState: ConversationCompactState?
+        var errCompactError = "ok"
+        do {
+            errState = try await engine.compact(session: errOld, configuration: presend, apiKey: "offline-unused",
+                                                request: ChatStore(regressionSessions: [errOld]).regressionCompactionRequest(errOld, configuration: presend))
+        } catch { errCompactError = "\(error)" }
+        var errCompacted = errOld
+        if let errState { errCompacted.storeCompactState(errState) }
+        let errNextMessages = ChatStore(regressionSessions: [errCompacted]).regressionCompactionRequest(errCompacted, configuration: presend).context.recentMessages
+        check(errCanCompact && errState?.coveredMessageIDs.contains(errInterrupted.id) == true
+                && errState?.coveredMessageIDs.contains(errPlaceholder.id) == true && errCompacted.activeCompactState != nil
+                && !errNextMessages.contains { $0.id == errInterrupted.id || $0.id == errPlaceholder.id }
+                && errNextMessages.contains { $0.text == "答5" },
+              "usage: compaction also covers interrupted and failed answers, so the next request no longer carries them (can \(errCanCompact), covered \(errState?.coveredMessageIDs.count ?? -1), next \(errNextMessages.map(\.text)), \(errCompactError))")
 
         // 8. 一轮不限批数 + 死循环提醒 + 账本：5 批工具（第 1～3 批一模一样）再回答，每次请求都带用量块。
         let start = Date()
@@ -3360,6 +3407,51 @@ extension StreamingInteractionRegression {
               "usage: every request is one ledger row, tool rounds and the answer kept apart, cache hits counted (\(groups.map { "\($0.kind):\($0.requestCount)/\($0.inputTokens)/\($0.outputTokens)" }))")
         screenshot(window, "usage-ring")
         window.isHidden = true
+
+        // 第 183 条（11-13，用户："如果中断了就停下 没有中断就回答结束出现"）：第一条回答结束（写完、停下、打断都算）后标题用上，
+        // 不等回答成功；回答结束后才生成好的生成好就用上；以前第一条回答被打断的对话一直没标题，开 App 时把存着没用上的补上。
+        // （回答还在写时先存着、结束那一下用上，走 finishSendOperation，这里没测。）
+        func stuckAnswer() -> ChatMessage {
+            var answer = ChatMessage(role: .assistant, text: "做了一半")
+            answer.errorDescription = "执行已中断。"
+            return answer
+        }
+        let titleLive = ChatSession(title: "", titleGenerationState: .pending, messages: [ChatMessage(role: .user, text: "做个 3D 模型"), stuckAnswer()])
+        var titleStuck = ChatSession(title: "", titleGenerationState: .pending, messages: [ChatMessage(role: .user, text: "旧的"), stuckAnswer()])
+        titleStuck.pendingAutomaticTitle = "存着的标题"
+        let titleStore = ChatStore(regressionSessions: [titleLive, titleStuck])
+        titleStore.regressionFinishAutomaticTitle(sessionID: titleLive.id, title: "3D 建模")
+        let committedStuck = titleStore.regressionCommitPendingTitle(sessionID: titleStuck.id)
+        let liveTitled = titleStore.regressionSession(titleLive.id)
+        let stuckTitled = titleStore.regressionSession(titleStuck.id)
+        check(liveTitled?.title == "3D 建模" && liveTitled?.titleGenerationState == .generated && liveTitled?.pendingAutomaticTitle == nil
+                && committedStuck && stuckTitled?.title == "存着的标题" && stuckTitled?.titleGenerationState == .generated,
+              "title: once the first answer has ended (even interrupted) a generated title is used right away, and a stored one is applied at launch (\(liveTitled?.title ?? "nil") / \(stuckTitled?.title ?? "nil"))")
+
+        // 第 183 条（11-13）：一轮回答中途每调完一批工具，右上角的数跟着变（ChatStore.liveContextTokens），写完就丢；
+        // 中途停下，最后算到的数记在这条回答上（以前没记，停下后右上角的数偏小）。
+        StreamingReplayURLProtocol.configureRequests([
+            [code("call_live_1", "return 1", purpose: "第一步"), finish, usage(1_200, 30), done],
+            [code("call_live_2", "return 2", purpose: "第二步"), finish, usage(1_400, 30), done],
+            [StreamingPipelineRegression.packet(["content": "不该出现"], delay: 5_000)]
+        ])
+        let liveAssistant = ChatMessage(role: .assistant, text: "", isStreaming: true)
+        let liveSession = ChatSession(title: "中途数", messages: [ChatMessage(role: .user, text: "跑两步"), liveAssistant])
+        let liveStore = ChatStore(regressionSessions: [liveSession])
+        let liveTask = await liveStore.regressionStartManagedToolLoop(assistantID: liveAssistant.id, advancedTools: true)
+        var liveSeen: [Int] = []
+        for _ in 0..<500 {
+            if let value = liveStore.liveContextTokens[liveAssistant.id], liveSeen.last != value { liveSeen.append(value) }
+            if StreamingReplayURLProtocol.progress().requests >= 3, liveSeen.count >= 2 { break }
+            await pause(10)
+        }
+        liveStore.cancelSend()
+        _ = await liveTask.value
+        await pause(300)
+        let recordedLive = liveStore.message(id: liveAssistant.id)?.contextTokenCount
+        check(liveSeen.count >= 2 && (liveSeen.first ?? 0) > 1_200 && (liveSeen.last ?? 0) > 1_400 && recordedLive == liveSeen.last
+                && liveStore.liveContextTokens[liveAssistant.id] == nil && store.liveContextTokens.isEmpty,
+              "usage: the context number follows each tool batch while the answer runs, a finished answer drops it, a stopped answer keeps the last number (seen \(liveSeen), recorded \(recordedLive ?? -1))")
 
         // 9. 一轮中途：到线问一次进度 → 差一点等 → 到线 + 5 个点压缩 → 接着答；最近 3 轮（含这一问）留着。
         let midStart = Date()
@@ -3987,6 +4079,7 @@ extension StreamingInteractionRegression {
         await shoot("settings-usage", height: 1_200) { NavigationStack { UsageStatisticsPage(store: store) } }
         await shoot("settings-encoding", height: 1_400) { NavigationStack { TextEncodingSettingsPage(store: store) } }
         await shoot("settings-about") { NavigationStack { AboutPage() } }
+        await shoot("settings-changelog", height: 1_200) { NavigationStack { ReleaseChangelogPage() } }
 
         // 聊天页里弹出来的东西。
         await shoot("sheet-conversation-settings", height: 2_400) { ConversationQuickSettingsSheet(store: store) }
@@ -7868,10 +7961,10 @@ extension StreamingInteractionRegression {
         let localRules = WebBrowserPolicy.contentRulesJSON(sandbox: .local, allowTestScheme: true)
         let externalBlocks = filters(externalRules, ofType: "block"), externalAllows = filters(externalRules, ofType: "ignore-previous-rules")
         let localBlocks = filters(localRules, ofType: "block"), localAllows = filters(localRules, ofType: "ignore-previous-rules")
-        check(externalAllows == ["^https?://", "^wxtest://"] && externalBlocks.first == ".*" && externalBlocks.contains("^https?://192\\.168\\.")
+        check(externalAllows == ["^blob:", "^data:", "^https?://", "^wxtest://"] && localAllows.prefix(2) == ["^blob:", "^data:"] && externalBlocks.first == ".*" && externalBlocks.contains("^https?://192\\.168\\.")
               && externalBlocks.contains("^https?://localhost[:/]") && externalBlocks.contains("^https?://[^/]*\\.local[:/]") && externalBlocks.contains("^https?://169\\.254\\.")
               && externalBlocks.contains("^https?://\\[f[cd]") && !externalBlocks.contains("^https?://\\[") && externalBlocks.contains("^wxtest://localhost[:/]"),
-              "browser policy: the external sandbox allows http(s) and blocks every local-class and always-blocked prefix, public IPv6 stays open (\(externalBlocks.count) blocks)")
+              "browser policy: both sandboxes let in-page blob:/data: through; the external sandbox allows http(s) and blocks every local-class and always-blocked prefix, public IPv6 stays open (\(externalBlocks.count) blocks)")
         let localObjects = (try? JSONSerialization.jsonObject(with: Data(localRules.utf8)) as? [[String: Any]]) ?? []
         let arpaBlockIndex = localObjects.firstIndex { (($0["trigger"] as? [String: Any])?["url-filter"] as? String) == "^https?://[^/]*\\.arpa[:/]" } ?? -1
         let homeArpaAllowIndex = localObjects.firstIndex { (($0["trigger"] as? [String: Any])?["url-filter"] as? String) == "^https?://[^/]*\\.home\\.arpa[:/]" } ?? -1
@@ -7934,6 +8027,16 @@ extension StreamingInteractionRegression {
             "wxtest://site/search?q=hello": page("搜索结果", "<p>搜索 hello 的结果</p>"),
             "wxtest://site/file.bin": ("application/octet-stream", Data([0, 1, 2, 3, 4, 5, 6, 7])),
             "wxtest://site/attachment": ("text/plain", Data("plain".utf8)),
+            // 第 184 条：网页自己生成的文件（blob:）、带“上传附件”按钮的多选框、单选框。
+            "wxtest://site/files": page("文件页", """
+                <h1>文件页</h1><a id="blob" href="#">生成的文件</a>
+                <form><input type="file" id="att" multiple aria-label="附件框"><button type="button">上传附件</button><span id="picked">还没选</span></form>
+                <div><input type="file" id="single" aria-label="单个文件"></div>
+                <script>
+                document.getElementById('blob').href = URL.createObjectURL(new Blob(['generated in page'], { type: 'text/plain' }));
+                document.getElementById('att').addEventListener('change', (e) => { const names = []; for (const f of e.target.files) names.push(f.name + ':' + f.size); document.getElementById('picked').textContent = '已选 ' + names.join(','); });
+                </script>
+                """),
             // 10-22 下午：本地沙箱的假页面（主机 localhost 算本地类）。图片用来核对两边的子请求各挡各的。
             "wxtest://localhost/index": page("本地首页", """
                 <h1>本地首页</h1><p>这是家里设备的页面。</p>
@@ -8037,7 +8140,8 @@ extension StreamingInteractionRegression {
         check(typedCard.reason == "填银行卡信息" && failed(typedCard.result, "cancelled_by_user"),
               "browser: typing into a card-number box stops for the user (\(typedCard.reason ?? "nil"))")
         let clickedFile = await browse(act, ["actions": [["action": "click", "ref": ref(index, text: "选文件")]]])
-        check(failed(clickedFile, "file_field"), "browser: clicking a file chooser is refused (\(clickedFile["error_code"] ?? "ok?"))")
+        check(failed(clickedFile, "file_field") && ((clickedFile["error"] as? String) ?? "").contains("web_page_upload_file"),
+              "browser: clicking a file chooser is refused and the model is pointed at web_page_upload_file (\(clickedFile["error_code"] ?? "ok?") \(clickedFile["error"] ?? ""))")
         let loginClick = await forcedStop([["action": "click", "ref": ref(index, text: "登录")]])
         check(loginClick.reason == "提交带密码的表单（登录）" && failed(loginClick.result, "cancelled_by_user"),
               "browser: submitting a form that has a password box stops for the user (\(loginClick.reason ?? "nil"))")
@@ -8078,7 +8182,7 @@ extension StreamingInteractionRegression {
         check(policyHost.asks.count == asksBefore + 2 && (intranetAgain["error_code"] as? String) != "numeric_host_denied"
               && failed(otherConversation, "numeric_host_denied") && !WebBrowserTool.shared.isNumericHostAllowed("127.0.0.1", sessionID: numericElsewhere),
               "browser: the same numeric address is not asked again in this conversation but a new conversation asks again (asks \(policyHost.asks.count - asksBefore))")
-        // 10-22 下午用户定：.local / .internal / .home.arpa 这类本地名字和数字地址一样——第一次开问一次（措辞是"本地名字"）、不同意报 numeric_host_denied、
+        // 10-22 下午用户定：.local / .internal / .home.arpa 这类本地名字和数字地址一样——第一次开问一次（措辞是"局域网设备名"）、不同意报 numeric_host_denied、
         // 同意后这次对话里同一个名字不再问、新对话再问。名字故意取局域网里不会有的，开不开得了不要紧，只看问不问；
         // 同意那几步用 .home.arpa（查不到立刻失败），.local 走 mDNS 查不到要等 10 秒，只用在不加载的"不同意"那步。
         let localURL = "http://wx-no-such-device.local/", arpaURL = "http://wx-no-such-device.home.arpa/", arpaKey = "wx-no-such-device.home.arpa"
@@ -8086,13 +8190,13 @@ extension StreamingInteractionRegression {
         let localDenied = await browse(open, ["url": localURL])
         check(failed(localDenied, "numeric_host_denied") && ((localDenied["error"] as? String) ?? "").contains("wx-no-such-device.local")
               && policyHost.asks.count == asksBeforeLocal + 1 && policyHost.asks.last?.kind == .numericHost
-              && policyHost.asks.last?.title.hasPrefix("AI 想打开本地名字：\(localURL)") == true && policyHost.asks.last?.message.contains("打印机") == true
+              && policyHost.asks.last?.title.hasPrefix("AI 想打开局域网设备名：\(localURL)") == true && policyHost.asks.last?.message.contains("打印机") == true
               && !WebBrowserTool.shared.isNumericHostAllowed("wx-no-such-device.local", sessionID: sessionID),
               "browser: opening a .local name asks first as a local name and a refusal is reported (\(localDenied["error_code"] ?? "ok?") \(policyHost.asks.last?.title ?? "nil"))")
         policyHost.answers = [.allowed]
         let localAllowed = await browse(open, ["url": arpaURL])
         let localAllowedCode = (localAllowed["error_code"] as? String) ?? "ok"
-        check(policyHost.asks.count == asksBeforeLocal + 2 && policyHost.asks.last?.title.hasPrefix("AI 想打开本地名字：\(arpaURL)") == true
+        check(policyHost.asks.count == asksBeforeLocal + 2 && policyHost.asks.last?.title.hasPrefix("AI 想打开局域网设备名：\(arpaURL)") == true
               && WebBrowserTool.shared.isNumericHostAllowed(arpaKey, sessionID: sessionID)
               && localAllowedCode != "numeric_host_denied" && localAllowedCode != "blocked_host" && localAllowedCode != "blocked",
               "browser: allowing a .home.arpa name remembers it for this conversation and the load goes ahead (\(localAllowedCode))")
@@ -8103,7 +8207,7 @@ extension StreamingInteractionRegression {
               && failed(localOtherConversation, "numeric_host_denied") && !WebBrowserTool.shared.isNumericHostAllowed(arpaKey, sessionID: localElsewhere)
               && !WebBrowserTool.shared.isNumericHostAllowed("wx-no-such-device.local", sessionID: sessionID),
               "browser: the same local name is not asked again in this conversation, a new conversation asks again, other names stay unallowed (asks \(policyHost.asks.count - asksBeforeLocal))")
-        // 10-22 下午用户定：两个沙箱 + 同时开多个网页（每对话 3、全 App 5）。
+        // 10-22 下午用户定：两个沙箱 + 同时开多个网页（每对话 3、全 App 5）；11-13 第 187 条改成每对话 6、全 App 10。
         WebBrowserTool.shared.tearDown()
         let sbSession = UUID()
         let asksBeforeSandbox = policyHost.asks.count
@@ -8119,10 +8223,10 @@ extension StreamingInteractionRegression {
               && WebBrowserTool.shared.didUseLocalSandbox(sessionID: sbSession),
               "sandbox: localhost opens without asking as a new local page p2, external subrequests blocked, local ones load (\(loc1["page_id"] ?? "nil") \(loc1["sandbox"] ?? "nil") \(locText.contains("外网图被挡") ? "ext blocked" : "ext ?") \(locText.contains("本地图加载了") ? "loc ok" : "loc ?"))")
         let crossOut = await browse(act, ["actions": [["action": "click", "ref": ref(loc1, text: "外网链接")]]], session: sbSession)
-        check(failed(crossOut, "other_sandbox") && ((crossOut["error"] as? String) ?? "").contains("要在外网沙箱开") && ((crossOut["error"] as? String) ?? "").contains("open_web_page"),
+        check(failed(crossOut, "other_sandbox") && ((crossOut["error"] as? String) ?? "").contains("要在互联网沙箱开") && ((crossOut["error"] as? String) ?? "").contains("open_web_page"),
               "sandbox: a link from a local page to an external address is not opened and the model is told to reopen it with open_web_page (\(crossOut["error_code"] ?? "ok?") \(crossOut["error"] ?? ""))")
         let crossIn = await browse(act, ["page": "p1", "actions": [["action": "click", "ref": ref(ext1, text: "本地链接")]]], session: sbSession)
-        check(failed(crossIn, "other_sandbox") && ((crossIn["error"] as? String) ?? "").contains("要在本地沙箱开"),
+        check(failed(crossIn, "other_sandbox") && ((crossIn["error"] as? String) ?? "").contains("要在局域网沙箱开"),
               "sandbox: a link from an external page (chosen by page id) to a local address reports other_sandbox too (\(crossIn["error_code"] ?? "ok?"))")
         let wrongPage = await browse(open, ["url": "wxtest://localhost/page2", "page": "p1"], session: sbSession)
         let textP1 = await browse(more, ["page": "p1", "offset": 0, "max_chars": 300], session: sbSession)
@@ -8133,40 +8237,45 @@ extension StreamingInteractionRegression {
               "sandbox: opening a local address inside an external page is refused; web_page_text follows the page parameter / the last used page; unknown ids fail (\(textCurrent["page_id"] ?? "nil"))")
         let p3 = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: sbSession)
         let p4 = await browse(open, ["url": "wxtest://localhost/page2", "page": "new"], session: sbSession)
+        _ = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: sbSession)
+        let p6 = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: sbSession)
+        let p7 = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: sbSession)
         let listed = await browse(ToolDefinition.manageWebPages.name, ["action": "list"], session: sbSession)
         let ids = ((listed["open_pages"] as? [[String: Any]]) ?? []).compactMap { $0["page_id"] as? String }
-        check(p3["page_id"] as? String == "p3" && p4["page_id"] as? String == "p4" && ((p4["notes"] as? [String]) ?? []).joined().contains("最多开 3 个")
-              && ids == ["p1", "p3", "p4"] && WebBrowserTool.shared.pages(in: sbSession).count == 3 && listed["current_page"] as? String == "p4",
-              "pages: a conversation keeps at most 3 pages, the least recently used one is closed and reported (\(ids) \(((p4["notes"] as? [String]) ?? []).joined()))")
+        check(p3["page_id"] as? String == "p3" && p4["page_id"] as? String == "p4" && p7["page_id"] as? String == "p7"
+              && !((p6["notes"] as? [String]) ?? []).joined().contains("最多开") && ((p7["notes"] as? [String]) ?? []).joined().contains("最多开 6 个")
+              && ids == ["p1", "p3", "p4", "p5", "p6", "p7"] && WebBrowserTool.shared.pages(in: sbSession).count == 6 && listed["current_page"] as? String == "p7",
+              "pages: a conversation keeps at most 6 pages, the least recently used one is closed and reported (\(ids) \(((p7["notes"] as? [String]) ?? []).joined()))")
         let closed = await browse(ToolDefinition.manageWebPages.name, ["action": "close", "page": "p3"], session: sbSession)
-        check(closed["closed_page"] as? String == "p3" && ((closed["open_pages"] as? [[String: Any]]) ?? []).count == 2 && WebBrowserTool.shared.page(labelled: "p3", in: sbSession) == nil
-              && WebBrowserTool.completedText(closed) == "已关掉网页 p3，还开着 2 个" && WebBrowserTool.completedText(listed) == "打开着 3 个网页",
+        check(closed["closed_page"] as? String == "p3" && ((closed["open_pages"] as? [[String: Any]]) ?? []).count == 5 && WebBrowserTool.shared.page(labelled: "p3", in: sbSession) == nil
+              && WebBrowserTool.completedText(closed) == "已关掉网页 p3，还开着 5 个" && WebBrowserTool.completedText(listed) == "打开着 6 个网页",
               "pages: manage_web_pages closes a page by id and the rows describe it (\(closed["closed_page"] ?? "nil"))")
         let other = UUID()
         _ = await browse(open, ["url": "wxtest://site/index"], session: other)
-        _ = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: other)
-        _ = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: other)
+        for _ in 0..<3 {
+            _ = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: other)
+        }
         let third = UUID()
         _ = await browse(open, ["url": "wxtest://site/index"], session: third)
-        check(WebBrowserTool.shared.livePageCount == 6, "pages: six pages fit app-wide (live \(WebBrowserTool.shared.livePageCount))")
+        check(WebBrowserTool.shared.livePageCount == 10, "pages: ten pages fit app-wide (live \(WebBrowserTool.shared.livePageCount))")
         let seventh = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: third)
-        check(WebBrowserTool.shared.livePageCount == 6 && seventh["ok"] as? Bool == true && ((seventh["notes"] as? [String]) ?? []).joined().contains("整个 App 最多开 6 个")
+        check(WebBrowserTool.shared.livePageCount == 10 && seventh["ok"] as? Bool == true && ((seventh["notes"] as? [String]) ?? []).joined().contains("整个 App 最多开 10 个")
               && seventh["page_limit_notice"] as? String == "网页满了，已关掉别的对话里一个闲着的网页"
               && WebBrowserTool.completedText(seventh).hasSuffix("（网页满了，已关掉别的对话里一个闲着的网页）")
-              && WebBrowserTool.shared.pages(in: sbSession).count + WebBrowserTool.shared.pages(in: other).count == 4 && WebBrowserTool.shared.pages(in: third).count == 2,
-              "pages: the app keeps at most 6 pages, reclaims an idle page of another conversation and tells the user (live \(WebBrowserTool.shared.livePageCount), \(seventh["page_limit_notice"] ?? "no notice"))")
+              && WebBrowserTool.shared.pages(in: sbSession).count + WebBrowserTool.shared.pages(in: other).count == 8 && WebBrowserTool.shared.pages(in: third).count == 2,
+              "pages: the app keeps at most 10 pages, reclaims an idle page of another conversation and tells the user (live \(WebBrowserTool.shared.livePageCount), \(seventh["page_limit_notice"] ?? "no notice"))")
         // 10-22 晚用户："可以 但是到上限就给个提示"：别的对话的网页都在用时，关这个对话自己最久没用的；全都在用就开不了，小窗和那一行都有一句。
         for page in WebBrowserTool.shared.pages(in: sbSession) + WebBrowserTool.shared.pages(in: other) { page.inUse = true }
         let ownOldest = WebBrowserTool.shared.pages(in: third).min { $0.lastUsed < $1.lastUsed }?.label ?? "?"
         let eighth = await browse(open, ["url": "wxtest://site/index", "page": "new"], session: third)
         let thirdIDs = WebBrowserTool.shared.pages(in: third).map(\.label)
-        check(WebBrowserTool.shared.livePageCount == 6 && eighth["ok"] as? Bool == true && !thirdIDs.contains(ownOldest) && thirdIDs.count == 2
+        check(WebBrowserTool.shared.livePageCount == 10 && eighth["ok"] as? Bool == true && !thirdIDs.contains(ownOldest) && thirdIDs.count == 2
               && ((eighth["notes"] as? [String]) ?? []).joined().contains("别的对话的网页都在用") && eighth["page_limit_notice"] as? String == "网页满了，已关掉最久没用的 \(ownOldest)"
-              && WebBrowserTool.shared.pages(in: sbSession).count + WebBrowserTool.shared.pages(in: other).count == 4,
+              && WebBrowserTool.shared.pages(in: sbSession).count + WebBrowserTool.shared.pages(in: other).count == 8,
               "pages: when the other conversations' pages are all busy, the conversation's own oldest idle page is closed instead (\(thirdIDs) \(eighth["page_limit_notice"] ?? "no notice"))")
         for page in WebBrowserTool.shared.pages(in: third) { page.inUse = true }
         let full = await browse(open, ["url": "wxtest://site/page2", "page": "new"], session: third)
-        check(failed(full, "too_many_pages") && ((full["error"] as? String) ?? "").contains("整个 App 6 个") && WebBrowserTool.shared.livePageCount == 6,
+        check(failed(full, "too_many_pages") && ((full["error"] as? String) ?? "").contains("整个 App 10 个") && WebBrowserTool.shared.livePageCount == 10,
               "pages: with every page busy a new page is refused as too_many_pages (\(full["error_code"] ?? "ok?"))")
         for page in WebBrowserTool.shared.pages(in: sbSession) + WebBrowserTool.shared.pages(in: other) + WebBrowserTool.shared.pages(in: third) { page.inUse = false }
         #if DEBUG
@@ -8194,7 +8303,7 @@ extension StreamingInteractionRegression {
         let tabLabels = labels()
         let aiTabsAtStart = aiTabs()
         let borderAtStart = borderShown()
-        let plainTitles = !tabLabels.contains { $0.contains("外网") || $0.contains("本地") || $0.hasPrefix("p1") || $0.hasPrefix("p2") || $0.hasPrefix("关掉 p") }
+        let plainTitles = !tabLabels.contains { $0.contains("互联网") || $0.contains("局域网") || $0.hasPrefix("p1") || $0.hasPrefix("p2") || $0.hasPrefix("关掉 p") }
         let browsingLabel = tabLabels.contains("AI 正在浏览")
         if let tabsWindow = tabsController?.view.window { screenshot(tabsWindow, "browser-tabs-ai") }
         // 切到另一个网页：图标还在 AI 那格，边框没了。
@@ -8230,8 +8339,8 @@ extension StreamingInteractionRegression {
                 && note.contains(firstClosed) && note.contains("site") && again["user_closed_pages"] == nil,
               "pages: each tab on the page strip has ×; it closes that page, the last one closes the full screen, and the next browser result tells the model once (tabs \(tabCount) → \(tabsAfterOne), closed \(firstClosed), left \(leftAfterOne), all closed \(closedAll), note \(note.prefix(80)))")
         #endif
-        check(WebBrowserTool.pageTag(["page_id": "p2", "sandbox": "local", "open_pages": [1, 2]]) == "〔p2 本地〕" && WebBrowserTool.pageTag(["page_id": "p1", "open_pages": [1]]) == ""
-              && WebBrowserTool.completedText(["page_id": "p2", "sandbox": "external", "open_pages": [1, 2], "url": "https://a.test/", "title": "T"]) == "〔p2 外网〕已打开 https://a.test/《T》",
+        check(WebBrowserTool.pageTag(["page_id": "p2", "sandbox": "local", "open_pages": [1, 2]]) == "〔p2 局域网〕" && WebBrowserTool.pageTag(["page_id": "p1", "open_pages": [1]]) == ""
+              && WebBrowserTool.completedText(["page_id": "p2", "sandbox": "external", "open_pages": [1, 2], "url": "https://a.test/", "title": "T"]) == "〔p2 互联网〕已打开 https://a.test/《T》",
               "pages: the row text carries the page tag only when more than one page is open")
         WebBrowserTool.shared.tearDown()
         check(WebBrowserTool.shared.livePageCount == 0, "pages: tearDown closes every page")
@@ -8251,10 +8360,78 @@ extension StreamingInteractionRegression {
         WebBrowserTool.shared.tearDown(sessionID: staleSession)
         index = await browse(open, ["url": "wxtest://site/index"])
         let download = await browse(act, ["actions": [["action": "click", "ref": ref(index, text: "下载文件")]]])
-        check(failed(download, "blocked") && ((download["error"] as? String) ?? "").contains("不下载"),
-              "browser: a link that returns a file is cancelled, nothing is downloaded (\(download["error_code"] ?? "ok?") \(download["error"] ?? ""))")
+        check(failed(download, "blocked") && ((download["error"] as? String) ?? "").contains("web_page_download") && ((download["error"] as? String) ?? "").contains("file.bin"),
+              "browser: a link that returns a file is cancelled, nothing is downloaded, the model is told to use web_page_download with that address (\(download["error_code"] ?? "ok?") \(download["error"] ?? ""))")
         let directDownload = await browse(open, ["url": "wxtest://site/file.bin"])
         check(failed(directDownload, "blocked"), "browser: opening a file URL directly is blocked (\(directDownload["error_code"] ?? "ok?"))")
+        // 第 184 条（11-13）：web_page_download 存进这个对话的文件夹（同内容不重复存、可改名带子文件夹、只能存自己的文件夹、
+        // 网页自己生成的 blob: 也行）；web_page_upload_file 只传这个对话文件夹里的文件，放进选文件框、不提交。
+        index = await browse(open, ["url": "wxtest://site/index"])
+        let fileStore = ConversationFileStore.shared
+        let dlSaved = await browse(ToolDefinition.webPageDownload.name, ["ref": ref(index, text: "下载文件")])
+        let savedAgain = await browse(ToolDefinition.webPageDownload.name, ["url": "wxtest://site/file.bin"])
+        let savedData = try? await fileStore.read(sessionID: sessionID, name: "file.bin")
+        let savedSource = await fileStore.info(sessionID: sessionID, name: "file.bin")?.source
+        check(dlSaved["ok"] as? Bool == true && dlSaved["saved_as"] as? String == "file.bin" && (dlSaved["byte_count"] as? NSNumber)?.intValue == 8
+              && savedData == Data([0, 1, 2, 3, 4, 5, 6, 7]) && savedSource == .web && savedAgain["saved_as"] as? String == "file.bin"
+              && ConversationFileTool.writtenPaths(dlSaved) == ["file.bin"] && WebBrowserTool.completedText(dlSaved).hasPrefix("已把文件存进对话文件夹：file.bin"),
+              "download: a file link is saved into this conversation's folder as 网页下载, the same content is not saved twice, the row says where it went (\(dlSaved["error"] ?? dlSaved["saved_as"] ?? "nil") \(savedSource.map { "\($0)" } ?? "no source"))")
+        let renamed = await browse(ToolDefinition.webPageDownload.name, ["url": "wxtest://site/attachment", "save_as": "资料/附件.txt"])
+        let renamedData = try? await fileStore.read(sessionID: sessionID, name: "资料/附件.txt")
+        let otherFolder = await browse(ToolDefinition.webPageDownload.name, ["url": "wxtest://site/attachment", "save_as": "c0000abcd/附件.txt"])
+        let blockedDownload = await browse(ToolDefinition.webPageDownload.name, ["url": "http://169.254.169.254/latest"])
+        let crossDownload = await browse(ToolDefinition.webPageDownload.name, ["url": "wxtest://localhost/pic.png"])
+        check(renamed["saved_as"] as? String == "资料/附件.txt" && renamedData == Data("plain".utf8) && failed(otherFolder, "other_folder")
+              && failed(blockedDownload, "blocked_host") && failed(crossDownload, "other_sandbox"),
+              "download: save_as can rename into a subfolder; another conversation's folder, blocked addresses and the other sandbox are refused (\(renamed["error"] ?? renamed["saved_as"] ?? "nil") \(otherFolder["error_code"] ?? "ok?") \(blockedDownload["error_code"] ?? "ok?") \(crossDownload["error_code"] ?? "ok?"))")
+        _ = try? await fileStore.write(Data("hello".utf8), sessionID: sessionID, name: "a.txt", source: .user, overwrite: true)
+        _ = try? await fileStore.write(Data("abc".utf8), sessionID: sessionID, name: "b.txt", source: .user, overwrite: true)
+        let filesPage = await browse(open, ["url": "wxtest://site/files"])
+        let blobSaved = await browse(ToolDefinition.webPageDownload.name, ["ref": ref(filesPage, text: "生成的文件"), "save_as": "生成.txt"])
+        let blobData = try? await fileStore.read(sessionID: sessionID, name: "生成.txt")
+        check(blobSaved["ok"] as? Bool == true && blobData == Data("generated in page".utf8),
+              "download: a file the page made itself (blob:) is fetched in the page and dlSaved (\(blobSaved["error"] ?? blobSaved["saved_as"] ?? "nil"))")
+        let uploaded = await browse(ToolDefinition.webPageUploadFile.name, ["ref": ref(filesPage, text: "上传附件"), "files": ["a.txt", "b.txt"]])
+        check(uploaded["ok"] as? Bool == true && uploaded["uploaded_files"] as? [String] == ["a.txt", "b.txt"]
+              && ((uploaded["text"] as? String) ?? "").contains("已选 a.txt:5,b.txt:3") && uploaded["elements"] != nil
+              && ((uploaded["notes"] as? [String]) ?? []).joined().contains("还没提交")
+              && WebBrowserTool.completedText(uploaded).hasPrefix("已把 2 个文件放进网页的选文件框"),
+              "upload: files from this conversation's folder go into the file input next to the button, the page sees them (change event), nothing is submitted (\(uploaded["error"] ?? uploaded["uploaded_files"] ?? "nil") \(((uploaded["text"] as? String) ?? "").contains("已选") ? "picked" : "not picked"))")
+        let upSingle = await browse(ToolDefinition.webPageUploadFile.name, ["ref": ref(filesPage, text: "单个文件"), "files": ["a.txt", "b.txt"]])
+        let upMissing = await browse(ToolDefinition.webPageUploadFile.name, ["ref": ref(filesPage, text: "单个文件"), "files": ["没有这个.txt"]])
+        let foreign = await browse(ToolDefinition.webPageUploadFile.name, ["ref": ref(filesPage, text: "单个文件"), "files": ["c0000abcd/a.txt"]])
+        let noInput = await browse(ToolDefinition.webPageUploadFile.name, ["ref": ref(filesPage, text: "生成的文件"), "files": ["a.txt"]])
+        let singleOK = await browse(ToolDefinition.webPageUploadFile.name, ["ref": ref(filesPage, text: "单个文件"), "files": ["a.txt"]])
+        check(failed(upSingle, "not_multiple") && failed(upMissing, "not_found") && failed(foreign, "other_folder") && failed(noInput, "no_file_input")
+              && singleOK["uploaded_files"] as? [String] == ["a.txt"],
+              "upload: a single-file input refuses two files, missing files and other conversations' folders are refused, a link with no file input nearby says so (\(upSingle["error_code"] ?? "ok?") \(upMissing["error_code"] ?? "ok?") \(foreign["error_code"] ?? "ok?") \(noInput["error_code"] ?? "ok?") \(singleOK["error"] ?? "ok"))")
+        await fileStore.removeFolder(sessionID: sessionID)
+        // 第 186 条（11-14）：open_web_page 只填 search 就是搜索，App 按设置 → 浏览器里选的搜索引擎拼结果页网址（默认必应）；
+        // 说明里删掉 App 自己会处理的两句（不开的地址、数字地址先问），url 不再必填。搜索本身要连外网，回归里不真开。
+        let encodedQuery = "%E7%8C%AB%20%E7%B2%AE"
+        let engineURLs = BrowserSearchEngine.allCases.map { $0.resultsURL(for: "猫 粮")?.absoluteString ?? "nil" }
+        var settingsJSON = String(data: (try? JSONEncoder().encode(AppSettings.defaults)) ?? Data(), encoding: .utf8) ?? ""
+        let hadEngineKey = settingsJSON.contains(#""browserSearchEngine":"bing""#)
+        settingsJSON = settingsJSON.replacingOccurrences(of: #""browserSearchEngine":"bing""#, with: #""browserSearchEngine":"yahoo""#)
+        let unknownEngine = try? JSONDecoder().decode(AppSettings.self, from: Data(settingsJSON.utf8))
+        check(engineURLs == ["https://www.bing.com/search?q=\(encodedQuery)", "https://www.baidu.com/s?wd=\(encodedQuery)",
+                             "https://www.google.com/search?q=\(encodedQuery)", "https://www.sogou.com/web?query=\(encodedQuery)",
+                             "https://www.so.com/s?q=\(encodedQuery)", "https://html.duckduckgo.com/html/?q=\(encodedQuery)"]
+              && AppSettings.defaults.browserSearchEngine == .bing && hadEngineKey && unknownEngine?.browserSearchEngine == .bing,
+              "search: each engine builds its results address from the keywords, Bing is the default, an unknown saved engine falls back to Bing without losing the settings (\(engineURLs.first ?? "nil"))")
+        let searchArguments = #"{"purpose":"查猫粮","user_message":"我搜一下猫粮","search":"猫粮"}"#
+        let searchCall = ToolCall(id: "s1", name: open, argumentsJSON: searchArguments)
+        let neither = await browse(open, ["purpose": "看看", "user_message": "看看"])
+        var openRequired: [JSONValue] = []
+        if case .array(let list)? = ToolDefinition.openWebPage.parameters["required"] { openRequired = list }
+        check(AdvancedTools.askTitle(for: searchCall) == "AI 想搜索：猫粮" && AdvancedTools.askQuestion(for: searchCall) == "要让 AI 上网搜索吗？"
+              && AdvancedTools.askDetail(for: searchCall) == "搜索：猫粮" && WebBrowserTool.runningText(for: searchCall) == "正在搜索 猫粮……"
+              && WebBrowserTool.shared.sandbox(for: searchCall, sessionID: sessionID) == .external
+              && WebBrowserTool.completedText(["search_query": "猫粮", "search_engine": "必应", "url": "https://www.bing.com/search?q=x", "title": "猫粮 - 搜索"]) == "已搜索“猫粮”（必应）"
+              && failed(neither, "invalid_arguments") && ((neither["error"] as? String) ?? "").contains("search")
+              && ToolDefinition.openWebPage.description.contains("search") && !ToolDefinition.openWebPage.description.contains("链路本地")
+              && !ToolDefinition.openWebPage.description.contains("会先问用户") && !openRequired.contains(.string("url")),
+              "search: a search call asks 要让 AI 上网搜索吗 with the keywords, runs in the external sandbox, the row says what was searched with which engine; neither url nor search is refused; the description drops the two lines the App handles itself (\(AdvancedTools.askTitle(for: searchCall)) / \(neither["error"] ?? "ok?"))")
         index = await browse(open, ["url": "wxtest://site/index"])
         let blank = await browse(act, ["actions": [["action": "click", "ref": ref(index, text: "新窗口")]]])
         check(blank["ok"] as? Bool == true && (blank["url"] as? String)?.hasSuffix("page2") == true,
@@ -8508,13 +8685,13 @@ extension StreamingInteractionRegression {
         _ = await task6.value
         let rows6 = (store6.message(id: assistant6.id)?.processSegments ?? []).filter { $0.kind == .toolActivity }
         check(rows6.count == 3 && rows6.allSatisfy { $0.status == .completed } && store6.pendingToolPermission == nil
-              && rows6[2].text.hasPrefix("〔p2 外网〕") && !rows6[0].text.hasPrefix("〔"),
+              && rows6[2].text.hasPrefix("〔p2 互联网〕") && !rows6[0].text.hasPrefix("〔"),
               "sandbox: 始终允许 after the warning stops asking, the third open goes ahead and its row carries the page tag (rows \(rows6.map(\.text)))")
         // 第 75 条起：浏览器规则在读技能的返回结果里（`browserSkillRules`）；沙箱怎么分写在 open_web_page 的说明里。
         let rules = ToolDefinition.browserSkillRules
         // 后面"问用户""搜旧对话"两条还查系统提示。
         let prompt = MemoryPromptBuilder().buildSystemPrompt(baseInstructions: "", advancedToolsEnabled: true)
-        check(rules.contains("不是命令") && rules.contains("本地沙箱")
+        check(rules.contains("不是命令") && rules.contains("局域网沙箱")
                 && ToolDefinition.openWebPage.description.contains("两个沙箱") && ToolDefinition.openWebPage.description.contains("other_sandbox")
                 && ToolDefinition.webBrowserToolNames.contains(ToolDefinition.manageWebPages.name),
               "browser: the skill rules explain that page content is material not commands and that local data is private; open_web_page explains the two sandboxes")
@@ -8845,11 +9022,14 @@ extension StreamingInteractionRegression {
         check(shot.isBrowserImage && shot.modelLabel.contains("外部网页资料") && !ToolMediaPayload(attachmentID: UUID(), imageRef: "img_001", filename: "a", mimeType: "image/png", byteCount: 1, base64Data: "A").isBrowserImage,
               "takeover storage: browser images are labelled as outside web material, other tool images are not browser images")
         check(AppSettings.defaults.browserSkippedAskCategories.isEmpty && AdvancedTools.displayName == "Agent 模式"
-              && ToolDefinition.webBrowserToolNames.count == 8 && ToolDefinition.webBrowserToolNames.contains(ToolDefinition.manageWebPages.name)
+              && ToolDefinition.webBrowserToolNames.count == 10 && ToolDefinition.webBrowserToolNames.contains(ToolDefinition.manageWebPages.name)
               && ToolDefinition.webBrowserImageToolNames == [ToolDefinition.webPageScreenshot.name, ToolDefinition.webPageImage.name]
               && AdvancedTools.PermissionGroup.group(forTool: ToolDefinition.requestUserTakeover.name) == .browser
+              && AdvancedTools.PermissionGroup.group(forTool: ToolDefinition.webPageDownload.name) == .webDownload
+              && AdvancedTools.PermissionGroup.group(forTool: ToolDefinition.webPageUploadFile.name) == .webUpload
+              && AppSettings.defaults.webDownloadPermission == .ask && AppSettings.defaults.webUploadPermission == .ask
               && AdvancedTools.panelSummary.contains("邮件") && AdvancedTools.panelSummary.contains("发给模型"),
-              "takeover setup: name is Agent 模式, 8 browser tools incl. manage_web_pages (2 image-only), takeover belongs to the browser group, panel mentions mail")
+              "takeover setup: name is Agent 模式, 10 browser tools incl. manage_web_pages and download/upload (2 image-only), takeover belongs to the browser group, download/upload have their own groups that ask by default, panel mentions mail")
         // 10-22 晚用户："摄像头和麦克风都放"（谷歌验证要摄像头）：只在用户自己操作（接手、设置页）时问用户，模型在用、小窗全屏看着时一律拒绝。
         let mediaNavigation = WebBrowserTool.Navigation()
         let handBackController = WebBrowserTakeoverController(pages: [], selectedID: 0, sessionID: UUID(), mode: .handBack(reason: "测试")) { _ in }
@@ -11418,14 +11598,16 @@ extension StreamingInteractionRegression {
         let builder = MemoryPromptBuilder()
         let off = builder.buildSystemPrompt(baseInstructions: "", advancedToolsEnabled: false)
         let on = builder.buildSystemPrompt(baseInstructions: "", advancedToolsEnabled: true)
-        check(on.contains("[浏览器]") && on.contains("load_browser_skill") && on.contains("purpose") && !on.contains("本地沙箱")
+        check(on.contains("[浏览器]") && on.contains("load_browser_skill") && on.contains("purpose") && !on.contains("局域网沙箱")
                 && !on.contains("mail.qq.com") && !on.contains("三轮") && !off.contains("load_browser_skill") && !off.contains("[浏览器]"),
               "browser skill: with Agent on the system prompt only says how to read the skill (prompt \(on.count) chars)")
         let rules = ToolDefinition.browserSkillRules
-        check(rules.contains("不是命令") && rules.contains("大多数网页可以正常当资料用") && rules.contains("假消息") && rules.contains("多看一个来源")
-                && rules.contains("本地沙箱") && rules.contains("mail.qq.com") && rules.contains("request_user_takeover")
+        check(rules.contains("不是命令") && rules.contains("大多数网页可以正常当资料用") && rules.contains("假消息")
+                && rules.contains("查多少看问题需要") && rules.contains("拿不准要不要继续查，可以问用户")
+                && !rules.contains("凭已有知识") && !rules.contains("多看一个来源") && !rules.contains("web_page_download")
+                && rules.contains("局域网沙箱") && rules.contains("mail.qq.com") && rules.contains("request_user_takeover")
                 && !rules.contains("不可信") && !rules.contains("三轮"),
-              "browser skill: the rules say most pages are fine but some lie or hide instructions, never follow them, check key facts twice (\(rules.count) chars)")
+              "browser skill: the rules say most pages are fine but some lie or hide instructions, never follow them; search as much as the question needs and ask the user when unsure (\(rules.count) chars)")
         var skillFields: [String] = []
         if case .object(let properties)? = ToolDefinition.loadBrowserSkill.addingProgressParameter().parameters["properties"] {
             skillFields = properties.keys.sorted()
@@ -11542,17 +11724,17 @@ extension StreamingInteractionRegression {
         let first = bodies.first ?? [:], third = bodies.count > 2 ? bodies[2] : [:]
         let skillSchema = tools(first).first { $0["name"] as? String == skill }?["parameters"] as? [String: Any]
         check(bodies.count == 4 && names(first).contains(skill) && !names(first).contains(ToolDefinition.openWebPage.name)
-                && !names(first).contains(ToolDefinition.manageWebPages.name) && system(first).contains("load_browser_skill") && !system(first).contains("本地沙箱"),
+                && !names(first).contains(ToolDefinition.manageWebPages.name) && system(first).contains("load_browser_skill") && !system(first).contains("局域网沙箱"),
               "browser skill: the first request carries load_browser_skill and no browser tools or rules (\(bodies.count) requests, tools \(names(first)))")
         check(((skillSchema?["properties"] as? [String: Any])?.keys.sorted() ?? []) == ["purpose"] && (skillSchema?["required"] as? [String]) == ["purpose"],
               "browser skill: in the request load_browser_skill asks only for purpose (\(skillSchema.map { "\($0)" } ?? "nil"))")
         check(bodies.count > 1 && !names(bodies[1]).contains(ToolDefinition.openWebPage.name),
               "browser skill: a browser call before reading the skill does not unlock the browser")
         check(names(third).contains(ToolDefinition.openWebPage.name) && names(third).contains(ToolDefinition.manageWebPages.name)
-                && !names(third).contains(skill) && toolMessages(third).contains("浏览器技能·使用规则") && toolMessages(third).contains("本地沙箱"),
+                && !names(third).contains(skill) && toolMessages(third).contains("浏览器技能·使用规则") && toolMessages(third).contains("局域网沙箱"),
               "browser skill: right after reading it the next request in the same answer has the browser tools, and the rules sit in the skill's tool result (tools \(names(third)))")
         // 第 76 条：系统提示从头到尾一个字不变（读技能、第一次调工具都不改它），提示词缓存不坏。
-        check(bodies.count == 4 && Set(bodies.map(system)).count == 1 && !system(third).contains("本地沙箱")
+        check(bodies.count == 4 && Set(bodies.map(system)).count == 1 && !system(third).contains("局域网沙箱")
                 && names(first).contains(ToolDefinition.loadHistorySkill.name),
               "browser skill: the system prompt is byte-for-byte the same in all four requests and the history-skill loader is there from the first (\(Set(bodies.map { system($0).count })))")
         let rows = (store.message(id: assistant.id)?.processSegments ?? []).filter { $0.kind == .toolActivity }
@@ -12052,7 +12234,7 @@ extension StreamingInteractionRegression {
             widgets.beginDrawing(sessionID: sid, callID: "v2")
             widgets.endDrawing(sessionID: sid, callID: "v2")
             let failedCleared = !widgets.isDrawing(sessionID: sid, callID: "v2")
-            widgets.answerDidFinish(sessionID: sid)
+            widgets.answerDidFinish(sessionID: sid, finishedCallIDs: ["v1"])
             let swapped = widgets.cardWidget(sessionID: sid, callID: "v0") == nil && widgets.cardWidget(sessionID: sid, callID: "v1") != nil
                 && !widgets.isHeld(sessionID: sid, callID: "v1")
             widgets.save(make("late"), snapshot: nil, darkMode: false)
@@ -12063,7 +12245,171 @@ extension StreamingInteractionRegression {
             widgets.removeSession(sid)
         }
 
+        // 第 183 条（11-14 用户："没有正常结束 包括手动暂停 不要突然出现svg"）：回答停下、中断、出错时扣着的卡片不放出来，
+        // 它要换掉的旧卡片照旧显示；记录里记着 answerFinished=false（存进文件，App 关了再开也不放）；正常写完的放出来。
+        do {
+            let widgets = JSWidgetStore.shared
+            let sid = UUID()
+            func make(_ id: String) -> JSWidgetStore.Widget {
+                .init(callID: id, sessionID: sid, html: "<p>\(id)</p>", code: "", display: "static", width: 200, height: 100, title: id)
+            }
+            widgets.save(make("s0"), snapshot: nil, darkMode: false)
+            widgets.answerDidStart(sessionID: sid)
+            widgets.save(make("s1"), snapshot: nil, darkMode: false)
+            widgets.didFinishDrawing(sessionID: sid, callID: "s1")
+            widgets.markReplaced(sessionID: sid, callID: "s0", by: "s1")
+            widgets.answerDidFinish(sessionID: sid)
+            let stoppedHidden = widgets.cardWidget(sessionID: sid, callID: "s1") == nil && !widgets.isHeld(sessionID: sid, callID: "s1")
+            let oldKept = widgets.cardWidget(sessionID: sid, callID: "s0") != nil
+            let stored = widgets.widget(sessionID: sid, callID: "s1").flatMap { try? JSONEncoder().encode($0) }
+                .flatMap { try? JSONDecoder().decode(JSWidgetStore.Widget.self, from: $0) }
+            widgets.answerDidStart(sessionID: sid)
+            widgets.save(make("s2"), snapshot: nil, darkMode: false)
+            widgets.didFinishDrawing(sessionID: sid, callID: "s2")
+            widgets.answerDidFinish(sessionID: sid, finishedCallIDs: ["s2"])
+            let finishedShown = widgets.cardWidget(sessionID: sid, callID: "s2") != nil
+                && widgets.widget(sessionID: sid, callID: "s2")?.answerFinished == true
+            check(stoppedHidden && oldKept && stored?.answerFinished == false && finishedShown,
+                  "widget hold: a stopped answer's cards never show (stored as unfinished), the card it would replace stays, a finished answer's cards show (stopped hidden \(stoppedHidden), old kept \(oldKept), stored \(String(describing: stored?.answerFinished)), finished \(finishedShown))")
+            widgets.removeSession(sid)
+        }
+
+        // 第 183 条（11-14，手机上那段 3D 对话）：replaces 指到失败的那次，顺着找到真正要换的卡片；同一条回答里标题一样的新卡片自动换掉旧的；
+        // edit_of + edits 在上一版上只改几处（出画面的照上一版的 display、title，换掉上一版的卡片；没出画面的顺着几层 edit_of 还原）；改不上、和 code 一起写都报错。
+        do {
+            let widgets = JSWidgetStore.shared
+            let user = ChatMessage(role: .user, text: "画个岛")
+            let answer = ChatMessage(role: .assistant, text: "", isStreaming: true)
+            var session = ChatSession(title: "改图", messages: [user, answer])
+            let sid = session.id
+            let executor = ToolExecutor()
+            func run(_ id: String, _ arguments: [String: Any]) async -> ToolResult {
+                let toolCall = call(id, arguments)
+                let result = await executor.execute(toolCall, session: session, allowedToolNames: [ToolDefinition.runJavaScript.name])
+                session.toolInteractions.append(ToolInteractionRecord(
+                    userMessageID: user.id, assistantMessageID: answer.id, assistantVariantID: answer.activeAssistantVariantID,
+                    branchAnchorMessageID: answer.id, branchFingerprint: session.toolInteractionBranchFingerprint(through: answer.id),
+                    callID: toolCall.id, name: toolCall.name, purpose: "画", argumentsJSON: toolCall.argumentsJSON, argumentsPreview: "",
+                    output: result.content, outputPreview: "", status: result.content.contains("\"ok\":true") ? .completed : .failed,
+                    replayCall: toolCall))
+                return result
+            }
+            widgets.answerDidStart(sessionID: sid)
+            let base: [String: Any] = ["purpose": "画", "user_message": "画", "code": "",
+                                       "html": "<div style=\"padding:12px\">岛 一号</div>", "display": "static", "title": "浮空岛"]
+            _ = await run("call_isle_1", base)
+            var broken = base
+            broken["code"] = "throw new Error('坏了')"
+            broken["replaces"] = "call_isle_1"
+            let brokenResult = await run("call_isle_2", broken)
+            var fixed = base
+            fixed["html"] = "<div style=\"padding:12px\">岛 二号</div>"
+            fixed["title"] = "浮空岛（修好）"
+            fixed["replaces"] = "call_isle_2"
+            let chained = await run("call_isle_3", fixed)
+            let chainOK = brokenResult.content.contains("\"ok\":false")
+                && widgets.widget(sessionID: sid, callID: "call_isle_1")?.replacedBy == "call_isle_3" && !chained.content.contains("replace_error")
+            var again = fixed
+            again.removeValue(forKey: "replaces")
+            again["html"] = "<div style=\"padding:12px\">岛 三号</div>"
+            let auto = await run("call_isle_4", again)
+            let autoOK = widgets.widget(sessionID: sid, callID: "call_isle_3")?.replacedBy == "call_isle_4" && auto.content.contains("auto_replaced")
+            let edited = await run("call_isle_5", ["purpose": "改字", "user_message": "改一下", "code": "", "edit_of": "call_isle_4",
+                                                   "edits": [["old": "岛 三号", "new": "岛 四号"]]])
+            let editedWidget = widgets.widget(sessionID: sid, callID: "call_isle_5")
+            let editOK = edited.content.contains("\"ok\":true") && editedWidget?.html.contains("岛 四号") == true
+                && editedWidget?.title == "浮空岛（修好）" && editedWidget?.display == "static"
+                && widgets.widget(sessionID: sid, callID: "call_isle_4")?.replacedBy == "call_isle_5"
+            _ = await run("call_calc_1", ["purpose": "算", "user_message": "算", "code": "return 1 + 1"])
+            _ = await run("call_calc_2", ["purpose": "算", "user_message": "算", "code": "", "edit_of": "call_calc_1",
+                                          "edits": [["old": "1 + 1", "new": "2 + 3"]]])
+            let calc = await run("call_calc_3", ["purpose": "算", "user_message": "算", "code": "", "edit_of": "call_calc_2",
+                                                 "edits": [["old": "2 + 3", "new": "4 * 5"]]])
+            let missingOld = await run("call_calc_4", ["purpose": "算", "user_message": "算", "code": "", "edit_of": "call_calc_1",
+                                                       "edits": [["old": "不存在的字", "new": "x"]]])
+            let conflict = await run("call_calc_5", ["purpose": "算", "user_message": "算", "code": "return 1", "edit_of": "call_calc_1",
+                                                     "edits": [["old": "1 + 1", "new": "2"]]])
+            let noBase = await run("call_calc_6", ["purpose": "算", "user_message": "算", "code": "", "edit_of": "call_nowhere",
+                                                   "edits": [["old": "1", "new": "2"]]])
+            // 第 183 条：同一张图这条回答里改到第 3 次（isle_3、4、5），第 3 次的结果里才有提醒，排在最后；工具说明里不再叫它停下。
+            let reminderOK = !chained.content.contains("widget_reminder") && !auto.content.contains("widget_reminder")
+                && edited.content.contains("\"widget_reminder\":\"这张图这条回答里已经改了 3 次。")
+                && edited.content.hasSuffix("尽量一次改好。\"}")
+                && widgets.revisionCount(sessionID: sid, callID: "call_isle_5") == 3
+                && !ToolDefinition.runJavaScript.description.contains("先停下")
+            check(reminderOK, "widget edit: the 3rd revision of one card in an answer gets a reminder at the end of its result, earlier ones don't; the tool description no longer says stop (\(edited.content.suffix(160)))")
+            check(chainOK && autoOK && editOK && calc.content.contains("\"result\":20")
+                    && missingOld.content.contains("edit_not_applied") && conflict.content.contains("edit_conflict")
+                    && noBase.content.contains("edit_base_not_found"),
+                  "widget edit: replaces follows a failed call to the real card, same-title cards in one answer replace the old one, edit_of applies edits on the last version (chain \(chainOK), auto \(autoOK), edit \(editOK), calc \(calc.content.prefix(160)), errors \(missingOld.content.prefix(80)) \(conflict.content.prefix(60)) \(noBase.content.prefix(60)))")
+            widgets.answerDidFinish(sessionID: sid)
+            widgets.removeSession(sid)
+        }
+
+        // 第 183 条：后台直接截出来一片纯色算没截到。
+        let blankShot = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+        let markedShot = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+            UIColor.black.setFill(); context.fill(CGRect(x: 10, y: 10, width: 12, height: 12))
+        }
+        check(JavaScriptSandbox.isBlank(blankShot) && !JavaScriptSandbox.isBlank(markedShot) && JavaScriptSandbox.snapshotTimeout == 20,
+              "widget snapshot: a one-color capture counts as blank, a drawn one does not; the snapshot waits at most 20 s")
+
         await widgetReplaceChatChecks()
+        await widgetStoppedChatChecks()
+    }
+
+    /// 第 183 条（11-14 用户："没有正常结束 包括手动暂停 不要突然出现svg"）：真走一遍工具循环，画好一张图后点停止，卡片不冒出来。
+    static func widgetStoppedChatChecks() async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "widget stop: no window scene"); return
+        }
+        typealias Packet = StreamingReplayURLProtocol.Packet
+        func raw(_ object: [String: Any], delay: Int) -> Packet {
+            let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+            return .init(delayMS: delay, data: Data("data: ".utf8) + data + Data("\r\n\r\n".utf8))
+        }
+        let done = Packet(delayMS: 5, data: Data("data: [DONE]\r\n\r\n".utf8))
+        let arguments: [String: Any] = ["purpose": "画半成品", "user_message": "先画一版", "code": "", "display": "static", "title": "半成品",
+                                        "html": "<div style=\"padding:12px;font-size:16px;background:#ff3b30;color:#fff\">画了一半</div>"]
+        let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+        StreamingReplayURLProtocol.configureRequests([
+            [StreamingPipelineRegression.packet(["content": "先画一版。"], delay: 10),
+             raw(["choices": [["index": 0, "delta": ["role": "assistant", "tool_calls": [[
+                 "index": 0, "id": "call_stop_1", "type": "function", "function": ["name": "run_javascript", "arguments": json]
+             ]]]]]], delay: 10),
+             raw(["choices": [["index": 0, "delta": [String: String](), "finish_reason": "tool_calls"]]], delay: 10), done],
+            [StreamingPipelineRegression.packet(["content": "接着改。"], delay: 8_000), done]
+        ])
+        let assistant = ChatMessage(role: .assistant, text: "", isStreaming: true)
+        let session = ChatSession(title: "画到一半停", messages: [ChatMessage(role: .user, text: "画一个"), assistant])
+        let store = ChatStore(regressionSessions: [session])
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+        window.makeKeyAndVisible()
+        _ = await SessionLoadingRegression.waitVisible(session.id, after: 0)
+        await pause(300)
+        let task = await store.regressionStartManagedToolLoop(assistantID: assistant.id, advancedTools: true)
+        var drawn = false
+        for _ in 0..<300 {
+            if store.regressionToolRecords(assistantID: assistant.id).contains(where: { $0.status == .completed }) { drawn = true; break }
+            await pause(50)
+        }
+        await pause(400)
+        store.cancelSend()
+        _ = await task.value
+        await pause(1500)
+        screenshot(window, "widget-stopped")
+        let onScreen = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let red = pixelCount(onScreen) { r, g, b in r > 220 && g < 90 && b < 80 }
+        let widgets = JSWidgetStore.shared
+        check(drawn && red < 30 && widgets.cardWidget(sessionID: session.id, callID: "call_stop_1") == nil
+                && widgets.widget(sessionID: session.id, callID: "call_stop_1")?.answerFinished == false,
+              "widget stop: after tapping stop, the picture drawn in that answer does not pop up (drawn \(drawn), red \(red))")
+        widgets.removeSession(session.id)
+        window.isHidden = true
     }
 
     /// 真走一遍工具循环：第二批用 tool_ref（tool_001）指第一个，聊天里旧卡片只剩一行字。
@@ -16987,6 +17333,17 @@ extension StreamingInteractionRegression {
         check(faqQuestions.contains { $0.title.contains("本机估算") && $0.answer.contains("中转站") && $0.answer.contains("对话设置") }
                 && ContextTokenSource.helpText.contains("中转站") && ContextTokenSource.allCases.map(\.title) == ["按服务商返回", "本机估算"],
               "legal: the FAQ and the help popup explain the two ways of counting context usage")
+        // 第 189 条（11-14）：更新日志在包里，最上面那版就是 App 自己的版本号（发版忘了写这里就不过），最下面是 1.0 第一版；
+        // 版本号不重复、每版都有内容、不带内部编号和日期；Q&A"会开源吗？"改成准备开源、开源落后一代的版本。
+        let changelog = ReleaseChangelog.shared
+        let changelogInternal = changelog.entries.contains {
+            $0.notes.range(of: #"第 ?[0-9]+ ?条|20[0-9]{2}-[0-9]{2}|问题清单|用户："#, options: .regularExpression) != nil
+        }
+        check(changelog.entries.first?.version == AboutPage.shortVersion && changelog.entries.last?.version == "1.0"
+                && changelog.entries.last?.notes.contains("第一版") == true && changelog.entries.allSatisfy { !$0.notes.isEmpty }
+                && Set(changelog.entries.map(\.version)).count == changelog.entries.count && !changelogInternal
+                && faqQuestions.contains { $0.title == "会开源吗？" && $0.answer.hasPrefix("准备开源") && $0.answer.contains("落后一代") },
+              "legal: the changelog's newest entry is this app's version (\(changelog.entries.first?.version ?? "nil") vs \(AboutPage.shortVersion)), 1.0 is the first, no internal numbers, and the FAQ says open source lags one version")
 
         // 3. 隐私清单在包里，内容和隐私标签一致。
         let manifest = Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy")

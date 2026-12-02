@@ -73,9 +73,17 @@ struct ConversationTrashItem: Codable, Equatable, Sendable, Identifiable {
 enum ConversationFileSource: String, Codable, Sendable {
     case user
     case ai
+    /// 第 184 条（11-13）：AI 用 web_page_download 从网页存进来的。
+    case web
 
     /// 文件夹页每个文件下面的小字：用户放的不写来源，AI 的写"AI 生成/编辑"（第 131 条，用户："不要说是ai写的ai生成的 就说ai生成/编辑就行 也不要说你的"）。
-    var label: String? { self == .ai ? "AI 生成/编辑" : nil }
+    var label: String? {
+        switch self {
+        case .user: return nil
+        case .ai: return "AI 生成/编辑"
+        case .web: return "网页下载"
+        }
+    }
 }
 
 enum ConversationFileError: Error, Equatable {
@@ -769,7 +777,9 @@ actor ConversationFileStore {
 
     /// 暂存的附件放进对话文件夹（第 83 条），起名同 `addUserFile`。克隆复制、不读进内存；暂存的那份留着（没发成还能再发），
     /// 由调用的人在附件清掉时删。返回放进去的名字。`directory`：文件夹页面在子文件夹里点"+"时放进那一层（第 98 条），返回的是路径。
-    func placeStagedFile(_ staged: ConversationFiles.StagedFile, sessionID: UUID, preferredName: String, directory: String = "") throws -> String {
+    /// `source`：第 184 条网页下载的记成 `.web`（同名同内容已有的就用它，不改它原来的记号）。
+    func placeStagedFile(_ staged: ConversationFiles.StagedFile, sessionID: UUID, preferredName: String, directory: String = "",
+                         source: ConversationFileSource = .user) throws -> String {
         let folder = ConversationFiles.folderURL(for: sessionID)
         guard let slot = userFileSlot(preferredName, folder: folder, directory: directory, byteCount: staged.byteCount, sha256: staged.sha256) else {
             throw ConversationFileError.alreadyExists(preferredName)
@@ -782,7 +792,7 @@ actor ConversationFileStore {
         } catch {
             throw ConversationFileError.io(error.localizedDescription)
         }
-        markUserFile(slot.name, folder: folder)
+        markSource(source, name: slot.name, folder: folder)
         return slot.name
     }
 
@@ -804,8 +814,12 @@ actor ConversationFileStore {
     }
 
     private func markUserFile(_ name: String, folder: URL) {
+        markSource(.user, name: name, folder: folder)
+    }
+
+    private func markSource(_ source: ConversationFileSource, name: String, folder: URL) {
         var index = readIndex(folder)
-        index[name] = .user
+        index[name] = source
         writeIndex(index, folder: folder)
     }
 

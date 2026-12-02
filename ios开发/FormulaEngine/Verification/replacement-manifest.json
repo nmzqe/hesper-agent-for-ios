@@ -1,5 +1,5 @@
 {
-  "backup": "<旧项目根目录>/backups/20260909-225913-before-reviewed-formula-source-replacement",
+  "backup": "<旧项目根目录>/问匣/backups/20260909-225913-before-reviewed-formula-source-replacement",
   "scope": "active iOS formula engine and documentation; excludes this manifest itself",
   "files": [
     {

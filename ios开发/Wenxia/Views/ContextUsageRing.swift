@@ -34,6 +34,7 @@ extension CompactionEngine {
 
 /// 聊天页右上角的用量：写"现在用了多少 ÷ 上下文窗口"的百分比（10-23 第二轮以前是小圆环），快到压缩线变橙、过线变红；点开看数、手动压缩。
 /// 算数放在后台，只在对话真的变了（多了消息、回答写完、压缩过、换了模型或线）时重算，流式输出时不跟着算。
+/// 第 183 条（11-13）：回答还在写时，每调完一批工具用 ChatStore 算好的数（`liveContextTokens`）更新一次。
 struct ContextUsageRing: View {
     @ObservedObject var store: ChatStore
     @Environment(\.appThemeStyle) private var theme
@@ -46,6 +47,7 @@ struct ContextUsageRing: View {
         var lastMessageID: UUID?
         var lastMessageIsStreaming: Bool
         var lastContextTokenCount: Int?
+        var liveTokens: Int?
         var compactStateID: UUID?
         var configurationID: UUID
         var model: String
@@ -65,6 +67,7 @@ struct ContextUsageRing: View {
                 lastMessageID: session.messages.last?.id,
                 lastMessageIsStreaming: session.messages.last?.isStreaming ?? false,
                 lastContextTokenCount: session.messages.last?.contextTokenCount,
+                liveTokens: session.messages.last.flatMap { $0.isStreaming ? store.liveContextTokens[$0.id] : nil },
                 compactStateID: session.activeCompactState?.id,
                 configurationID: configuration.id,
                 model: configuration.model,
@@ -88,8 +91,11 @@ struct ContextUsageRing: View {
             .accessibilityValue(snapshot.map { "\($0.percentage)%" } ?? "")
             .task(id: key) {
                 let engine = store.compactionEngine
+                let liveTokens = key.liveTokens
                 snapshot = await Task.detached(priority: .utility) {
-                    engine.usageSnapshot(session: session, configuration: configuration)
+                    var snapshot = engine.usageSnapshot(session: session, configuration: configuration)
+                    if let liveTokens { snapshot.usedTokens = liveTokens }
+                    return snapshot
                 }.value
             }
             .popover(isPresented: $showingDetails) {

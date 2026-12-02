@@ -2006,12 +2006,12 @@ struct BrowserFloatingWindow: View {
                 }
             }
             .frame(width: size.width, height: size.height - 26 - 40)
-            // 10-22 下午用户定：标"外网 / 本地"；开着不止一个网页时带编号。放在截图左上角，不挤顶上那行的网址（10-22 用户：网址被挤成"lo…"）。
+            // 10-22 下午用户定：标"互联网 / 局域网"；开着不止一个网页时带编号。放在截图左上角，不挤顶上那行的网址（10-22 用户：网址被挤成"lo…"）。
             .overlay(alignment: .topLeading) {
                 if !state.sandboxTitle.isEmpty {
                     Text(state.pageCount > 1 ? "\(state.pageLabel) \(state.sandboxTitle)" : state.sandboxTitle)
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(state.sandboxTitle == "本地" ? Color.orange : theme.secondaryText)
+                        .foregroundStyle(state.sandboxTitle == WebBrowserPolicy.BrowserSandbox.local.title ? Color.orange : theme.secondaryText)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(.regularMaterial))
