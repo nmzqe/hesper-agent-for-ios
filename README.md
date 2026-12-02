@@ -76,6 +76,8 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 - **文件处理**：读取、修改和生成 Excel、Word、PowerPoint、PDF、CSV 等十余种格式的文件，支持预览和导出。
 
+  **虚拟文件夹**：Hesper 在 App 内为每个对话提供一个虚拟文件夹。你可以从系统「文件」导入副本，让 Agent 按权限读取、编辑和生成文件，结果可以在 App 里预览或导出。Agent 的文件工具默认只访问当前对话的文件夹。你可以在设置中开启跨对话读写。
+
   <img src="文档/截图/file-excel-chat.png" width="260" alt="在对话里整理 Excel"> <img src="文档/截图/file-folder.png" width="260" alt="对话文件夹">
 
 - **内置浏览器**：模型可以打开网页、点击、填写表单、翻页；每一步对用户可见，用户可随时接手。登录、支付和验证码由用户自己完成；发送邮件、打开邮件里的链接、访问局域网地址前会先询问用户。
@@ -240,6 +242,8 @@ The app does not go through any server run by the developer: messages are sent o
   <img src="文档/截图/widget-island.png" width="260" alt="SVG 3D floating island"> <img src="文档/截图/widget-gomoku.png" width="260" alt="Gomoku mini-game"> <img src="文档/截图/svg-pelican.png" width="260" alt="SVG pelican riding a bicycle">
 
 - **Files**: reads, edits and creates files in more than ten formats, including Excel, Word, PowerPoint, PDF and CSV, with preview and export.
+
+  **Virtual folder**: Hesper creates a virtual folder inside the app for each conversation. You can import copies of files from the iOS Files app. Subject to your permissions, the agent can read, edit and create files, and you can preview or export the results in Hesper. By default, the agent's file tools can only access the current conversation's folder. You can enable cross-conversation read and write access in Settings.
 
   <img src="文档/截图/file-excel-chat.png" width="260" alt="Organizing an Excel file in a conversation"> <img src="文档/截图/file-folder.png" width="260" alt="Conversation folder">
 
