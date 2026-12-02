@@ -5,8 +5,8 @@
 <h1 align="center">Hesper</h1>
 
 <p align="center">
-  原生 iOS 的 AI 助手与 Agent 客户端，使用你自己配置的模型服务。<br>
-  A native iOS AI assistant and agent client that works with the model service you configure.
+  Hesper 是一款用 Swift 编写的轻量级原生 iOS Agent，支持接入你自己配置的模型服务。<br>
+  Hesper is a lightweight native iOS agent written in Swift. It connects to the model service you configure.
 </p>
 
 <p align="center">
