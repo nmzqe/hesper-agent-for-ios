@@ -31,6 +31,31 @@ extension ConversationDatabase {
         }
     }
 
+    /// 一个对话的缓存命中（第 216 条，上下文弹出框打开时读一次）。账本没按对话建索引，一次扫一遍整张表（每次请求一行，不大）。
+    func usageCacheHits(sessionID: UUID) async -> UsageCacheHits {
+        await asyncOnQueue {
+            guard self.ready, let database = self.database else { return UsageCacheHits() }
+            return self.loadUsageCacheHitsLocked(sessionID: sessionID, database: database) ?? UsageCacheHits()
+        }
+    }
+
+    private func loadUsageCacheHitsLocked(sessionID: UUID, database: OpaquePointer) -> UsageCacheHits? {
+        let kinds = "kind IN ('\(UsageRequestKind.answer.rawValue)', '\(UsageRequestKind.tool.rawValue)')"
+        func rate(_ cached: Int64, _ input: Int64) -> Double? { input > 0 ? Double(cached) / Double(input) : nil }
+        var hits = UsageCacheHits()
+        let totalSQL = """
+            SELECT SUM(input_tokens), SUM(cached_input_tokens) FROM model_usage
+            WHERE session_id = ? AND \(kinds) AND input_tokens > 0 AND cached_input_tokens IS NOT NULL;
+            """
+        guard let total = prepare(totalSQL, database: database) else { return nil }
+        defer { sqlite3_finalize(total) }
+        guard bindText(total, index: 1, value: sessionID.uuidString) else { return nil }
+        if sqlite3_step(total) == SQLITE_ROW, sqlite3_column_type(total, 0) != SQLITE_NULL {
+            hits.total = rate(sqlite3_column_int64(total, 1), sqlite3_column_int64(total, 0))
+        }
+        return hits
+    }
+
     /// 一段时间里的用量，按本地时间的钟点加起来，从早到晚（第 65 条）。
     /// 钟点由 SQLite 按系统时区算（`localtime`，夏令时也对），和 `Calendar.current` 用的是同一个时区。
     func usageHourBuckets(from: Date?, to: Date?) async -> [UsageHourBucket] {

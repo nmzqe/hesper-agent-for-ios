@@ -134,6 +134,9 @@ struct ParameterControlGroup: View {
             let isOff = override == .off || current == ReasoningEffort.none
             return (isOff ? "关闭" : (namedLevel?.title ?? "开启"), !isOff)
         case .thinkingOnly:
+            if let forced = forcedSummary(override: override, configuration: normalized, feature: feature) {
+                return forced
+            }
             if override == .manual, let namedLevel {
                 return (namedLevel.title, true)
             }
@@ -141,8 +144,20 @@ struct ParameterControlGroup: View {
         case .nonThinking:
             return ("非思考模型", false)
         case .unconfirmed:
-            return ("未确认", false)
+            return forcedSummary(override: override, configuration: normalized, feature: feature) ?? ("未确认", false)
         }
+    }
+
+    /// 第 269 条：选了"强制"时磁贴那行小字写"强制 · medium"；强制关闭不亮。
+    private static func forcedSummary(override: ParameterOverride, configuration: APIConfiguration, feature: ModelFeatureCapability) -> (title: String, isOn: Bool)? {
+        guard override == .forced,
+              let level = ReasoningRequestResolver.forcedLevel(
+                current: configuration.reasoningEffort,
+                levels: ReasoningRequestResolver.forcedLevels(for: configuration, feature: feature)
+              ) else {
+            return nil
+        }
+        return ("强制 · \(level.title)", level != .none)
     }
 }
 
@@ -200,7 +215,7 @@ struct ParameterControl: View {
                 probeStatus
             } else {
                 Picker("模式", selection: modeBinding) {
-                    ForEach(ParameterOverride.allCases) { mode in
+                    ForEach(ParameterOverride.allCases.filter { $0 != .forced }) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
@@ -360,10 +375,12 @@ struct ParameterControl: View {
                     }
                 }
             case .thinkingOnly:
+                // 第 269 条：自动 / 手动 / 强制（11-27 用户定）。
                 VStack(alignment: .leading, spacing: 10) {
                     reasoningPrimaryPicker(options: [
                         ReasoningPrimaryOption(value: "auto", title: "自动"),
-                        ReasoningPrimaryOption(value: "manual", title: "手动选择")
+                        ReasoningPrimaryOption(value: "manual", title: "手动"),
+                        ReasoningPrimaryOption(value: "forced", title: "强制")
                     ])
                     if reasoningPrimarySelection == "manual" {
                         reasoningLevelPicker(
@@ -371,6 +388,8 @@ struct ParameterControl: View {
                             emptyMessage: "当前没有已确认可选的思考档位",
                             includesDefault: false
                         )
+                    } else if reasoningPrimarySelection == "forced" {
+                        forcedReasoningControls
                     }
                 }
             case .nonThinking:
@@ -378,10 +397,73 @@ struct ParameterControl: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             case .unconfirmed:
-                Label("思考能力尚未确认，暂不提供选择项", systemImage: "questionmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                // 第 269 条：没探测出来时没有"手动"，可以"强制"自己选一档（11-27 用户："没有探测出来就强制"，选 A：默认还是自动）。
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("思考能力尚未确认。想要思考可以选“强制”，自己定一档。", systemImage: "questionmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    reasoningPrimaryPicker(options: [
+                        ReasoningPrimaryOption(value: "auto", title: "自动"),
+                        ReasoningPrimaryOption(value: "forced", title: "强制")
+                    ])
+                    if reasoningPrimarySelection == "forced" {
+                        forcedReasoningControls
+                    }
+                }
             }
+        }
+    }
+
+    /// 第 269 条："强制"能选的档（这种请求格式的全部标准档）、当前是哪档。
+    private var forcedReasoningLevels: [ReasoningEffort] {
+        ReasoningRequestResolver.forcedLevels(
+            for: configuration.providerCompatibleConfiguration,
+            feature: featureCapability
+        )
+    }
+
+    private var forcedReasoningLevel: ReasoningEffort? {
+        ReasoningRequestResolver.forcedLevel(current: configuration.reasoningEffort, levels: forcedReasoningLevels)
+    }
+
+    private var forcedLevelBinding: Binding<String> {
+        Binding {
+            forcedReasoningLevel?.rawValue ?? ""
+        } set: { value in
+            guard let effort = ReasoningEffort(rawValue: value), forcedReasoningLevels.contains(effort) else {
+                return
+            }
+            applyReasoningSelection(effort, override: .forced)
+        }
+    }
+
+    @ViewBuilder
+    private var forcedReasoningControls: some View {
+        let levels = forcedReasoningLevels
+        if levels.isEmpty {
+            Label("这种请求格式没有可以强制的思考字段", systemImage: "exclamationmark.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            if levels.count > 4 {
+                Picker("强制的档位", selection: forcedLevelBinding) {
+                    ForEach(levels) { effort in
+                        Text(effort.title).tag(effort.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+            } else {
+                Picker("强制的档位", selection: forcedLevelBinding) {
+                    ForEach(levels) { effort in
+                        Text(effort.title).tag(effort.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            Label("不看探测结果，选哪档就发哪档；模型不支持时请求会报错。", systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -403,8 +485,10 @@ struct ParameterControl: View {
             if capability.override == .manual {
                 return "manual"
             }
-            return "auto"
-        case .nonThinking, .unconfirmed:
+            return capability.override == .forced ? "forced" : "auto"
+        case .unconfirmed:
+            return capability.override == .forced ? "forced" : "auto"
+        case .nonThinking:
             return ""
         }
     }
@@ -438,9 +522,11 @@ struct ParameterControl: View {
                     }
                     applyReasoningSelection(selected, override: .manual)
                 }
-            case .thinkingOnly:
+            case .thinkingOnly, .unconfirmed:
                 if value == "auto" {
                     applyReasoningSelection(nil, override: .auto)
+                } else if value == "forced" {
+                    applyReasoningSelection(forcedReasoningLevel, override: .forced)
                 } else {
                     let current = ReasoningEffort(rawValue: configuration.reasoningEffort)
                     let selected: ReasoningEffort
@@ -453,7 +539,7 @@ struct ParameterControl: View {
                     }
                     applyReasoningSelection(selected, override: .manual)
                 }
-            case .nonThinking, .unconfirmed:
+            case .nonThinking:
                 break
             }
         }

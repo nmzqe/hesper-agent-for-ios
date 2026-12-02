@@ -1,5 +1,9 @@
 # Hesper iOS（开发版）
 
+> **2026-11-27 03:33 已装机（主力手机，开发版 1.6（4））·第 268～270 条**：请求体按字母排序（`JSONEncoder.modelRequest()`，缓存命中）；思考强度"强制"（`ParameterOverride.forced`、`ReasoningRequestResolver.forced*`）、档位名英文；小部件卡片 AI 不写高度就自适应、活卡片内容变高跟着长（`sizeWatchScript` → `JSWidgetStore.grow`），写了就固定（`fixedHeight`）；系统提示和工具说明跟着改。证据 [20261127-269-270-thinking-widget](tests/results/20261127-269-270-thinking-widget/RESULTS.md)、[20261127-cache-sorted-keys](tests/results/20261127-cache-sorted-keys/RESULTS.md)。没上传。
+
+> **2026-11-27 02:1x 已装机（主力手机，开发版 1.6（2））；1.6 定版，发布版 1.6（2）、开发版 1.6（1）02:09 已上传（没送审）**：1.6 这一版——动画导出成视频（第 265 条，第二版：两级带尖头的菜单选时长 / 码率 / 帧率，一个循环、完整、自定义手填最多 1000 秒，进度和剩余时间，跟 App 配色；`Services/WidgetVideo.swift`、`Views/WidgetVideoBar.swift`），回答里的图片点一下就看（第 266 条），上下文里的缓存命中率（第 216 条），去掉存相册。见 [265b RESULTS](tests/results/20261126-265b-export-menu/RESULTS.md)、[1.6 上传 RESULTS](tests/results/20261127-1.6-2-upload/RESULTS.md)、[266 / 216 RESULTS](tests/results/20261126-266-images-cache-1.6/RESULTS.md)。
+
 > **2026-11-24 20:26 已装机（主力手机，开发版 1.5（1））·第 249 条②④存完读回、拼请求提速**：存对话时顺手核对每行"读回来会不会变样"（本来就解码一遍），都不变就留一份"读库会读出来的样子"（`committedSessions`），存完读回时库里版本号、指纹、时间没变就用它、照样挂附件，变了或有怪情况（坏行、编号重复、标题夹空字符）照旧整段读；拼请求时长回答不再整段比失败占位语（`isFailurePlaceholder`），工具目录每条记录那一行记住（`ContextDirectoryCache`）。整套、古怪场景、拔电、怪场景、长对话、两台全套都过（iOS 26 只有浏览器 / JS 老偶发），[RESULTS](tests/results/20261123-persistence-shadow/RESULTS.md)。
 
 > **2026-11-24 04:39 已装机（主力手机，开发版 1.5（1））·第 249 条①③长对话存库提速**：出字时每 3 秒存新字前，对话版本号和指纹没变就直接存、不再读整个对话核对（`generationLeaseMatchesStoredSessionLocked`）；存整个对话时没变的消息、工具记录（库里那行指纹和位置也没变）不再重新编码和写入（`prepareSessionForPersistence`）。1.5 更新日志改成用户定的三条。两台全套（iOS 26 两项老偶发）、长对话、怪场景、断电都过，证据 [RESULTS](tests/results/20261123-persistence-shadow/RESULTS.md)。
@@ -21,8 +25,6 @@
 > **2026-11-15 01:46 已装机（主力手机，开发版 1.1（7））·发送时"本地会话状态已变化"、拼音没选字就发送留一份（问题清单第 197、198 条）**：第 197 条：`ChatStore.reconcilePersistedSessionIfNeeded` 原来只要等待期间内存改过就整个跳过合并；改成内存改过、库里版本号不比内存旧（真会撞车）时，把库里已收尾的工具状态、附件降级、工具交互合进内存现在这份，版本号推过库里（`touchSession`）再补存一次；内存比库新（流式输出时的常态）照旧跳过。第 198 条：发送键先看输入框是不是在组字（`ComposerMarkedText`，`Views/ChatView.swift` 末尾）；在组字就先失去焦点、最多等 0.3 秒让键盘确认，再发送、清空，等的时候发送键不接第二下。回归：pipeline 组新加 5 条（`regressionRevisionRace` 3 条、组字 2 条），组字测试最后等 1 秒让键盘收完。见 [RESULTS](tests/results/20261115-197-198/RESULTS.md)。
 
 > **2026-11-14 03:42 已装机（主力手机，开发版 1.1（7））；商店版 1.1（7）03:42 已上传**：第 183、184、186～190 条这一批（上下文数、标题、压缩、停下不冒图、改图 edit_of / 同名自动换 / 第 3 次改提醒、后台截图 20 秒、浏览器上传下载、搜索引擎、网页 6 / 10、局域网 / 互联网、更新日志）。两台全套四组 + 相关组没有新的没过项；商店版 archive 核对过（`com.example.hesper`、1.1、7、没有后台定位、没有调试代码），03:42 上传；TestFlight 用的开发版 build 8（商店包名、Agent 不用买、带定位保活，第 193 条）03:55 上传，送审只选 7；快照 `源码版本/1.1（7）/`。见 [RESULTS](tests/results/20261114-release-1.1/RESULTS.md)。
-
-> **2026-11-13 · 第 178 条：GitHub 私有仓库已通过网页上传，440 个文件回下载核验一致；App 代码未改。** 见 [RESULTS](tests/results/20261113-github-private/RESULTS.md)。
 
 > **2026-11-12 02:10 已装机（主力手机，开发版 1.0（6）；发布版 1.0（6）02:14 已上传）·去掉 OpenAI 后台模式、"切到后台"只认真进后台、流式超时 3 分钟（问题清单第 179 条）**：`ResponsesAPIClient.swift`、`HTTPTransport.swift` 恢复成 11-11 22:55 加后台模式之前那份；`ChatStore` 到点不再 `park`，`appIsActive` / `lastInactiveAt` 换成 `appIsInBackground` / `lastInBackgroundAt`（`ContentView` 传 `scenePhase == .background`）；`HTTPTransport.streamIdleTimeout = 180`（请求和会话都设），超时仍是 `URLError(.timedOut)`、只换那句话；聊天页"正在接上回答"、设置"OpenAI 后台模式"、帮助和隐私政策那段去掉（同意版本仍 3）。回归准备脚本 HTTPTransport 锚点两种写法都接。回归四组全跑，12 项思考框旧问题没过（第 181 条，测试要清 `reasoning.expandsNewThinking`、分块期望跟上 780）。证据 [RESULTS](tests/results/20261112-release-1.0-6/RESULTS.md)。
 >

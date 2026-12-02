@@ -178,7 +178,7 @@ struct DashScopeAPIClient: Sendable {
             stream: false,
             multimodal: usesMultimodalEndpoint
         )
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,
@@ -227,7 +227,7 @@ struct DashScopeAPIClient: Sendable {
             stream: true,
             multimodal: usesMultimodalEndpoint
         )
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,

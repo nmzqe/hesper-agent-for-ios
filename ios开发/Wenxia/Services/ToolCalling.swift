@@ -567,6 +567,18 @@ enum ToolHistoryTextPolicy {
     }
 }
 
+extension JSONEncoder {
+    /// 发给模型的请求体用这个编：字段按字母顺序固定。
+    /// 2026-11-27 查实（用户："咋命中率这么低""查吧这个挺要命的"）：以前用默认的 `JSONEncoder()`，请求体里的字典（工具定义、参数说明这些）
+    /// 每次新建时字段先后是随机的（Swift 字典每个实例的排列不一样），同样的内容每次编出来顺序不同。DeepSeek、千问把工具定义原样当文字拼进提示词，
+    /// 顺序一变，系统提示后面就全对不上，缓存每次只中开头约 2000 个 token（手机账本：11-04 起 DeepSeek 每次都只中 2048 / 2176，千问 0）。
+    static func modelRequest() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return encoder
+    }
+}
+
 enum JSONValue: Codable, Sendable, Equatable {
     case string(String)
     case number(Double)

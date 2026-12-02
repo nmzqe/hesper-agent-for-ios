@@ -168,6 +168,10 @@ enum RichMarkdownInlineChunker {
                 )
             }
         case let .image(source, _, alt) where alt.isEmpty:
+            // 第 266 条：地址不太长的照样留成图片（画成能点的链接，见 `MarkdownInlineRenderer` 的 `.image`）。
+            if let source, source.utf16.count <= RichTextRenderBudget.maxLinkDestinationUTF16 {
+                return [.image(source: source, title: nil, alt: [])]
+            }
             return split(
                 "🖼︎ " + (source ?? "图片"),
                 maximumUTF16: maximumUTF16
@@ -1233,7 +1237,8 @@ enum MarkdownInlineRenderer {
                 }
             case let .image(source, _, alt):
                 var nestedTraits = traits
-                nestedTraits.linkDestination = source
+                // 第 266 条：对话文件夹里的图（wenxia-file:）点了直接看图，地址加个记号和普通文件链接分开。
+                nestedTraits.linkDestination = ConversationFileLink.imageLinkDestination(source)
                 appendText(
                     attributedText(
                         from: "🖼︎ ",
@@ -1246,7 +1251,7 @@ enum MarkdownInlineRenderer {
                 if alt.isEmpty {
                     appendText(
                         attributedText(
-                            from: source ?? "图片",
+                            from: ConversationFileLink.imageLabel(source),
                             traits: nestedTraits,
                             style: style,
                             dynamicTypeSize: dynamicTypeSize

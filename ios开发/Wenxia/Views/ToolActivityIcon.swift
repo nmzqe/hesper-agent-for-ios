@@ -33,7 +33,7 @@ enum ToolIconKind: Equatable {
         add(.browser, [.openWebPage, .webPageAct, .webPageText, .webPageScreenshot, .webPageImage,
                        .webPageReadFile, .manageWebPages, .requestUserTakeover])
         add(.code, [.runJavaScript])
-        add(.files, [.readFile, .writeFile, .listFiles, .deleteFile, .makeFolder, .moveFile, .copyFile, .processFiles])
+        add(.files, [.readFile, .writeFile, .listFiles, .deleteFile, .makeFolder, .moveFile, .copyFile, .processFiles, .recordWidgetVideo])
         add(.history, [.searchConversations, .readConversation, .retrieveContext, .retrieveToolHistory])
         add(.image, [.viewEarlierImage])
         add(.reminders, [.manageReminders])

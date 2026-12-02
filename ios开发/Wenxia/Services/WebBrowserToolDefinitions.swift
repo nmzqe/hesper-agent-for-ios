@@ -324,7 +324,7 @@ extension ToolDefinition {
         name: "web_page_download",
         description: """
         把网页上的文件下载下来、存进这个对话的文件夹（只能存进这个对话的文件夹，不限大小）：ref 填 elements 里带 href 的链接编号，或者直接给 url。\
-        下载前 App 会问用户。同名的不覆盖，自动编号；结果里 saved_as 是存好的文件名，之后用文件工具读。只想看看内容、不用留着的，用 web_page_read_file。
+        下载前 App 会问用户。同名的不覆盖，自动编号；结果里 saved_as 是存好的文件名，之后用文件工具读；存的是图片、要给用户看的，回答里写 ![说明](wenxia-file:saved_as 的文件名)，用户点一下就能看。只想看看内容、不用留着的，用 web_page_read_file。
         """,
         parameters: [
             "type": .string("object"),

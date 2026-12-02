@@ -268,6 +268,42 @@ enum ReasoningRequestResolver {
         return request.sendsField ? request : nil
     }
 
+    /// 第 269 条：思考强度选"强制"时用哪种传法。探测确认过的优先；没探测出来就用这种请求格式探测时排第一的那种
+    /// （Responses 是 reasoning.effort；Chat Completions 按模型名，比如 deepseek- 开头是 thinking + reasoning_effort）。
+    static func forcedStrategy(for configuration: APIConfiguration, feature: ModelFeatureCapability) -> ReasoningRequestStrategy? {
+        if let confirmed = feature.effectiveReasoningRequestStrategy, confirmed != .alwaysOnNoField {
+            return confirmed
+        }
+        return probeCandidates(for: configuration).first
+    }
+
+    /// "强制"时能选的档：这种传法的全部标准档（就是探测时会试的那些），不管探没探到。
+    static func forcedLevels(for configuration: APIConfiguration, feature: ModelFeatureCapability) -> [ReasoningEffort] {
+        forcedStrategy(for: configuration, feature: feature)?.defaultProbeEfforts ?? []
+    }
+
+    /// "强制"时是哪一档：存着的在列表里就用它（"关闭"也算）；没有（比如刚从"自动"切过来）就 medium，再不然"开启"，再不然第一个不是"关闭"的。
+    static func forcedLevel(current: String, levels: [ReasoningEffort]) -> ReasoningEffort? {
+        if let stored = ReasoningEffort(rawValue: current), levels.contains(stored) {
+            return stored
+        }
+        for preferred in [ReasoningEffort.medium, .on] where levels.contains(preferred) {
+            return preferred
+        }
+        return levels.first { $0 != .none } ?? levels.first
+    }
+
+    /// "强制"时这一档实际发什么：内置表里有同一种传法就用表里的写法，不然按标准写法。
+    static func forcedRequest(for configuration: APIConfiguration, feature: ModelFeatureCapability, effort: ReasoningEffort) -> ResolvedReasoningRequest? {
+        guard let strategy = forcedStrategy(for: configuration, feature: feature) else {
+            return nil
+        }
+        if let catalog = configuration.reasoningRequestCatalogEntry, catalog.strategy == strategy {
+            return catalog.resolvedRequest(for: effort)
+        }
+        return resolve(strategy: strategy, effort: effort)
+    }
+
     static func probeCandidates(for configuration: APIConfiguration) -> [ReasoningRequestStrategy] {
         let model = configuration.model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch configuration.protocolMode {

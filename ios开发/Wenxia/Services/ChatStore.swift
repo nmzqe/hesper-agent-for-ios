@@ -5144,12 +5144,21 @@ final class ChatStore: ObservableObject {
         }
 
         let reasoningCapability = parameterSupport.capability(key, .reasoningEffort)
-        let selectedEffort = selectedReasoningEffort(
+        // 第 269 条：思考强度选了"强制"：不看探测结果，按选的档、用这种请求格式的传法发。
+        let forcedEffort = forcedReasoningEffort(
+            for: normalized,
+            capability: reasoningCapability,
+            featureCapability: featureCapability
+        )
+        let selectedEffort = forcedEffort ?? selectedReasoningEffort(
             for: normalized,
             capability: reasoningCapability,
             featureCapability: featureCapability
         )
         let reasoningRequest: ResolvedReasoningRequest? = selectedEffort.flatMap { effort in
+            if forcedEffort != nil {
+                return ReasoningRequestResolver.forcedRequest(for: normalized, feature: featureCapability, effort: effort)
+            }
             guard effort == .none
                     || effort == .on
                     || effort == .auto
@@ -5179,6 +5188,21 @@ final class ChatStore: ObservableObject {
         )
         plan.explicitCache = settings.explicitPromptCacheEnabled
         return plan
+    }
+
+    /// 第 269 条：思考强度选了"强制"（而且这个模型的思考强度页给"强制"这一项）时发哪一档；没选强制就是 nil。
+    private func forcedReasoningEffort(
+        for configuration: APIConfiguration,
+        capability: ParameterCapability,
+        featureCapability: ModelFeatureCapability
+    ) -> ReasoningEffort? {
+        guard capability.override == .forced,
+              ModelParameter.reasoningEffort.isApplicable(to: configuration.protocolMode),
+              featureCapability.reasoningControlKind.offersForced else {
+            return nil
+        }
+        let levels = ReasoningRequestResolver.forcedLevels(for: configuration, feature: featureCapability)
+        return ReasoningRequestResolver.forcedLevel(current: configuration.reasoningEffort, levels: levels)
     }
 
     /// 把界面上的四类思考选择转换为一个安全的请求值。普通参数沿用

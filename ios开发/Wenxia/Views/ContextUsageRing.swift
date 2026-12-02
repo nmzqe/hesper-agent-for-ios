@@ -42,6 +42,8 @@ struct ContextUsageRing: View {
     @Environment(\.appThemeStyle) private var theme
     @State private var snapshot: ContextUsageSnapshot?
     @State private var showingDetails = false
+    /// 第 216 条：缓存命中，弹出框打开时从用量账本读一次（nil = 还没读完）。
+    @State private var cacheHits: UsageCacheHits?
 
     private struct Key: Hashable {
         var sessionID: UUID
@@ -103,6 +105,10 @@ struct ContextUsageRing: View {
             .popover(isPresented: $showingDetails) {
                 details
                     .presentationCompactAdaptation(.popover)
+                    .task {
+                        cacheHits = nil
+                        cacheHits = await ConversationDatabase.shared.usageCacheHits(sessionID: session.id)
+                    }
             }
         }
     }
@@ -128,6 +134,9 @@ struct ContextUsageRing: View {
                 row("已用", "\(APIConfiguration.formattedTokenLimit(snapshot.usedTokens)) / \(APIConfiguration.formattedTokenLimit(snapshot.windowTokens))（\(snapshot.percentage)%）")
                 row("压缩线", "\(APIConfiguration.formattedTokenLimit(snapshot.thresholdTokens))（\(Int((snapshot.thresholdFraction * 100).rounded()))%）")
                 row("压缩次数", "\(snapshot.compactionCount) 次")
+                // 第 216 条（11-26 用户："显示缓存命中率 然后没有对应的字段显示 “-”"）：接口没给缓存数的写"-"。
+                // 11-27 用户"只显示这个累积的 而且不要说累积 就说 缓存命中率"：只留这个对话合计的一行。
+                row("缓存命中率", UsageCacheHits.text(cacheHits?.total))
                 Button {
                     showingDetails = false
                     store.compactSelectedSession()

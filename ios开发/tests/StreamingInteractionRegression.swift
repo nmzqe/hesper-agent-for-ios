@@ -2,6 +2,7 @@
 import SQLite3
 import ImageIO
 import UniformTypeIdentifiers
+import AVFoundation
 
 @MainActor
 enum StreamingRenderProbe {
@@ -70,6 +71,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "scroll", name: "layerTools", inFullRun: true) { await layerToolsChecks() },
         SuiteBlock(group: "scroll", name: "layerTools", inFullRun: true) { await layerEmptyFirstMessageChecks() },
         SuiteBlock(group: "tools", name: "jsTool", inFullRun: true) { await javaScriptToolChecks() },
+        SuiteBlock(group: "tools", name: "widgetVideo", inFullRun: true) { await widgetVideoChecks() },
         SuiteBlock(group: "tools", name: "browser", inFullRun: true) { await webBrowserToolChecks() },
         SuiteBlock(group: "tools", name: "search", inFullRun: true) { await conversationSearchChecks() },
         SuiteBlock(group: "tools", name: "takeover", inFullRun: true) { await browserTakeoverChecks() },
@@ -88,6 +90,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "chat", name: "userMessageActions", inFullRun: true) { await userMessageActionsChecks() },
         SuiteBlock(group: "chat", name: "draftsNewChat", inFullRun: true) { await draftsNewChatChecks() },
         SuiteBlock(group: "tools", name: "widgetAutoLive", inFullRun: true) { await widgetAutoLiveChecks() },
+        SuiteBlock(group: "tools", name: "widgetGrow", inFullRun: true) { await widgetGrowChecks() },
         SuiteBlock(group: "tools", name: "browserSkill", inFullRun: true) { await browserSkillChecks() },
         SuiteBlock(group: "files", name: "conversationFiles", inFullRun: true) { await conversationFilesChecks() },
         SuiteBlock(group: "files", name: "agentAttachments", inFullRun: true) { await agentAttachmentChecks() },
@@ -107,6 +110,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "chat", name: "cacheFriendly", inFullRun: true) { await cacheFriendlyChecks() },
         SuiteBlock(group: "chat", name: "cacheBatch", inFullRun: true) { await cacheBatchChecks() },
         SuiteBlock(group: "settings", name: "probeModes", inFullRun: true) { await probeModesChecks() },
+        SuiteBlock(group: "settings", name: "reasoningForced", inFullRun: true) { await reasoningForcedChecks() },
         SuiteBlock(group: "settings", name: "legal", inFullRun: true) { await legalChecks() },
         SuiteBlock(group: "rich", name: "richExtras", inFullRun: true) { await richExtrasChecks() },
         SuiteBlock(group: "tools", name: "phoneTools", inFullRun: true) { await phoneToolsChecks() },
@@ -3318,6 +3322,12 @@ extension StreamingInteractionRegression {
         check(inserted && stored.count == 2 && answerGroup?.requestCount == 2 && answerGroup?.inputTokens == 300
                 && answerGroup?.outputTokens == 30 && answerGroup?.reasoningTokens == 4 && answerGroup?.cachedInputTokens == 50,
               "usage: ledger rows are grouped by model, kind and conversation with sums (\(stored.count) groups)")
+        // 第 216 条：缓存命中只算回答 / 调工具，合计只算给了缓存数的（50 / 100）；11-27 起只显示这一个"缓存命中率"。
+        let ledgerHits = await ConversationDatabase.shared.usageCacheHits(sessionID: ledgerSession)
+        let noHits = await ConversationDatabase.shared.usageCacheHits(sessionID: UUID())
+        check(ledgerHits.total == 0.5 && noHits == UsageCacheHits() && UsageCacheHits.text(noHits.total) == "-"
+                && UsageCacheHits.text(ledgerHits.total) == "50%" && UsageCacheHits.text(0.666) == "67%",
+              "usage: cache hit rate counts only requests that gave the field (50%), a conversation without any shows - (\(String(describing: ledgerHits)))")
         let deletedPart = await ConversationDatabase.shared.deleteUsage(from: old, to: old.addingTimeInterval(300))
         let afterPart = await ConversationDatabase.shared.usageGroups(from: old, to: windowEnd).filter { $0.sessionID == ledgerSession }
         _ = await ConversationDatabase.shared.deleteUsage(from: old, to: windowEnd)
@@ -7730,6 +7740,376 @@ extension MarkdownBlockMaterialization {
 import WebKit
 
 extension StreamingInteractionRegression {
+    /// 第 265 条（11-26 用户："只有视频不可交互的svg可以转.mp4 然后做一下试一试"）：动画录成 mp4。
+    /// 能不能录（能操作的、不会动的不录）；假时钟逐帧录，第 5 帧（0.5 秒）的画面在该在的位置；时长、帧数、像素大小；
+    /// AI 工具 record_widget_video 存进文件夹、不覆盖、报错；卡片那一行的高度和"导出视频"按钮的流程。
+    static func widgetVideoChecks() async {
+        let sandbox = JavaScriptSandbox()
+        func probe(_ html: String, code: String = "") async -> JavaScriptSandbox.RunResult {
+            var request = JavaScriptSandbox.RunRequest(code: code)
+            request.html = html; request.display = .interactive; request.videoProbe = true
+            request.width = 300; request.height = 200
+            return await sandbox.run(request)
+        }
+        func describe(_ result: JavaScriptSandbox.RunResult) -> String {
+            guard let video = result.video else { return "ok \(result.ok) no probe \(result.error ?? "")" }
+            return "interactive \(video.interactive) \(video.reasons) animated \(video.animated) loop \(video.loopSeconds.map { String($0) } ?? "nil") from \(video.loopStart) full \(video.fullSeconds.map { String($0) } ?? "nil")"
+        }
+        let smilHTML = ##"<svg viewBox="0 0 300 200" width="300" height="200"><rect width="300" height="200" fill="#fff"/><circle cx="20" cy="100" r="18" fill="#000"><animate attributeName="cx" from="20" to="280" dur="2s" repeatCount="indefinite"/></circle></svg>"##
+        let smil = await probe(smilHTML)
+        check(smil.ok && smil.video?.ok == true && abs((smil.video?.loopSeconds ?? 0) - 2) < 0.05 && smil.video?.fullSeconds == nil,
+              "widget video: a looping SVG animation with nothing to tap can become a video, one loop is 2 s (\(describe(smil)))")
+        let button = await probe(smilHTML + "<button>重播</button>")
+        check(button.video?.interactive == true && button.video?.ok == false,
+              "widget video: a page with a button counts as interactive, no video (\(describe(button)))")
+        let listener = await probe(smilHTML, code: "document.querySelector('svg').addEventListener('pointerdown', () => {}); return 1")
+        check(listener.video?.interactive == true && listener.video?.ok == false,
+              "widget video: a pointerdown listener counts as interactive (\(describe(listener)))")
+        let onClick = await probe(smilHTML, code: "document.querySelector('circle').onclick = () => {}; return 1")
+        check(onClick.video?.interactive == true, "widget video: an onclick handler counts as interactive (\(describe(onClick)))")
+        let clickBegin = await probe(##"<svg viewBox="0 0 300 200"><circle cx="20" cy="100" r="18"><animate attributeName="cx" from="20" to="280" dur="2s" begin="click"/></circle></svg>"##)
+        check(clickBegin.video?.interactive == true && clickBegin.video?.ok == false,
+              "widget video: an SVG animation that starts on click counts as interactive (\(describe(clickBegin)))")
+        let still = await probe(##"<svg viewBox="0 0 300 200"><rect width="300" height="200" fill="#ccc"/></svg>"##)
+        check(still.ok && still.video?.animated == false && still.video?.ok == false,
+              "widget video: a still picture is not a video (\(describe(still)))")
+        let rafCode = """
+        const c = wx.canvas(600, 400); c.style.width = '300px'; c.style.height = '200px';
+        const g = c.getContext('2d');
+        function draw(ts) { g.fillStyle = '#fff'; g.fillRect(0, 0, 600, 400); g.fillStyle = '#000'; g.fillRect(Math.min(560, ts / 1000 * 480), 150, 40, 100); requestAnimationFrame(draw); }
+        requestAnimationFrame(draw);
+        return 1
+        """
+        let raf = await probe("", code: rafCode)
+        check(raf.ok && raf.video?.ok == true, "widget video: a canvas drawn by a requestAnimationFrame loop counts as moving (\(describe(raf)))")
+        let cssHTML = ##"<style>@keyframes slide { from { transform: translateX(0) } to { transform: translateX(200px) } } .b { width: 40px; height: 40px; background: #000; animation: slide 1.5s linear 1 forwards; }</style><div class="b"></div>"##
+        let css = await probe(cssHTML)
+        check(css.video?.ok == true && abs((css.video?.fullSeconds ?? 0) - 1.5) < 0.05 && css.video?.loopSeconds == nil,
+              "widget video: a 1.5 s CSS animation that plays once can become a video and knows its full length (\(describe(css)))")
+        // 第 265 条第二版：一个循环 = 几段循环周期的公倍数；CSS 来回放的一圈是两倍；JS 自己画的读页面写的 wxLoopSeconds / wxDurationSeconds。
+        let twoLoops = await probe(##"<svg viewBox="0 0 300 200"><circle cx="20" cy="60" r="18"><animate attributeName="cx" from="20" to="280" dur="2s" repeatCount="indefinite"/></circle><circle cx="20" cy="140" r="18"><animate attributeName="cx" from="20" to="280" dur="3s" repeatCount="indefinite"/></circle></svg>"##)
+        check(twoLoops.video?.ok == true && abs((twoLoops.video?.loopSeconds ?? 0) - 6) < 0.05,
+              "widget video: two SVG loops of 2 s and 3 s make one 6 s loop (\(describe(twoLoops)))")
+        let alternate = await probe(##"<style>@keyframes slide { from { transform: translateX(0) } to { transform: translateX(200px) } } .b { width: 40px; height: 40px; background: #000; animation: slide 1s linear infinite alternate; }</style><div class="b"></div>"##)
+        check(alternate.video?.ok == true && abs((alternate.video?.loopSeconds ?? 0) - 2) < 0.05,
+              "widget video: a 1 s CSS animation playing back and forth loops every 2 s (\(describe(alternate)))")
+        let declaredLoop = await probe("", code: "window.wxLoopSeconds = 4;\n" + rafCode)
+        let declaredFull = await probe("", code: "window.wxDurationSeconds = 7.5;\n" + rafCode)
+        check(declaredLoop.video?.ok == true && declaredLoop.video?.loopSeconds == 4 && raf.video?.loopSeconds == nil && raf.video?.fullSeconds == nil
+                && declaredFull.video?.fullSeconds == 7.5 && declaredFull.video?.loopSeconds == nil,
+              "widget video: a canvas loop has no readable length unless the page sets window.wxLoopSeconds / wxDurationSeconds (\(describe(raf)); \(describe(declaredLoop)); \(describe(declaredFull)))")
+
+        // 录：读视频里某一点有多黑（0 黑～255 白）。
+        func luma(_ image: CGImage?, x: Double, y: Double) -> Int {
+            guard let image else { return -1 }
+            var pixel = [UInt8](repeating: 0, count: 4)
+            guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
+            let px = Double(image.width) * x, py = Double(image.height) * (1 - y)
+            context.draw(image, in: CGRect(x: -px, y: -py, width: Double(image.width), height: Double(image.height)))
+            return (Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 3
+        }
+        struct Movie { var duration: Double; var frames: Int; var size: CGSize; var first: CGImage?; var middle: CGImage? }
+        func inspect(_ url: URL, middleAt: Double) -> Movie {
+            let asset = AVURLAsset(url: url)
+            let track = asset.tracks(withMediaType: .video).first
+            var frames = 0
+            if let track, let reader = try? AVAssetReader(asset: asset) {
+                // 数解码出来的画面（不给 outputSettings 时会把编码里不带画面的标记也读出来，第一次数成 14）。
+                let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+                reader.add(output)
+                reader.startReading()
+                while let sample = output.copyNextSampleBuffer() { if CMSampleBufferGetImageBuffer(sample) != nil { frames += 1 } }
+            }
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            return Movie(duration: asset.duration.seconds, frames: frames, size: track?.naturalSize ?? .zero,
+                         first: try? generator.copyCGImage(at: .zero, actualTime: nil),
+                         middle: try? generator.copyCGImage(at: CMTime(seconds: middleAt, preferredTimescale: 600), actualTime: nil))
+        }
+        let session = ChatSession(title: "录视频")
+        var widget = JSWidgetStore.Widget(callID: "video_smil_\(UUID().uuidString.prefix(6))", sessionID: session.id, html: smilHTML, code: "",
+                                          display: "interactive", width: 300, height: 200, title: "圆点")
+        widget.videoOK = true
+        widget.videoLoopSeconds = 2
+        let expectedSize = WidgetVideo.pixelSize(for: CGSize(width: 300, height: 200),
+                                                 screenScale: JavaScriptSandbox.hostWindow()?.screen.scale ?? 3)
+        do {
+            let started = CACurrentMediaTime()
+            final class Steps { var values: [Double] = [] }
+            let progress = Steps()
+            let output = try await WidgetVideoRecorder().record(widget, seconds: 1, fps: 10, darkMode: false) { progress.values.append($0) }
+            let ms = Int((CACurrentMediaTime() - started) * 1000)
+            let movie = inspect(output.url, middleAt: 0.5)
+            // 圆点 0 秒在 x=20，0.5 秒在 x=20+260×0.25=85（共 300 宽）。
+            let early = (luma(movie.first, x: 20.0 / 300, y: 0.5), luma(movie.first, x: 85.0 / 300, y: 0.5))
+            let late = (luma(movie.middle, x: 20.0 / 300, y: 0.5), luma(movie.middle, x: 85.0 / 300, y: 0.5))
+            check(abs(movie.duration - 1) < 0.15 && movie.frames == 10 && movie.size == expectedSize && output.frames == 10
+                    && early.0 < 90 && early.1 > 170 && late.0 > 170 && late.1 < 90 && progress.values.last == 1,
+                  "widget video: a SMIL dot recorded 1 s at 10 fps is a 1 s, 10-frame mp4 at \(Int(expectedSize.width))×\(Int(expectedSize.height)); frame 0 has the dot at x=20, frame 5 at x=85 (duration \(movie.duration), frames \(movie.frames), size \(movie.size), luma early \(early) late \(late), \(ms) ms)")
+            try? FileManager.default.removeItem(at: output.url)
+        } catch {
+            check(false, "widget video: recording the SMIL dot failed (\(error))")
+        }
+        do {
+            // 23.976 帧：1 秒 24 帧，每帧 1001/24000 秒；从第 0.5 秒开始录，第一帧圆点就在 x=85。
+            let output = try await WidgetVideoRecorder().record(widget, start: 0.5, seconds: 1, fps: .film, quality: .minimal, darkMode: false) { _ in }
+            let movie = inspect(output.url, middleAt: 0.5)
+            let rate = AVURLAsset(url: output.url).tracks(withMediaType: .video).first?.nominalFrameRate ?? 0
+            let first = (luma(movie.first, x: 20.0 / 300, y: 0.5), luma(movie.first, x: 85.0 / 300, y: 0.5))
+            check(movie.frames == 24 && output.frames == 24 && abs(Double(rate) - 23.976) < 0.05 && abs(movie.duration - 24 * 1001 / 24000.0) < 0.05
+                    && first.0 > 170 && first.1 < 90,
+                  "widget video: 23.976 fps from 0.5 s records 24 frames at \(rate) fps and starts with the dot at x=85 (frames \(movie.frames), duration \(movie.duration), luma \(first))")
+            try? FileManager.default.removeItem(at: output.url)
+        } catch {
+            check(false, "widget video: recording at 23.976 fps failed (\(error))")
+        }
+        var rafWidget = widget
+        rafWidget.callID = "video_raf_\(UUID().uuidString.prefix(6))"
+        rafWidget.html = ""
+        rafWidget.code = rafCode
+        do {
+            let output = try await WidgetVideoRecorder().record(rafWidget, seconds: 1, fps: 10, darkMode: false) { _ in }
+            let movie = inspect(output.url, middleAt: 0.5)
+            // 0.5 秒时 requestAnimationFrame 拿到的时间是 500：方块在画布 240～280（共 600），也就是 0.40～0.47。
+            let early = (luma(movie.first, x: 0.033, y: 0.5), luma(movie.first, x: 0.433, y: 0.5))
+            let late = (luma(movie.middle, x: 0.033, y: 0.5), luma(movie.middle, x: 0.433, y: 0.5))
+            check(movie.frames == 10 && early.0 < 90 && early.1 > 170 && late.0 > 170 && late.1 < 90,
+                  "widget video: a requestAnimationFrame canvas runs on the fake clock: at 0.5 s the block is where ts=500 puts it (frames \(movie.frames), luma early \(early) late \(late))")
+            try? FileManager.default.removeItem(at: output.url)
+        } catch {
+            check(false, "widget video: recording the canvas loop failed (\(error))")
+        }
+        var tapWidget = widget
+        tapWidget.html = smilHTML + "<button>重播</button>"
+        var stillWidget = widget
+        stillWidget.html = ##"<svg viewBox="0 0 300 200"><rect width="300" height="200" fill="#ccc"/></svg>"##
+        var refused: [String] = []
+        for candidate in [tapWidget, stillWidget] {
+            do {
+                let output = try await WidgetVideoRecorder().record(candidate, seconds: 1, fps: 10, darkMode: false) { _ in }
+                try? FileManager.default.removeItem(at: output.url)
+                refused.append("recorded")
+            } catch let error as WidgetVideoError {
+                refused.append(error.code)
+            } catch {
+                refused.append("\(error)")
+            }
+        }
+        check(refused == ["not_video_interactive", "not_video_static"],
+              "widget video: the recorder itself refuses an interactive page and a still one (\(refused))")
+
+        // AI 工具：存进文件夹、同名加编号、能操作的报错、找不到的报错；权限组、状态条。
+        let store = ConversationFileStore.shared
+        JSWidgetStore.shared.save(widget, snapshot: nil, darkMode: false)
+        var tapSaved = tapWidget
+        tapSaved.callID = "video_tap_\(UUID().uuidString.prefix(6))"
+        JSWidgetStore.shared.save(tapSaved, snapshot: nil, darkMode: false)
+        let tapID = tapSaved.callID
+        func tool(_ arguments: [String: Any]) async -> [String: Any] {
+            var all: [String: Any] = ["purpose": "把动画录成视频", "user_message": "我把这个动画录成视频"]
+            all.merge(arguments) { _, new in new }
+            let json = String(data: try! JSONSerialization.data(withJSONObject: all, options: [.sortedKeys]), encoding: .utf8)!
+            let toolCall = ToolCall(id: "v_\(UUID().uuidString.prefix(6))", name: ToolDefinition.recordWidgetVideo.name, argumentsJSON: json)
+            let result = await ConversationFileTool.execute(toolCall, session: session, sessions: [session], otherFoldersAllowed: false)
+            return (try? JSONSerialization.jsonObject(with: Data(result.content.utf8)) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        let first = await tool(["widget": widget.callID, "seconds": 1, "fps": 24])
+        let second = await tool(["widget": widget.callID, "seconds": 1, "fps": 24, "quality": "极简"])
+        let tapped = await tool(["widget": tapID, "seconds": 1])
+        let missing = await tool(["widget": "call_nope", "seconds": 1])
+        // 不写 seconds：循环的录一个循环（2 秒）；读不出长度的报 video_length_unknown，不录。
+        let looped = await tool(["widget": widget.callID, "fps": 24])
+        var unknownSaved = widget
+        unknownSaved.callID = "video_unknown_\(UUID().uuidString.prefix(6))"
+        unknownSaved.videoLoopSeconds = nil
+        JSWidgetStore.shared.save(unknownSaved, snapshot: nil, darkMode: false)
+        let unknown = await tool(["widget": unknownSaved.callID])
+        check(looped["ok"] as? Bool == true && (looped["seconds"] as? NSNumber)?.doubleValue == 2 && (looped["fps"] as? NSNumber)?.doubleValue == 24
+                && (looped["frames"] as? NSNumber)?.intValue == 48 && second["quality"] as? String == "极简" && first["quality"] as? String == "标准"
+                && unknown["error_code"] as? String == "video_length_unknown",
+              "widget video: without seconds the tool records one 2 s loop (48 frames at 24 fps); quality comes back; an animation with no readable length asks for seconds (\(looped["seconds"] ?? "-") s \(looped["frames"] ?? "-") frames, \(second["quality"] ?? "-"), \(unknown["error_code"] ?? "-"))")
+        let names = [first, second].map { (($0["written"] as? [[String: Any]])?.first?["name"] as? String) ?? "-" }
+        let info = await store.info(sessionID: session.id, name: "圆点.mp4")
+        check(first["ok"] as? Bool == true && names == ["圆点.mp4", "圆点 2.mp4"] && (info?.byteCount ?? 0) > 1000 && info?.source == .ai
+                && tapped["error_code"] as? String == "not_video_interactive" && missing["error_code"] as? String == "widget_not_found"
+                && ConversationFileTool.completedText(first, toolName: ToolDefinition.recordWidgetVideo.name) == "已录好 圆点.mp4"
+                && ConversationFileTool.writtenPaths(first) == ["圆点.mp4"],
+              "widget video: record_widget_video saves 圆点.mp4 into the folder (AI-made), a second one becomes 圆点 2.mp4, an interactive widget and an unknown one come back as errors (\(names), \(tapped["error_code"] ?? "-"), \(missing["error_code"] ?? "-"), \(info?.byteCount ?? 0) bytes)")
+        let askCall = ToolCall(id: "v_ask", name: ToolDefinition.recordWidgetVideo.name,
+                               argumentsJSON: #"{"widget":"x","seconds":5,"file_name":"湖边"}"#)
+        check(ToolDefinition.fileToolNames.contains(ToolDefinition.recordWidgetVideo.name)
+                && AdvancedTools.PermissionGroup.group(for: askCall, sessionID: session.id) == .fileWrite
+                && AdvancedTools.askQuestion(for: askCall) == "要让 AI 把这个动画录成视频，存进对话文件夹吗？"
+                && ConversationFileTool.askDetail(for: askCall) == "录 5 秒，存成 湖边.mp4"
+                && ConversationFileTool.askDetail(for: ToolCall(id: "v_ask2", name: ToolDefinition.recordWidgetVideo.name,
+                                                                argumentsJSON: #"{"widget":"x","file_name":"湖边"}"#)) == "按动画长度录，存成 湖边.mp4"
+                && ToolDefinition.runJavaScript.description.contains("wxLoopSeconds")
+                && ToolDefinition.recordWidgetVideo.description.contains("一个循环")
+                && ToolDefinition.fileSkillRules.contains("record_widget_video")
+                && ToolDefinition.runJavaScript.description.contains("video_ok")
+                && !ToolDefinition.recordWidgetVideo.description.contains("相册"),
+              "widget video: the tool comes with the file skill, asks under 改文件 with its own question and detail, and the rules mention it")
+
+        // 卡片那一行：高度固定（平时、导出中、导完都一样）；"开始导出"走一遍，存进文件夹（用户导出的）。
+        func barHeight() -> CGFloat {
+            UIHostingController(rootView: WidgetVideoBar(widget: widget, width: 300)).sizeThatFits(in: CGSize(width: 300, height: 400)).height
+        }
+        let idleHeight = barHeight()
+        let exporter = WidgetVideoExporter.shared
+        exporter.start(widget, options: WidgetVideo.Options(length: .custom(1), fps: 10, quality: .standard))
+        let key = WidgetVideoExporter.key(sessionID: session.id, callID: widget.callID)
+        var sawRecording = false
+        var recordingHeight: CGFloat = 0
+        var progressSeen: [WidgetVideoExporter.Progress] = []
+        let deadline = CACurrentMediaTime() + 60
+        while CACurrentMediaTime() < deadline {
+            if case let .recording(progress)? = exporter.phases[key] {
+                if !sawRecording { recordingHeight = barHeight() }
+                sawRecording = true
+                progressSeen.append(progress)
+            } else { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        let phase = exporter.phases[key]
+        let doneHeight = barHeight()
+        let userInfo = await store.info(sessionID: session.id, name: "圆点 4.mp4")
+        check([idleHeight, recordingHeight, doneHeight].allSatisfy { abs($0 - WidgetVideo.barHeight) < 0.5 } && sawRecording
+                && phase == .done("圆点 4.mp4") && userInfo?.source == .user,
+              "widget video: the bar under the card stays \(WidgetVideo.barHeight) pt (idle \(idleHeight), exporting \(recordingHeight), done \(doneHeight)); 开始导出 shows progress, then saves 圆点 4.mp4 as the user's file (phase \(String(describing: phase)))")
+        check(progressSeen.first?.remaining == nil && progressSeen.contains { $0.fraction > 0 },
+              "widget video: progress starts without an estimate and moves forward (\(progressSeen.map { "\(Int($0.fraction * 100))%/\($0.remaining.map { String(format: "%.1f", $0) } ?? "-")" }))")
+        for name in ["圆点.mp4", "圆点 2.mp4", "圆点 3.mp4", "圆点 4.mp4"] { try? await store.delete(sessionID: session.id, name: name) }
+
+        // 菜单里的字、帧率、码率。
+        typealias MenuText = WidgetVideoMenuText
+        let loop6 = WidgetVideo.Timing(loopSeconds: 6)
+        let full = WidgetVideo.Timing(fullSeconds: 12.5)
+        let unknownTiming = WidgetVideo.Timing()
+        // 一个式子里 && 太多编译器算不过来（第一次编译报"unable to type-check"），拆成几段。
+        let itemsOK: Bool = MenuText.lengthItems(loop6).map(\.title) == ["一个循环（6 秒）"]
+            && MenuText.lengthItems(full).map(\.title) == ["完整（12.5 秒）"]
+            && MenuText.lengthItems(unknownTiming).isEmpty && MenuText.customTitle(37) == "自定义（37 秒）"
+        let defaultsOK: Bool = loop6.defaultLength == .loop && full.defaultLength == .full && unknownTiming.defaultLength == .custom(10)
+        let maxOK: Bool = full.customMax == 12.5 && loop6.customMax == 1000 && unknownTiming.customMax == 1000
+            && MenuText.customHint(unknownTiming) == "可填 1～1000 秒" && MenuText.customHint(full) == "最多 12.5 秒（动画本身的长度）"
+            && MenuText.parseSeconds(" 37.5 ") == 37.5 && MenuText.parseSeconds("12，5") == 12.5 && MenuText.parseSeconds("20秒") == 20
+            && MenuText.parseSeconds("abc") == nil && MenuText.parseSeconds("0") == nil && full.resolve(.custom(1000)).seconds == 12.5
+            && unknownTiming.resolve(.custom(1000)).seconds == 1000 && unknownTiming.resolve(.custom(5000)).seconds == 1000
+        let shifted = WidgetVideo.Timing(loopSeconds: 4, loopStart: 1.5).resolve(.loop)
+        let resolveOK: Bool = full.resolve(.custom(30)).seconds == 12.5 && loop6.resolve(.loop).seconds == 6
+            && shifted.start == 1.5 && shifted.seconds == 4
+        // 一级菜单每行右边的字。
+        let loopSummary = MenuText.lengthValue(.loop, timing: loop6) + " · " + MenuText.fpsValue(30)
+        let customSummary = MenuText.lengthValue(.custom(8), timing: unknownTiming) + " · " + MenuText.fpsValue(.film)
+        let summaryOK: Bool = loopSummary == "一个循环 6 秒 · 30 帧" && customSummary == "8 秒 · 23.976 帧"
+        check(itemsOK && defaultsOK && maxOK && resolveOK && summaryOK,
+              "widget video menu: length items read 一个循环（6 秒）/ 完整（12.5 秒）, unknown length offers only 自定义 (default 10 s, typed in, max 1000), a one-shot animation caps 自定义 at its length; level 1 values read \(loopSummary) / \(customSummary) (items \(itemsOK) defaults \(defaultsOK) max \(maxOK) resolve \(resolveOK))")
+        let rates = WidgetVideo.Quality.allCases.map { WidgetVideo.bitrate(width: 900, height: 600, fps: 30, quality: $0) }
+        let qualityOK: Bool = WidgetVideo.Quality.allCases.map(\.rawValue) == ["极简", "精简", "标准", "高清", "超清"]
+            && zip(rates, rates.dropFirst()).allSatisfy { $1 == $0 * 2 } && rates[2] == 1_620_000
+        let fpsOK: Bool = WidgetVideo.FrameRate.presets.map(\.label) == ["23.976", "24", "25", "30", "60"]
+            && WidgetVideo.FrameRate(number: 23.976) == .film && WidgetVideo.FrameRate(number: 29.97) == nil
+            && WidgetVideo.FrameRate.film.time(ofFrame: 24) == CMTime(value: 24 * 1001, timescale: 24000)
+        let mbpsOK: Bool = MenuText.mbps(rates[0]) == "0.4 Mbps" && MenuText.mbps(rates[4]) == "6.5 Mbps" && MenuText.mbps(12_400_000) == "12 Mbps"
+        check(qualityOK && fpsOK && mbpsOK,
+              "widget video menu: five bitrate levels 极简…超清 each double the last (标准 = 0.1 bit per pixel per frame: \(rates)); frame rates 23.976/24/25/30/60, 23.976 is 1001/24000 s per frame (quality \(qualityOK) fps \(fpsOK) mbps \(mbpsOK))")
+        let timeOK: Bool = MenuText.remainingText(20) == "20 秒" && MenuText.remainingText(0.2) == "1 秒" && MenuText.remainingText(480) == "8 分钟"
+            && MenuText.remainingText(4500) == "1 小时 15 分钟" && MenuText.remainingText(7200) == "2 小时"
+        let normalCaptions = MenuText.progressCaptions(.init(fraction: 0.45, remaining: 20))
+        let longCaption = MenuText.progressCaptions(.init(fraction: 0.1, remaining: 400))[0]
+        let earlyCaption = MenuText.progressCaptions(.init(fraction: 0.02, remaining: nil))[0]
+        let captionsOK: Bool = normalCaptions == ["45% · 剩余约 20 秒 · 导出时请勿切到后台", "45% · 剩余约 20 秒 · 请勿切到后台", "45% · 剩余约 20 秒"]
+            && longCaption == "10% · 剩余约 7 分钟 · 视频较长，耗时较久，请勿切到后台"
+            && earlyCaption == "2% · 正在估算剩余时间 · 导出时请勿切到后台"
+        let half: Double = WidgetVideoExporter.remaining(fraction: 0.5, elapsed: 10) ?? 0
+        let slow: Double = WidgetVideoExporter.remaining(fraction: 0.05, elapsed: 3) ?? 0
+        let estimateOK: Bool = WidgetVideoExporter.remaining(fraction: 0.05, elapsed: 1) == nil && abs(half - 10) < 0.01 && abs(slow - 57) < 0.01
+        let doneOK: Bool = MenuText.doneText("圆点.mp4", byteCount: 1_200_000) == "圆点.mp4 · 1.2 MB"
+        check(timeOK && captionsOK && estimateOK && doneOK,
+              "widget video menu: progress caption reads \(normalCaptions[0]); over 5 min: \(longCaption); no estimate in the first moments: \(earlyCaption) (time \(timeOK) estimate \(estimateOK) done \(doneOK))")
+
+        // 菜单的位置：一级在按钮下面（尖头对着按钮），二级在右边对着那一行；窄屏两级都放得下；按钮靠下就往上弹。
+        typealias Layout = WidgetVideoMenuLayout
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let insets = UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
+        let menuAnchor = CGRect(x: 32, y: 400, width: 70, height: 20)
+        let down = Layout.level1(anchor: menuAnchor, bounds: screen, safe: insets, height: 176)
+        let side = Layout.level2(level1: down.rect, row: 1, bounds: screen, safe: insets, height: 220)
+        let narrow = CGRect(x: 0, y: 0, width: 375, height: 667)
+        let narrowFirst = Layout.level1(anchor: CGRect(x: 24, y: 200, width: 70, height: 20), bounds: narrow, safe: .zero, height: 176)
+        let narrowSecond = Layout.level2(level1: narrowFirst.rect, row: 0, bounds: narrow, safe: .zero, height: 132)
+        let low = Layout.level1(anchor: CGRect(x: 32, y: 760, width: 70, height: 20), bounds: screen, safe: insets, height: 176)
+        let lowSecond = Layout.level2(level1: low.rect, row: 2, bounds: screen, safe: insets, height: 220)
+        let arrowX: CGFloat = down.rect.minX + down.arrowX
+        let gapBelow: CGFloat = down.rect.minY - menuAnchor.maxY
+        let downOK: Bool = !down.opensUp && gapBelow > 0 && gapBelow < 12 && abs(arrowX - menuAnchor.midX) < 1
+        let rowTop: CGFloat = down.rect.minY + 44
+        let sideOK: Bool = !side.onLeft && side.rect.minX > down.rect.maxX && abs(side.rect.minY - rowTop) < 0.5 && abs(side.arrowY - 22) < 0.5
+        let narrowOK: Bool = narrowFirst.rect.minX >= 8 && !narrowSecond.onLeft && narrowSecond.rect.maxX <= 367
+            && narrowSecond.rect.minX > narrowFirst.rect.maxX
+        let lowArrowY: CGFloat = lowSecond.rect.minY + lowSecond.arrowY
+        let lowOK: Bool = low.opensUp && low.rect.maxY < 760 && lowSecond.rect.maxY <= 810.5
+            && lowArrowY > low.rect.minY + 88 && lowArrowY < low.rect.minY + 132
+        check(downOK && sideOK && narrowOK && lowOK,
+              "widget video menu: level 1 opens just below the button with its arrow on the button, level 2 opens to its right facing the chosen row; both fit on a 375 pt screen; near the bottom it opens upward and level 2 stays on screen (down \(down), side \(side), narrow \(narrowFirst.rect) \(narrowSecond.rect), low \(low), \(lowSecond))")
+        let bubble = WidgetVideoBubble(side: .top, arrowAt: 40).path(in: CGRect(x: 0, y: 0, width: 176, height: 183))
+        let leftBubble = WidgetVideoBubble(side: .leading, arrowAt: 66).path(in: CGRect(x: 0, y: 0, width: 181, height: 220))
+        let topArrowOK: Bool = bubble.contains(CGPoint(x: 40, y: 3)) && !bubble.contains(CGPoint(x: 100, y: 3)) && bubble.contains(CGPoint(x: 100, y: 100))
+        let leftArrowOK: Bool = leftBubble.contains(CGPoint(x: 3, y: 66)) && !leftBubble.contains(CGPoint(x: 3, y: 150))
+        check(topArrowOK && leftArrowOK,
+              "widget video menu: the bubble outline has its small arrow where asked (top at x 40, left at y 66) and nowhere else")
+
+        // 截几张图看样子（浅色、深色、往上弹）；结果目录里 streaming-widget-video-menu-*.png。
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            var shotWidget = widget
+            shotWidget.videoLoopSeconds = 6
+            let shots: [(String, CGRect, WidgetVideoMenuView.Section?, UIUserInterfaceStyle, WidgetVideo.Length)] = [
+                ("length", CGRect(x: 32, y: 300, width: 70, height: 20), .length, .light, .loop),
+                ("custom-dark", CGRect(x: 32, y: 300, width: 70, height: 20), .length, .dark, .custom(37)),
+                ("quality-up", CGRect(x: 32, y: 700, width: 70, height: 20), .quality, .light, .loop),
+                ("fps-dark", CGRect(x: 32, y: 300, width: 70, height: 20), .fps, .dark, .loop)
+            ]
+            var rendered: [String] = []
+            for (name, anchor, open, style, length) in shots {
+                let menu = WidgetVideoMenuView(widget: shotWidget, anchor: anchor, safe: insets,
+                                               options: WidgetVideo.Options(length: length, fps: 30, quality: .standard),
+                                               scale: 3, initiallyOpen: open, theme: AppPalette.warm.style) {}
+                let host = UIHostingController(rootView: menu)
+                host.overrideUserInterfaceStyle = style
+                host.view.backgroundColor = style == .dark ? .black : .systemGroupedBackground
+                window.rootViewController = host
+                window.isHidden = false
+                await pause(450)
+                screenshot(window, "widget-video-menu-\(name)")
+                rendered.append(name)
+            }
+            window.isHidden = true
+            window.rootViewController = nil
+            check(rendered.count == 4, "widget video menu: rendered \(rendered.count) screenshots of the export menu")
+
+            // 11-27 用户："退出这个导出 全都点不动"：收起菜单后那层透明的全屏页要真的关掉（原来闭包弱引用 holder，关不掉、挡住所有点按）。
+            let parent = UIViewController()
+            window.rootViewController = parent
+            window.isHidden = false
+            await pause(200)
+            WidgetVideoMenu.present(shotWidget, anchor: nil, from: parent)
+            await pause(400)
+            let menuHost = parent.presentedViewController as? UIHostingController<WidgetVideoMenuView>
+            menuHost?.rootView.close()
+            await pause(400)
+            let stillCovered = parent.presentedViewController != nil
+            check(menuHost != nil && !stillCovered,
+                  "widget video menu: closing the menu removes its full-screen layer, so the chat can be tapped again (presented \(menuHost != nil), still covered \(stillCovered))")
+            if stillCovered { parent.dismiss(animated: false) }
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+    }
+
     static func javaScriptToolChecks() async {
         await javaScriptSandboxChecks()
         javaScriptSwitchChecks()
@@ -12234,6 +12614,105 @@ extension StreamingInteractionRegression {
         store.regressionSetLastRequestSettings(originalLastRequest)
     }
 
+    /// 第 270 条（11-27 用户："这个高度为啥还对不上 … 这个游戏界面很容易上下滑动""我觉得最好高度自适应""不说就自适应 反之按照他的选择"）：
+    /// AI 没写高度 → 自适应：活的卡片切到更高的页签，卡片跟着长高、记进记录、卡片里不能上下滑；AI 写了高度 → 按它的，不量、不长高、能在卡片里滑；
+    /// 只改几处（edit_of）时，自适应的上一版高度不传下去（传了就成了写死）。
+    static func widgetGrowChecks() async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "widget grow: no window scene"); return
+        }
+        // 两个页签：第一页 150 高，第二页 320 高（先藏着）。就是手机上那个"三个小游戏"的样子缩小版。
+        let html = """
+        <style>body{margin:0} .tab{display:inline-block;padding:8px 14px} .p{display:none} .p.on{display:block}</style>
+        <div><span class="tab" id="t0">短</span><span class="tab" id="t1">长</span></div>
+        <div class="p on" id="p0" style="height:150px;background:#7fb069"></div>
+        <div class="p" id="p1" style="height:320px;background:#e0b356;touch-action:none"></div>
+        """
+        let code = "document.getElementById('t1').onclick = () => { document.getElementById('p0').classList.remove('on'); document.getElementById('p1').classList.add('on'); };"
+
+        // 1. 工具跑的时候：没写高度按内容量（只量看得见的第一页）；写了高度就按写的，内容更高也不改。
+        var autoRequest = JavaScriptSandbox.RunRequest(code: "")
+        autoRequest.html = html; autoRequest.display = .static; autoRequest.width = 320; autoRequest.height = 120
+        let autoRun = await JavaScriptSandbox().run(autoRequest)
+        var fixedRequest = autoRequest
+        fixedRequest.fixedHeight = true
+        let fixedRun = await JavaScriptSandbox().run(fixedRequest)
+        let autoHeight = autoRun.pageSize?.height ?? 0
+        check(autoRun.ok && autoHeight > 170 && autoHeight < 230 && fixedRun.ok && fixedRun.pageSize?.height == 120,
+              "widget grow: in the tool run, no height → measured from the visible page; a written height stays as written "
+                + "(auto \(autoHeight), fixed \(fixedRun.pageSize?.height ?? -1))")
+
+        // 2. 聊天里活的卡片：自适应的切到长页签，卡片跟着长高、记进记录、卡片里不能滑；写死的不长高、能滑。
+        func liveRun(_ fixed: Bool) async -> (before: Double, after: Double, saved: Double, scroll: Bool?, startScroll: Bool?) {
+            let callID = fixed ? "call_grow_fixed" : "call_grow_auto"
+            var assistant = ChatMessage(role: .assistant, text: "三个小游戏做好了。")
+            assistant.processSegments = [AssistantProcessSegment(kind: .toolActivity, text: "已生成可交互小部件", toolCallID: callID,
+                                                                 toolName: ToolDefinition.runJavaScript.name, status: .completed)]
+            let session = ChatSession(title: "长高", messages: [ChatMessage(role: .user, text: "做个小游戏"), assistant])
+            let widgets = JSWidgetStore.shared
+            var widget = JSWidgetStore.Widget(callID: callID, sessionID: session.id, html: html, code: code, display: "interactive",
+                                              width: 320, height: Double(autoHeight > 0 ? autoHeight : 190), title: "小游戏")
+            if fixed { widget.fixedHeight = true; widget.height = 200 }
+            let gray = UIGraphicsImageRenderer(size: CGSize(width: 320, height: widget.height)).image { context in
+                UIColor.gray.setFill(); context.fill(CGRect(x: 0, y: 0, width: 320, height: widget.height))
+            }
+            widgets.save(widget, snapshot: gray, darkMode: false)
+            widgets.activeSessionID = session.id
+            let store = ChatStore(regressionSessions: [session])
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+            window.rootViewController = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil }
+            _ = await SessionLoadingRegression.waitVisible(session.id, after: 0)
+            var live: WKWebView?
+            for _ in 0..<50 {
+                live = findWebView(in: window)
+                if live != nil, widgets.isLive(callID) { break }
+                await pause(100)
+            }
+            let before = widgets.widget(sessionID: session.id, callID: callID)?.height ?? -1
+            guard let live else { return (before, -1, -1, nil, nil) }
+            var waited = 0
+            while waited < 5000, (try? await live.evaluateJavaScript("!!document.getElementById('t1') && !!document.getElementById('t1').onclick") as? Bool) != true {
+                await pause(100); waited += 100
+            }
+            await pause(600)
+            let startScroll = live.scrollView.isScrollEnabled
+            _ = try? await live.evaluateJavaScript("document.getElementById('t1').click(); window.dispatchEvent(new PointerEvent('pointerup')); true")
+            await pause(1500)
+            screenshot(window, "widget-grow-\(fixed ? "fixed" : "auto")")
+            let after = widgets.cardWidget(sessionID: session.id, callID: callID)?.height ?? -1
+            let file = JSWidgetStore.shared.directoryURL(sessionID: session.id)
+                .appendingPathComponent(JSWidgetStore.fileStem(callID: callID) + ".json")
+            let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(JSWidgetStore.Widget.self, from: $0) }?.height ?? -1
+            return (before, after, saved, findWebView(in: window)?.scrollView.isScrollEnabled, startScroll)
+        }
+        let auto = await liveRun(false)
+        check(auto.after >= 340 && auto.after <= 380 && auto.saved == auto.after && auto.scroll == false && auto.startScroll == false,
+              "widget grow: adaptive card grows to the taller tab, saves it, and doesn't scroll inside "
+                + "(\(auto.before) → \(auto.after), saved \(auto.saved), scroll \(auto.startScroll.map(String.init) ?? "-")/\(auto.scroll.map(String.init) ?? "-"))")
+        let fixed = await liveRun(true)
+        check(fixed.after == 200 && fixed.saved == 200 && fixed.scroll == true,
+              "widget grow: a height the AI wrote stays, and the card scrolls inside "
+                + "(\(fixed.before) → \(fixed.after), saved \(fixed.saved), scroll \(fixed.scroll.map(String.init) ?? "-"))")
+
+        // 3. edit_of：自适应的上一版高度不传下去；写死的照传。
+        let editSession = ChatSession(title: "改", messages: [])
+        var adaptive = JSWidgetStore.Widget(callID: "call_edit_auto", sessionID: editSession.id, html: html, code: code,
+                                            display: "interactive", width: 320, height: 366, title: "小游戏")
+        JSWidgetStore.shared.save(adaptive, snapshot: nil, darkMode: false)
+        adaptive.callID = "call_edit_fixed"; adaptive.fixedHeight = true; adaptive.height = 240
+        JSWidgetStore.shared.save(adaptive, snapshot: nil, darkMode: false)
+        let autoSource = JSEditResolver.source(of: "call_edit_auto", session: editSession, depth: 0)
+        let fixedSource = JSEditResolver.source(of: "call_edit_fixed", session: editSession, depth: 0)
+        check(autoSource != nil && autoSource?.inherited["height"] == nil && (fixedSource?.inherited["height"] as? Double) == 240,
+              "widget grow: edit_of passes the height on only when the AI wrote it "
+                + "(auto \(autoSource?.inherited["height"].map { "\($0)" } ?? "none"), fixed \(fixedSource?.inherited["height"].map { "\($0)" } ?? "none"))")
+        let old = try? JSONDecoder().decode(JSWidgetStore.Widget.self, from: Data(#"{"callID":"c","sessionID":"\#(editSession.id.uuidString)","html":"","code":"","display":"interactive","width":320,"height":200,"title":""}"#.utf8))
+        check(old != nil && old?.fixedHeight == nil, "widget grow: old widget records load and count as adaptive")
+    }
+
     static func widgetAutoLiveChecks() async {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             check(false, "widget auto live: no window scene"); return
@@ -14446,6 +14925,19 @@ extension StreamingInteractionRegression {
             check(page.title == "笔记.txt" && saveItem != nil && hasShare && picker is UIDocumentPickerViewController && (waitMS == 0 || viaTap),
                   "folder links: the preview has its own 保存 next to share, and saving opens the system save-to picker (\(items.compactMap { $0.title ?? $0.accessibilityLabel }), \(waitMS > 0 ? "real tap \(viaTap)" : "called directly \(saveDetail)"), presented \(picker.map { String(describing: type(of: $0)) } ?? "nil"))")
             picker?.dismiss(animated: false)
+            // 第 265 条（11-26 用户定视频只存对话文件夹）：分享面板里没有"存储图像 / 视频"，工程里也没有相册权限说明。
+            await pause(400)
+            ConversationFileShare.present(url, from: page)
+            var shareSheet: UIActivityViewController?
+            for _ in 0..<15 {
+                shareSheet = previewWindow.rootViewController?.presentedViewController as? UIActivityViewController
+                if shareSheet != nil { break }
+                await pause(200)
+            }
+            check(shareSheet?.excludedActivityTypes?.contains(.saveToCameraRoll) == true
+                    && Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") == nil,
+                  "folder links: sharing a file leaves out save-to-photos, and the app has no photo-library usage text (sheet \(shareSheet != nil), excluded \(shareSheet?.excludedActivityTypes?.map(\.rawValue) ?? []))")
+            shareSheet?.dismiss(animated: false)
             previewWindow.isHidden = true
         } else {
             check(false, "folder links: 笔记.txt exists")
@@ -14462,6 +14954,50 @@ extension StreamingInteractionRegression {
         check(!handledWeb && handledFile && path == "表格.csv" && ConversationFiles.sessionID(forFolderID: folderID) == session.id
                 && ToolDefinition.fileSkillRules.contains("wenxia-file:"),
               "folder links: only wenxia-file links are taken, the name is decoded, a folder id finds its conversation, and the file skill tells the AI (path \(path ?? "nil"))")
+
+        // 4b. 第 266 条：图片写法 ![说明](wenxia-file:…) 画成带 #view 的链接（没写说明的显示文件名）；网上的图照原地址。
+        // 点了直接看图（快速查看那一页），不开文件夹；文件不在就照旧开文件夹。AI 的规则里写了怎么放图。
+        let imageName = "看图测试.png"
+        let encodedImage = "%E7%9C%8B%E5%9B%BE%E6%B5%8B%E8%AF%95.png"
+        let imageFile = ConversationFiles.folderURL(for: session.id).appendingPathComponent(imageName)
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        try? png.write(to: imageFile)
+        var imageLinks: [String] = []
+        var imageText = ""
+        if case let .paragraph(content)? = RichMarkdownParser.parse("看：![猫](wenxia-file:\(encodedImage)) 和 ![](wenxia-file:\(encodedImage)) 还有 ![](https://example.com/a.png) 以及 [表](wenxia-file:%E8%A1%A8%E6%A0%BC.csv)").first {
+            var style = MarkdownInlineStyle()
+            style.textStyle = .init(.body)
+            let rendered = MarkdownInlineRenderer.document(from: content, style: style, dynamicTypeSize: .large)
+                .attributedString(mathFontSize: 17, mathColor: .label, inheritedColor: .label, lineSpacing: 0)
+            imageText = rendered.string
+            rendered.enumerateAttribute(.link, in: NSRange(location: 0, length: rendered.length)) { value, _, _ in
+                let text = (value as? URL)?.absoluteString ?? (value as? String)
+                if let text, imageLinks.last != text { imageLinks.append(text) }
+            }
+        }
+        let previousSession = link.currentSessionID
+        let previousPresent = link.presentImage
+        var shownFiles: [String] = []
+        link.presentImage = { shownFiles.append($0.lastPathComponent) }
+        link.currentSessionID = session.id
+        link.target = nil
+        let viewHandled = link.open(URL(string: "wenxia-file:\(encodedImage)#view")!)
+        let viewTarget = link.target?.path
+        let missingHandled = link.open(URL(string: "wenxia-file:%E6%B2%A1%E6%9C%89.png#view")!)
+        let missingTarget = link.target?.path
+        link.target = nil
+        link.currentSessionID = previousSession
+        link.presentImage = previousPresent
+        try? FileManager.default.removeItem(at: imageFile)
+        check(imageLinks == ["wenxia-file:\(encodedImage)#view", "https://example.com/a.png", "wenxia-file:%E8%A1%A8%E6%A0%BC.csv"]
+                && imageText.contains("猫") && imageText.contains(imageName) && imageText.contains("https://example.com/a.png")
+                && viewHandled && shownFiles == [imageName] && viewTarget == nil && missingHandled && missingTarget == "没有.png"
+                && ToolDefinition.fileSkillRules.contains("![说明](wenxia-file:文件名)")
+                && ToolDefinition.webPageDownload.description.contains("![说明](wenxia-file:"),
+              "folder links: image links get #view (no alt shows the file name, web images keep their address) and open the picture directly; a missing one falls back to the folder; the rules tell the AI (links \(imageLinks), text \(imageText.prefix(80)), shown \(shownFiles), target \(viewTarget ?? "nil"), missing \(missingTarget ?? "nil"))")
 
         // 5. 聊天里点链接：打开那个对话的文件夹。读屏"链接"转子能找到这个链接（说明画成了链接）；
         // 程序里激活它不会走到 openURL（最简单的 Text 也一样，10-26 试过），真点要外面在模拟器上点（WENXIA_GESTURE_WAIT_MS > 0）。
@@ -16376,10 +16912,46 @@ extension StreamingInteractionRegression {
         func json(_ value: Any) -> String {
             (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed])).flatMap { String(data: $0, encoding: .utf8) } ?? "\(value)"
         }
+        // 11-27 改成比原文（用户："咋命中率这么低"）：以前先解析再按字母重新排一遍才比，字段先后每次随机变（缓存只中开头）的毛病就被藏住了。
+        // 现在按原样切：最外层每个字段、messages 里每一条都是原文，一个字都不重排。
+        func rawSplit(_ text: String) -> [String] {
+            let chars = Array(text.unicodeScalars)
+            var items: [String] = [], depth = 0, inString = false, escaped = false, start = 1
+            for (index, char) in chars.enumerated() {
+                if inString {
+                    if escaped { escaped = false } else if char == "\\" { escaped = true } else if char == "\"" { inString = false }
+                    continue
+                }
+                switch char {
+                case "\"": inString = true
+                case "{", "[": depth += 1
+                case "}", "]":
+                    depth -= 1
+                    if depth == 0 {
+                        let item = String(String.UnicodeScalarView(chars[start..<index])).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !item.isEmpty { items.append(item) }
+                    }
+                case "," where depth == 1:
+                    items.append(String(String.UnicodeScalarView(chars[start..<index])).trimmingCharacters(in: .whitespacesAndNewlines))
+                    start = index + 1
+                default: break
+                }
+            }
+            return items
+        }
         func parts(_ body: String) -> (top: String, tools: String, messages: [String]) {
-            guard let object = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else { return (body, "", []) }
-            let messages = ((object["messages"] as? [Any]) ?? []).map(json)
-            return (json(object.filter { $0.key != "messages" && $0.key != "tools" }), json(object["tools"] ?? []), messages)
+            var top: [String] = [], tools = "", messages: [String] = []
+            for member in rawSplit(body) {
+                guard let colon = member.range(of: "\":") else { top.append(member); continue }
+                let key = String(member[member.index(after: member.startIndex)..<colon.lowerBound])
+                let value = String(member[colon.upperBound...])
+                switch key {
+                case "messages": messages = rawSplit(value)
+                case "tools": tools = value
+                default: top.append(member)
+                }
+            }
+            return (top.joined(separator: ","), tools, messages)
         }
         func snippet(_ text: String, at offset: Int) -> String {
             let chars = Array(text)
@@ -16431,7 +17003,8 @@ extension StreamingInteractionRegression {
                     || (($0["messages_to"] as? Int) ?? 0) < (($0["messages_from"] as? Int) ?? 0)
             }
             let toolPairs = pairs.filter { $0["tools_same"] as? Bool != true }.count
-            return (broken.isEmpty && toolPairs == toolChanges,
+            // 11-27：工具列表最多变 toolChanges 次（读技能那一下按设计可以变一次；现在实测一次都不变，也算对）。
+            return (broken.isEmpty && toolPairs <= toolChanges,
                     "broken \(broken.map { "\($0["from"] ?? "?")→\($0["to"] ?? "?") msg \($0["first_changed_message"] ?? "?")" }), tool changes \(toolPairs)")
         }
         func run(_ name: String, baseURL: String, turns: [[[Packet]]], setup: (ChatStore) -> Void = { _ in }) async -> [String] {
@@ -16474,7 +17047,7 @@ extension StreamingInteractionRegression {
         check(plain.count == 6 && RegressionToolLoopProbe.lastError == nil,
               "cache prefix: plain two turns ran offline and every request body was captured (\(plain.count), \(RegressionToolLoopProbe.lastError ?? "ok"))")
         let plainCheck = appendOnly(plain, toolChanges: 0)
-        check(plainCheck.ok, "cache prefix: plain — every request only appends to the one before, across turns too (\(plainCheck.detail))")
+        check(plainCheck.ok, "cache prefix: plain — every request only appends to the one before, across turns too, raw text and field order included (\(plainCheck.detail))")
 
         // 乙：照手机上那一轮——DeepSeek 地址（回传思考）、每批先思考、先读浏览器技能再开网页。
         WebBrowserTool.allowTestScheme = true
@@ -16499,7 +17072,7 @@ extension StreamingInteractionRegression {
               "cache prefix: the DeepSeek + browser two turns ran offline (\(browser.count), \(RegressionToolLoopProbe.lastError ?? "ok"))")
         let browserCheck = appendOnly(browser, toolChanges: 1)
         check(browserCheck.ok,
-              "cache prefix: DeepSeek + browser — only appends; the tool list changes once, right after the skill is read (\(browserCheck.detail))")
+              "cache prefix: DeepSeek + browser — only appends, raw text included; the tool list changes at most once, right after the skill is read (\(browserCheck.detail))")
     }
 }
 
@@ -16552,6 +17125,127 @@ import SafariServices
 // AI 自己改的在工具结果里给新全文；查以前内容做成技能；显式缓存标记；链接打开方式；列表重排保险的计数。全走离线回放。
 extension StreamingInteractionRegression {
     /// 第 111～113 条（10-30 用户："好的 做吧 现在就做 然后以官方的数据为准 做完了你搞测试"）。
+    /// 第 269 条（11-27 用户："自动 手动 强制 没有探测出来就强制"，选 A）：思考强度"强制"——不看探测结果，按选的档、用这种请求格式的传法发；
+    /// 没探测出来时只有"自动 / 强制"，默认自动（不发）；开关类、非思考模型选过强制也不按强制发；别的参数的模式菜单里没有"强制"。
+    static func reasoningForcedChecks() async {
+        typealias Packet = StreamingReplayURLProtocol.Packet
+        URLProtocol.registerClass(StreamingReplayURLProtocol.self)
+        defer { URLProtocol.unregisterClass(StreamingReplayURLProtocol.self) }
+        func object(_ body: String) -> [String: Any] {
+            ((try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any]) ?? [:]
+        }
+        func offline(_ model: String, _ mode: APIProtocolMode) -> APIConfiguration {
+            APIConfiguration(name: "offline", baseURL: "https://replay.invalid/v1", model: model, instructions: "",
+                protocolMode: mode, memoryMode: .manualTranscript, streamResponses: true, temperature: 1)
+        }
+        func body(_ configuration: APIConfiguration, _ plan: ResolvedParameterPlan) async -> [String: Any] {
+            StreamingReplayURLProtocol.configure([Packet(delayMS: 5, data: Data(": end\n\n".utf8))])
+            var request = ChatRequest(prompt: "问")
+            request.parameterPlan = plan
+            let context = ModelContext(systemInstruction: "", recentMessages: [], currentRequest: request,
+                shouldUsePreviousResponseID: false, previousResponseID: nil, referenceLedger: .init())
+            do {
+                for try await _ in OpenAIClient().stream(request: request, session: ChatSession(messages: []),
+                                                         configuration: configuration, apiKey: "offline-unused", modelContext: context) {}
+            } catch {}
+            return object(StreamingReplayURLProtocol.requestBodies().first ?? "")
+        }
+        let store = ChatStore(regressionSessions: [ChatSession(title: "强制", messages: [ChatMessage(role: .user, text: "问")])])
+        func feature(_ configuration: APIConfiguration) -> ModelFeatureCapability {
+            ParameterControlGroup.featureCapability(configuration: configuration, parameterSupport: store.parameterSupport)
+        }
+        func summary(_ configuration: APIConfiguration) -> String {
+            let s = ParameterControlGroup.reasoningSummary(configuration: configuration, parameterSupport: store.parameterSupport)
+            return "\(s.title)/\(s.isOn)"
+        }
+        func effort(_ body: [String: Any]) -> String? { (body["reasoning"] as? [String: Any])?["effort"] as? String }
+
+        // 1. Responses、没探测出来：默认自动，不发；切到强制后停在 medium，选 high、关闭就发 high / none（档位名是英文，11-27 用户"思考改成英文"）。
+        var sol = offline("offline-sol", .responses)
+        let kind = feature(sol).reasoningControlKind
+        let levels = ReasoningRequestResolver.forcedLevels(for: sol.providerCompatibleConfiguration, feature: feature(sol))
+        let autoBody = await body(sol, store.resolveParameterPlan(for: sol))
+        let autoSummary = summary(sol)
+        store.setParameterOverride(.forced, for: sol, parameter: .reasoningEffort)
+        sol.reasoningEffort = ""
+        let defaultPlan = store.resolveParameterPlan(for: sol)
+        let defaultBody = await body(sol, defaultPlan)
+        sol.reasoningEffort = ReasoningEffort.high.rawValue
+        let highBody = await body(sol, store.resolveParameterPlan(for: sol))
+        let highSummary = summary(sol)
+        sol.reasoningEffort = ReasoningEffort.none.rawValue
+        let offBody = await body(sol, store.resolveParameterPlan(for: sol))
+        let offSummary = summary(sol)
+        check(kind == .unconfirmed && levels == [.none, .minimal, .low, .medium, .high, .xhigh, .max, .ultra]
+                && autoBody["reasoning"] == nil && autoSummary == "未确认/false"
+                && defaultPlan.reasoningEffort == "medium" && effort(defaultBody) == "medium"
+                && effort(highBody) == "high" && highSummary == "强制 · high/true"
+                && effort(offBody) == "none" && offSummary == "强制 · 关闭/false",
+              "reasoning forced: Responses, not detected — auto sends nothing; forced starts at medium and sends what is picked "
+                + "(kind \(kind), levels \(levels.map(\.rawValue)), auto \(autoBody["reasoning"] == nil ? "none" : "sent") \(autoSummary), "
+                + "default \(effort(defaultBody) ?? "-"), high \(effort(highBody) ?? "-") \(highSummary), off \(effort(offBody) ?? "-") \(offSummary))")
+
+        // 2. Chat Completions、deepseek- 开头：强制用 thinking + reasoning_effort（探测排第一的传法）。
+        var ds = offline("deepseek-offline", .chatCompletions)
+        store.setParameterOverride(.forced, for: ds, parameter: .reasoningEffort)
+        ds.reasoningEffort = ReasoningEffort.high.rawValue
+        let dsBody = await body(ds, store.resolveParameterPlan(for: ds))
+        let dsThinking = (dsBody["thinking"] as? [String: Any])?["type"] as? String
+        check(dsThinking == "enabled" && dsBody["reasoning_effort"] as? String == "high",
+              "reasoning forced: Chat Completions deepseek- sends thinking enabled + reasoning_effort high (\(dsThinking ?? "-") / \(dsBody["reasoning_effort"] ?? "-"))")
+
+        // 3. 探测出来只能思考、只有低 / 高两档：手动选不了 xhigh（回到第一档），强制照发 xhigh。
+        var only = offline("offline-only", .responses)
+        let onlyKey = ModelKey(configID: only.id, baseURL: only.baseURL, protocolMode: only.protocolMode, model: only.model)
+        store.parameterSupport.recordFeatureProbe(
+            reasoningRequestStrategy: .openAIResponsesEffort,
+            reasoningEffortLevels: [.low: .supported, .high: .supported],
+            reasoningProbeCompleted: true,
+            onlyKey
+        )
+        only.reasoningEffort = ReasoningEffort.xhigh.rawValue
+        store.setParameterOverride(.manual, for: only, parameter: .reasoningEffort)
+        let manualXHigh = store.resolveParameterPlan(for: only).reasoningEffort
+        store.setParameterOverride(.forced, for: only, parameter: .reasoningEffort)
+        let forcedXHigh = await body(only, store.resolveParameterPlan(for: only))
+        check(feature(only).reasoningControlKind == .thinkingOnly && manualXHigh == "low" && effort(forcedXHigh) == "xhigh",
+              "reasoning forced: detected thinking-only (low/high) — manual can't send xhigh (\(manualXHigh ?? "-")), forced does (\(effort(forcedXHigh) ?? "-"))")
+
+        // 4. 开关类、非思考模型不给强制，选过也不按强制发；别的参数的菜单里没有"强制"；存下的 forced 读得回来，旧值照旧。
+        let offersForced = [ReasoningControlKind.toggle, .toggleWithEffort, .thinkingOnly, .nonThinking, .unconfirmed].map(\.offersForced)
+        let roundTrip = (try? JSONEncoder().encode(ParameterCapability(override: .forced)))
+            .flatMap { try? JSONDecoder().decode(ParameterCapability.self, from: $0) }
+        let old = try? JSONDecoder().decode(ParameterCapability.self, from: Data(#"{"probe":"unknown","override":"manual"}"#.utf8))
+        check(offersForced == [false, false, true, false, true] && roundTrip?.override == .forced && old?.override == .manual
+                && ParameterOverride.forced.title == "强制",
+              "reasoning forced: only thinking-only and not-detected offer 强制; the choice is saved and old values still load (\(offersForced))")
+
+        // 5. 截两张思考强度页（没探测出来选了强制、只能思考选了强制），看字和档位菜单；结果目录里 streaming-reasoning-forced-*.png。
+        if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 520)
+            var rendered = 0
+            for (name, configuration, style) in [("unconfirmed", sol, UIUserInterfaceStyle.light), ("thinking-only-dark", only, .dark)] {
+                var shown = configuration
+                if name == "unconfirmed" { shown.reasoningEffort = ReasoningEffort.high.rawValue }
+                let page = Form {
+                    ParameterControlGroup(configuration: .constant(shown), parameterSupport: store.parameterSupport,
+                                          scope: .reasoning) { _, _, _ in }
+                }
+                let host = UIHostingController(rootView: page)
+                host.overrideUserInterfaceStyle = style
+                window.rootViewController = host
+                window.isHidden = false
+                await pause(450)
+                screenshot(window, "reasoning-forced-\(name)")
+                rendered += 1
+            }
+            window.isHidden = true
+            window.rootViewController = nil
+            check(rendered == 2, "reasoning forced: rendered \(rendered) screenshots of the thinking page")
+        }
+    }
+
     static func probeModesChecks() async {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             check(false, "probe modes: no window scene"); return

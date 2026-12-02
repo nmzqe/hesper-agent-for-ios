@@ -303,11 +303,14 @@ extension ToolDefinition {
         做可交互小部件时把用户操作出来的东西（画的笔画、选的、填的、进度、分数）随时用 localStorage.setItem 存成 JSON，页面开始时先 getItem 读回来接着显示，\
         这样用户滑走、重开 App 再回来还在（小部件滑出屏幕会停掉，再出现时页面重新运行一遍）。工具这次运行时 localStorage 是空的。\
         静态图和可交互两种都可以，由你按内容选：只是看一眼的图、公式推导、数据图表选 static；需要拖动、播放、点按才有意义的演示选 interactive。\
+        只会自己动、不用操作的动画（像一段视频）也用 interactive：结果里 widget.video_ok 为 true，用户能在卡片下面导出成 mp4，你也能读文件技能后用 record_widget_video 录；\
+        页面里有按钮、输入框、链接，或者登记了点按、拖动、按键事件，就算能交互，不能转视频。\
+        做循环动画尽量用 SVG（animate 写 dur 和 repeatCount="indefinite"）或 CSS 动画（写 animation-duration、infinite），App 能读出一个循环多长；用 JS 自己画的（requestAnimationFrame、canvas），在代码里写 window.wxLoopSeconds = 一圈的秒数，只播一遍的写 window.wxDurationSeconds = 总秒数，不写用户导出时只能自己选时长。\
         改已经做好的小部件（用户要改、补功能、修毛病）时，把 replaces 填成旧的那次调用的 call_id 或 tool_ref：这条回答里画的旧卡片会换成新的，聊天里不会叠两个；前面回答里已经给用户看过的留着不动，新版本出在这条回答里；不要为了小改动另做一个。\
         只改上一版的几处时不用整段重写：edit_of 填上一版那次调用的 call_id 或 tool_ref，edits 写要改的地方（old 是上一版原文，new 是改成什么），code 填空字符串；App 在上一版的 code 和 html 上替换后运行，没写的 display、title、大小、libraries 照上一版，旧卡片照上面 replaces 的规矩换。\
         同一条回答里标题一样的卡片，新的出来旧的自动换掉。\
         出画面时结果里有 self_check（App 在页面画好后自查：内容超出画面、文字被裁、按钮折行、字太小、画布发虚等）；模型能看图时还会附上画出来的截图，就是用户看到的样子（按用户现在的深浅色画，见 widget.color_scheme；另一种 App 自己补）。有问题就修正后重做（只改几处用 edit_of）。\
-        页面宽度默认就是聊天里卡片的宽度（手机上约 320～380，写了更宽的也按卡片宽建），高度先按 height（默认 200）；App 会等页面渲染稳定后按实际内容大小调整（内容更大就放大，最大 1024），结果里 widget.width/height 是实际用的。比卡片宽的页面会整体缩小显示、字跟着变小，所以不要写死比卡片宽的像素宽度：布局用百分比或 flex，SVG 写 viewBox 加 width="100%"。页面背景已按用户的深浅色设好，用 currentColor 或 prefers-color-scheme 取色。\
+        页面宽度默认就是聊天里卡片的宽度（手机上约 320～380，写了更宽的也按卡片宽建），高度：不写 height 就自适应，App 等页面渲染稳定后按实际内容定（最大 1024），用户操作后内容变高（切页签、展开）卡片跟着长高、下面的内容往下挪，所以有几个页签的尽量每页一样高；写了 height 就按它固定，App 不改，内容超出在卡片里上下滑（游戏这类要整块接手指的，别让内容超出）。结果里 widget.width/height 是实际用的，height_mode 是 fixed（写死）或 auto（自适应）。比卡片宽的页面会整体缩小显示、字跟着变小，所以不要写死比卡片宽的像素宽度：布局用百分比或 flex，SVG 写 viewBox 加 width="100%"。页面背景已按用户的深浅色设好，用 currentColor 或 prefers-color-scheme 取色。\
         timeout_ms 只管加载页面和跑代码，默认 5 秒，最多 60 秒；出画面的之后还要缩放、量大小、自查、截图，不算在里面，结果里 timing_ms 是各段用时。超时或出错会返回 ok:false 和原因，请修正后再调用。
         """,
         parameters: [
@@ -342,7 +345,7 @@ extension ToolDefinition {
                 ]),
                 "height": .object([
                     "type": .string("integer"),
-                    "description": .string("可选。页面起始高度（CSS 像素），默认 200，最大 1024；App 会按实际渲染出来的内容调整，内容更高就加高。")
+                    "description": .string("可选。写了就按这个高度（CSS 像素，64～1024）：App 不量、不改，卡片也不会自己长高，内容比它高就在卡片里上下滑。不写就自适应：App 按渲染出来的内容定高度，用户操作后内容变高（切页签、展开）卡片跟着长高，最高 1024。")
                 ]),
                 "timeout_ms": .object([
                     "type": .string("integer"),
@@ -553,7 +556,11 @@ final class JSToolExecutor {
         let cardWidth = JavaScriptSandbox.chatCardWidth()
         let declaredWidth = (object["width"] as? NSNumber).map { CGFloat($0.doubleValue) }
         request.width = display == .none ? (declaredWidth ?? request.width) : min(declaredWidth ?? cardWidth, cardWidth)
-        if let height = (object["height"] as? NSNumber)?.doubleValue { request.height = CGFloat(height) }
+        if let height = (object["height"] as? NSNumber)?.doubleValue {
+            request.height = CGFloat(height)
+            // 第 270 条：写了高度就按它固定；不写自适应。
+            request.fixedHeight = display != .none
+        }
         if let timeout = (object["timeout_ms"] as? NSNumber)?.doubleValue { request.timeout = timeout / 1000 }
         request.keepContext = (object["keep_context"] as? Bool) ?? false
         let title = String(((object["title"] as? String) ?? "").prefix(40))
@@ -568,6 +575,7 @@ final class JSToolExecutor {
             request.filesEnabled = true
             request.inputFiles = inputFiles
         }
+        request.videoProbe = display != .none
 
         // 第 94 条：要出画面的记下"正在画"，画好的卡片第一次出来时淡入一次；没画出来拿掉。
         // 第 134 条（10-31 用户："或者干脆不显示 直接就光显示调用工具 思考 调用工具 思考"）：画的时候不再先放框（原来按猜的大小放一个）。
@@ -605,8 +613,15 @@ final class JSToolExecutor {
                 "width": Int(size.width),
                 "height": Int(size.height),
                 "kind": display.rawValue,
-                "color_scheme": darkMode ? "dark" : "light"
+                "color_scheme": darkMode ? "dark" : "light",
+                "height_mode": request.fixedHeight ? "fixed" : "auto"
             ]
+            if let video = result.video {
+                widgetInfo["video_ok"] = video.ok
+                // 第 265 条第二版：读得出的长度告诉模型（循环的一个循环几秒、只播一遍的多长）。
+                if video.ok, let loop = video.loopSeconds { widgetInfo["video_loop_seconds"] = loop }
+                if video.ok, let full = video.fullSeconds { widgetInfo["video_seconds"] = full }
+            }
             if size != declared {
                 widgetInfo["size_adjusted"] = true
                 widgetInfo["declared_width"] = Int(declared.width)
@@ -617,13 +632,16 @@ final class JSToolExecutor {
                 payload["self_check"] = issues.isEmpty ? "没发现问题" as Any : issues as Any
             }
             if result.ok {
-                JSWidgetStore.shared.save(
-                    JSWidgetStore.Widget(
-                        callID: toolCall.id, sessionID: sessionID, html: html, code: code, display: display.rawValue,
-                        width: size.width, height: size.height, title: title, libraries: libraries
-                    ),
-                    snapshot: result.snapshot, darkMode: darkMode
+                var widget = JSWidgetStore.Widget(
+                    callID: toolCall.id, sessionID: sessionID, html: html, code: code, display: display.rawValue,
+                    width: size.width, height: size.height, title: title, libraries: libraries
                 )
+                widget.fixedHeight = request.fixedHeight ? true : nil
+                widget.videoOK = result.video?.ok
+                widget.videoSeconds = result.video?.fullSeconds
+                widget.videoLoopSeconds = result.video?.loopSeconds
+                widget.videoLoopStart = result.video.flatMap { $0.loopStart > 0 ? $0.loopStart : nil }
+                JSWidgetStore.shared.save(widget, snapshot: result.snapshot, darkMode: darkMode)
                 // 第 118 条：回答还没结束就先扣着，接着放框。
                 JSWidgetStore.shared.didFinishDrawing(sessionID: sessionID, callID: toolCall.id)
                 // 第 78 条③：改的是之前的哪个，旧卡片换成这个新的。
@@ -739,6 +757,15 @@ final class JSWidgetStore: ObservableObject {
         /// 回答进行中画的先记 false，回答正常写完改成 true；停下、中断、出错的一直是 false，卡片不放出来（App 关了再开也一样）。
         /// 旧记录、回答结束后才画好的没有这一项，照常显示。
         var answerFinished: Bool?
+        /// 第 265 条：能不能录成视频（自己会动、不能操作），工具出画面时查的；旧记录没有这一项（卡片下面不放"导出视频"）。
+        var videoOK: Bool?
+        /// 只播一遍的动画多长（秒），导出菜单里"完整"用；读不出的没有。
+        var videoSeconds: Double?
+        /// 第 265 条第二版：循环动画一个循环几秒（几段周期的公倍数）、从第几秒起首尾接得上；不循环、读不出的没有。旧记录也没有。
+        var videoLoopSeconds: Double?
+        var videoLoopStart: Double?
+        /// 第 270 条：高度是 AI 写死的（run_javascript 写了 height）：卡片不跟着内容长高、里面能上下滑。旧记录、自适应的没有这一项。
+        var fixedHeight: Bool?
 
         var kind: JavaScriptSandbox.Display { JavaScriptSandbox.Display(rawValue: display) ?? .none }
 
@@ -761,6 +788,11 @@ final class JSWidgetStore: ObservableObject {
             libraries = try container.decodeIfPresent([String].self, forKey: .libraries) ?? []
             replacedBy = try container.decodeIfPresent(String.self, forKey: .replacedBy)
             answerFinished = try container.decodeIfPresent(Bool.self, forKey: .answerFinished)
+            videoOK = try container.decodeIfPresent(Bool.self, forKey: .videoOK)
+            videoSeconds = try container.decodeIfPresent(Double.self, forKey: .videoSeconds)
+            videoLoopSeconds = try container.decodeIfPresent(Double.self, forKey: .videoLoopSeconds)
+            videoLoopStart = try container.decodeIfPresent(Double.self, forKey: .videoLoopStart)
+            fixedHeight = try container.decodeIfPresent(Bool.self, forKey: .fixedHeight)
         }
     }
 
@@ -1131,6 +1163,31 @@ final class JSWidgetStore: ObservableObject {
         }
         revision += 1
         return true
+    }
+
+    /// 第 270 条：卡片内容长出来多少以内不加高（量出来差一两点不算，免得一打开就改记录、重截图）。
+    static let growSlack: Double = 2
+
+    /// 第 270 条（11-27 用户："这个高度为啥还对不上 … 这个游戏界面很容易上下滑动""我觉得最好高度自适应"）：
+    /// 聊天里活的卡片内容长高了（切到更高的页签、点开了什么），卡片跟着长高：只长不缩，最高 1024，记进记录，下次打开也这么高
+    /// （聊天列表行高缓存的键里有卡片大小，跟着换）。原来那两张截图是旧大小，扔掉：活页面过一会儿截一张新的（`replaceSnapshot`），另一种深浅色要时再补。
+    /// 长了返回新高度，没长返回 nil。
+    @discardableResult
+    func grow(sessionID: UUID, callID: String, contentHeight: Double) -> Double? {
+        guard contentHeight.isFinite, var widget = widget(sessionID: sessionID, callID: callID), widget.fixedHeight != true else { return nil }
+        let target = min(Double(JavaScriptSandbox.maxHeight), contentHeight.rounded(.up))
+        guard target > widget.height + Self.growSlack else { return nil }
+        widget.height = target
+        write(widget)
+        for darkMode in [false, true] {
+            let key = Self.snapshotKey(sessionID: sessionID, callID: callID, darkMode: darkMode)
+            guard !queuedSnapshotKeys.contains(key) else { continue }
+            removeSnapshot(key)
+            failedSnapshotKeys.remove(key)
+            try? fileManager.removeItem(at: fileURL(sessionID: sessionID, callID: callID, extension: Self.snapshotExtension(darkMode: darkMode)))
+        }
+        revision += 1
+        return target
     }
 
     /// 改了一项的小部件记录：内存里换掉，文件写回。
@@ -1737,10 +1794,11 @@ enum JSEditResolver {
     /// 上一版的全文：有小部件记录用记录里的；没有就从工具记录的参数还原（参数也是 edit_of 的接着往前还原）。
     static func source(of callID: String, session: ChatSession, depth: Int) -> Source? {
         if let widget = JSWidgetStore.shared.widget(sessionID: session.id, callID: callID) {
-            return Source(code: widget.code, html: widget.html,
-                          inherited: ["display": widget.display, "title": widget.title, "width": widget.width,
-                                      "height": widget.height, "libraries": widget.libraries],
-                          widget: widget)
+            // 第 270 条：高度只有上一版是 AI 写死的才接着用；自适应的不传，这一版照样自适应（传了就成了写死）。
+            var inherited: [String: Any] = ["display": widget.display, "title": widget.title, "width": widget.width,
+                                            "libraries": widget.libraries]
+            if widget.fixedHeight == true { inherited["height"] = widget.height }
+            return Source(code: widget.code, html: widget.html, inherited: inherited, widget: widget)
         }
         guard depth < 10, let record = record(callID, session: session), let args = arguments(record.argumentsJSON) else {
             return nil

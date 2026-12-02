@@ -23,6 +23,12 @@ enum ReasoningControlKind: String, Sendable {
     case thinkingOnly
     case nonThinking
     case unconfirmed
+
+    /// 第 269 条：思考强度页能选"强制"的两种：只能思考的（自动 / 手动 / 强制）、没探测出来的（自动 / 强制）。
+    /// 开关类（关闭 / 开启）和确认不思考的不给，选过也不按强制发。
+    var offersForced: Bool {
+        self == .thinkingOnly || self == .unconfirmed
+    }
 }
 
 /// 图片输入和推理档位等模型级能力。
@@ -252,6 +258,9 @@ enum ParameterOverride: String, Codable, CaseIterable, Identifiable, Sendable {
     case auto
     case manual
     case off
+    /// 第 269 条（11-27 用户："自动 手动 强制 没有探测出来就强制"）：只给思考强度用。不看探测结果，
+    /// 用户选哪档就按这种请求格式的传法发哪档；模型不支持时请求会报错。别的参数的菜单里不出现。
+    case forced
 
     var id: String { rawValue }
 
@@ -260,6 +269,7 @@ enum ParameterOverride: String, Codable, CaseIterable, Identifiable, Sendable {
         case .auto: return "自动"
         case .manual: return "手动"
         case .off: return "关闭"
+        case .forced: return "强制"
         }
     }
 
@@ -291,7 +301,7 @@ struct ParameterCapability: Codable, Equatable, Sendable {
         }
 
         switch override {
-        case .manual: return true
+        case .manual, .forced: return true
         case .auto, .off: return false
         }
     }

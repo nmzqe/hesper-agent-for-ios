@@ -1,14 +1,16 @@
 // 2026-10-21（问题清单第 52 条②）：聊天气泡里的 JS 小部件卡片（run_javascript 的 display 为 static / interactive 时）。
 //
 // 显示规则（兼顾"列表要提前知道行高"和"滑动不卡"，用户 10-21 同意"先放截图、点了才动"；10-23 第 74 条改成出现就动）：
-// - 卡片大小 = 记录里的 width/height（工具跑的时候按实际渲染出来的内容量好的，10-22）等比缩到气泡宽度以内，一开始就固定，不随内容变化
-//   → 行高第一次排版就是真的（技术原则第 64 条）。可交互的跑起来后内容再长出卡片，允许在卡片里上下滑，不切掉。
+// - 卡片大小 = 记录里的 width/height（工具跑的时候按实际渲染出来的内容量好的，10-22）等比缩到气泡宽度以内，一开始就固定
+//   → 行高第一次排版就是真的（技术原则第 64 条）。可交互的跑起来后内容再长出卡片（切到更高的页签）：第 270 条（11-27）起卡片跟着长高、
+//   只长不缩、最高 1024，记进记录；原来是在卡片里上下滑，玩游戏时一碰就上下动。
 // - 默认只放一张静态截图（普通 Image，和生成图一样便宜）。
 // - display == interactive 的卡片出现在屏幕上就自己换成真的 WKWebView（同样大小，行高不变），不用点（第 74 条，10-23 用户：
 //   "为啥要点击开始才能交互 … 直接交互呗"；原来右上角有播放 / 停止按钮）。页面跑好之前截图盖在上面，免得先闪一下白。
 // - 同一时间最多一个活的：屏幕上有两个时先出现的那个跑，点另一个换它跑；滑出屏幕（视图销毁）或内存警告时自动停掉，不留 WebView。
 // - 页面里的 localStorage 是这个小部件自己的一份，存在手机上，下次打开放回去（第 74 条"记住交互"）；存了东西后截一张现在的样子换掉截图。
 // - 截图按深浅色各一张：在没有那一种截图的深浅色下出现时，排队在屏幕外重跑页面补截，补好前先放占位（大小不变）。
+// - 第 265 条：能录成视频的（记录里 videoOK），卡片下面多一行"导出视频"（`WidgetVideoBar`）。
 
 import SwiftUI
 import UIKit
@@ -111,6 +113,10 @@ struct JSWidgetCard: View {
                     RoundedRectangle(cornerRadius: 8)
                         .stroke(Color(.separator).opacity(0.55), lineWidth: 0.5)
                 }
+                // 第 265 条：自己会动、不能操作的动画，下面一行"导出视频"（高度固定，行高一开始就定）。
+                if widget.videoOK == true {
+                    WidgetVideoBar(widget: widget, width: width)
+                }
             }
             .padding(.leading, 8)
             .padding(.vertical, 2)
@@ -183,12 +189,15 @@ struct JSWidgetLiveView: UIViewRepresentable {
             libraries: widget.libraries,
             savedState: savedState,
             stateHandler: context.coordinator,
-            grabHandler: context.coordinator
+            grabHandler: context.coordinator,
+            // 第 270 条：AI 写死高度的不报大小、不长高。
+            sizeHandler: widget.fixedHeight == true ? nil : context.coordinator
         )
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
-        // 用户操作后内容长出卡片：在卡片里上下滑，不切掉（10-22）。
-        webView.scrollView.isScrollEnabled = true
+        // 第 270 条：自适应的，内容长出卡片时卡片跟着长高（`wxSize` → `JSWidgetStore.grow`），卡片里不再上下滑（原来 10-22 起能滑，
+        // 玩游戏时一碰就上下动），只有已经 1024 高、还装不下时才让滑；AI 写死高度的照它的意思，内容超出就在卡片里滑。
+        webView.scrollView.isScrollEnabled = widget.fixedHeight == true || widget.height >= Double(JavaScriptSandbox.maxHeight)
         // 没有断网规则就不加载（正常不会发生：▶ 按钮先等规则编好；回归里 setLive 之前工具已经跑过）。
         if JavaScriptSandbox.hasBlockRules {
             webView.loadHTMLString(JavaScriptSandbox.pageHTML(body: widget.html, darkMode: darkMode, scrollable: true), baseURL: nil)
@@ -204,6 +213,7 @@ struct JSWidgetLiveView: UIViewRepresentable {
         // 页面拿着 coordinator（消息接收方），不拆会一直留着。
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "wxState", contentWorld: .page)
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "wxGrab", contentWorld: .page)
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "wxSize", contentWorld: .page)
         JSWidgetStore.shared.clearGrabRegions(webView: uiView)
         coordinator.snapshotTask?.cancel()
     }
@@ -271,8 +281,18 @@ struct JSWidgetLiveView: UIViewRepresentable {
 
         /// 页面里 localStorage 改了（第 74 条）：交给 JSWidgetStore 存；停 0.8 秒后截一张现在的样子换掉截图。
         /// 页面报上来自己处理拖动的地方（第 78 条②，`wxGrab`）：交给 JSWidgetStore，聊天列表开始滑之前问它。
+        /// 页面报上来内容多高（第 270 条，`wxSize`）：比卡片高就让卡片长高，长了也截一张新的。
         nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             MainActor.assumeIsolated {
+                if message.name == "wxSize" {
+                    let numbers = (message.body as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []
+                    guard let webView, numbers.count == 2 else { return }
+                    webView.scrollView.isScrollEnabled = numbers[1] > Double(JavaScriptSandbox.maxHeight) + JSWidgetStore.growSlack
+                    if JSWidgetStore.shared.grow(sessionID: widget.sessionID, callID: widget.callID, contentHeight: numbers[1]) != nil {
+                        scheduleSnapshot()
+                    }
+                    return
+                }
                 if message.name == "wxGrab" {
                     guard let webView, let items = message.body as? [Any] else { return }
                     let regions = items.compactMap { item -> CGRect? in
@@ -285,15 +305,20 @@ struct JSWidgetLiveView: UIViewRepresentable {
                 guard let body = message.body as? [String: Any], let op = body["op"] as? String else { return }
                 JSWidgetStore.shared.updateState(sessionID: widget.sessionID, callID: widget.callID, op: op,
                                                  key: body["key"] as? String, value: body["value"] as? String)
-                snapshotTask?.cancel()
-                snapshotTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(800))
-                    guard let self, !Task.isCancelled, let webView = self.webView else { return }
-                    let image = try? await webView.takeSnapshot(configuration: nil)
-                    guard !Task.isCancelled, let image else { return }
-                    JSWidgetStore.shared.replaceSnapshot(image, sessionID: self.widget.sessionID,
-                                                         callID: self.widget.callID, darkMode: self.darkMode)
-                }
+                scheduleSnapshot()
+            }
+        }
+
+        /// 停 0.8 秒后截一张现在的样子换掉截图（存了东西、卡片长高了都叫它；再叫一次就重新计时）。
+        private func scheduleSnapshot() {
+            snapshotTask?.cancel()
+            snapshotTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(800))
+                guard let self, !Task.isCancelled, let webView = self.webView else { return }
+                let image = try? await webView.takeSnapshot(configuration: nil)
+                guard !Task.isCancelled, let image else { return }
+                JSWidgetStore.shared.replaceSnapshot(image, sessionID: self.widget.sessionID,
+                                                     callID: self.widget.callID, darkMode: self.darkMode)
             }
         }
 

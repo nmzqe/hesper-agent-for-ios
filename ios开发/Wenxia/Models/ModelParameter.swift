@@ -82,18 +82,19 @@ enum ReasoningEffort: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// 第 269 条（11-27 用户："还有思考改成英文"）：档位用接口里的英文名；关闭 / 开启 / 自动是开关，照旧中文。
     var title: String {
         switch self {
         case .none: return "关闭"
         case .on: return "开启"
         case .auto: return "自动"
-        case .minimal: return "最小"
-        case .low: return "低"
-        case .medium: return "中"
-        case .high: return "高"
-        case .xhigh: return "极高"
-        case .max: return "Max"
-        case .ultra: return "Ultra"
+        case .minimal: return "minimal"
+        case .low: return "low"
+        case .medium: return "medium"
+        case .high: return "high"
+        case .xhigh: return "xhigh"
+        case .max: return "max"
+        case .ultra: return "ultra"
         }
     }
 

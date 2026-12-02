@@ -294,6 +294,10 @@ struct ChatView: View {
         .onChange(of: store.settings.linkOpenMode, initial: true) { _, mode in
             fileLink.linkOpenMode = mode
         }
+        // 第 266 条：回答里的图片链接没写文件夹编号时，在这个对话的文件夹里找。
+        .onChange(of: store.selectedSessionID, initial: true) { _, id in
+            fileLink.currentSessionID = id
+        }
         // 第 86 条：回答里的文件链接点了打开那个文件夹、闪一下那个文件（链接在每一行里接，见 `messageRow`）。
         .sheet(item: $fileLink.target) { target in
             ConversationFileLinkSheet(sessionID: store.selectedSessionID, path: target.path)

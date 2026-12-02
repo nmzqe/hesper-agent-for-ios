@@ -575,6 +575,26 @@ enum ConversationFileSaver {
     }
 }
 
+/// 分享一个文件（系统分享面板），去掉"存储图像 / 存储视频"：App 不要相册权限（第 265 条 11-26 用户定视频只存对话文件夹，
+/// "去掉吧"），没写相册权限说明时点那一项系统会让 App 闪退（推测，没在真机上试；第 91 条看大图的分享也这样去掉）。
+enum ConversationFileShare {
+    @MainActor
+    static func present(_ url: URL, from presenter: UIViewController? = nil, barButtonItem: UIBarButtonItem? = nil) {
+        guard let presenter = presenter ?? ConversationFilePreview.topPresenter() else { return }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.excludedActivityTypes = [.saveToCameraRoll]
+        if let popover = sheet.popoverPresentationController {
+            if let barButtonItem {
+                popover.barButtonItem = barButtonItem
+            } else {
+                popover.sourceView = presenter.view
+                popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+            }
+        }
+        presenter.present(sheet, animated: true)
+    }
+}
+
 /// 预览一个文件（第 86 条，用户看到分享里才有"存储到文件"后："这样我建议单独拿出来一个保存按键"）：
 /// 系统的快速查看嵌在里面，顶上左边"完成"、中间文件名，右边单独一个"保存"和分享。
 final class FilePreviewPage: UIViewController, QLPreviewControllerDataSource {
@@ -601,9 +621,7 @@ final class FilePreviewPage: UIViewController, QLPreviewControllerDataSource {
         })
         let share = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
-            let sheet = UIActivityViewController(activityItems: [self.url], applicationActivities: nil)
-            sheet.popoverPresentationController?.barButtonItem = self.navigationItem.rightBarButtonItems?.last
-            self.present(sheet, animated: true)
+            ConversationFileShare.present(self.url, from: self, barButtonItem: self.navigationItem.rightBarButtonItems?.last)
         })
         share.accessibilityLabel = "分享"
         navigationItem.rightBarButtonItems = [save, share]
@@ -696,6 +714,36 @@ final class ConversationFileLink: ObservableObject {
     @Published var target: Target?
     /// 网页链接用什么打开（第 103 条，设置里选；聊天页跟着设置改它）。
     var linkOpenMode: LinkOpenMode = .safari
+    /// 聊天页现在是哪个对话（聊天页跟着改）：图片链接没写文件夹编号时在它的文件夹里找。
+    var currentSessionID: UUID?
+    /// 图片链接找到文件以后怎么打开（全屏快速查看；测试里换成记下是哪个文件）。
+    var presentImage: @MainActor (URL) -> Void = { ConversationFilePreview.present($0) }
+
+    /// 第 266 条（11-26 用户："agent模式下 图片是否能被引用 用户点击就能显示"）：回答里的图片写法 `![说明](wenxia-file:图.png)`
+    /// 画成链接时，地址后面加 `#view`，点了直接全屏看那个文件（系统的快速查看），不打开文件夹；
+    /// 普通文件链接 `[文字](wenxia-file:…)` 照旧打开文件夹、闪一下。别的地址（网上的图）不动，点了照网页链接打开。
+    nonisolated static let viewFragment = "view"
+
+    nonisolated static func imageLinkDestination(_ source: String?) -> String? {
+        guard let source, source.lowercased().hasPrefix(scheme + ":"), !source.contains("#") else { return source }
+        return source + "#" + viewFragment
+    }
+
+    /// 没写 alt 的图片显示什么：文件链接写文件名（解出 %20 这类），别的照写地址。
+    nonisolated static func imageLabel(_ source: String?) -> String {
+        guard let source, !source.isEmpty else { return "图片" }
+        guard source.lowercased().hasPrefix(scheme + ":") else { return source }
+        let path = String(source.dropFirst(scheme.count + 1))
+        let name = (path.removingPercentEncoding ?? path).split(separator: "/").last.map(String.init) ?? ""
+        return name.isEmpty ? "图片" : name
+    }
+
+    /// 图片链接要看的那个文件：写了文件夹编号的按编号找，没写的在当前对话的文件夹里找；找不到给 nil。
+    func imageFileURL(path: String) -> URL? {
+        let folderID = ConversationFiles.splitPath(path).folderID
+        guard let sessionID = folderID.flatMap(ConversationFiles.sessionID(forFolderID:)) ?? currentSessionID else { return nil }
+        return ConversationFiles.fileURL(sessionID: sessionID, path: path)
+    }
 
     /// 消息里文字上的链接都交给它（聊天的每一行、写完封存的页各在自己的宿主里，环境不会自己传进去，要一处处带）：
     /// 文件链接接下来，网页链接按设置在 App 内打开，别的照旧交给系统。
@@ -713,8 +761,14 @@ final class ConversationFileLink: ObservableObject {
             return true
         }
         guard url.scheme?.lowercased() == Self.scheme else { return false }
-        let path = (URLComponents(url: url, resolvingAgainstBaseURL: false)?.path ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let path = (components?.path ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return true }
+        // 第 266 条：图片链接直接看图；文件不在了（删了、AI 写错名字）就照普通文件链接打开文件夹。
+        if components?.fragment == Self.viewFragment, let file = imageFileURL(path: path) {
+            presentImage(file)
+            return true
+        }
         target = Target(path: path)
         return true
     }

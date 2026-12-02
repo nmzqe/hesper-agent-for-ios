@@ -46,11 +46,15 @@ final class JavaScriptSandbox: NSObject {
         var libraries: [String] = []
         /// 按给的 width/height 截图、不量内容（给已存的小部件补另一种深浅色的截图用，大小要和记录一致）。
         var fixedSize: Bool = false
+        /// 第 270 条：AI 写了 height，就按它写的高度，不按内容加高或收（宽度照旧量）。
+        var fixedHeight: Bool = false
         /// process_files（第 81 条）：页面里有 wx.files，能读 `inputFiles`（名字 → 内容）、写 `outputFileNames` 里的名字；
         /// 不保留变量，时限上限按 `maxFileTimeout`。
         var filesEnabled: Bool = false
         var inputFiles: [String: Data] = [:]
         var outputFileNames: [String] = []
+        /// 第 265 条：出画面的页面查一遍能不能录成视频（自己会动、不能操作），结果在 `RunResult.video`。
+        var videoProbe: Bool = false
     }
 
     struct RunResult {
@@ -75,6 +79,8 @@ final class JavaScriptSandbox: NSObject {
         /// 第 96 条：各段用了多少毫秒（load 加载页面、run 跑代码，出画面的再有 layout 缩放量大小、check 自查、snapshot 截图）。
         /// 只有 load、run 算在 timeout 里。加载失败、超时、停止的没有。
         var timing: [String: Int]?
+        /// 第 265 条：能不能录成视频（`videoProbe` 且跑成功、出画面时有）。
+        var video: WidgetVideo.Probe?
     }
 
     // 上限：给模型的结果最多 1 万字（第 54 条，10-22 用户定；打印和结果合起来也不超过 1 万，见 JSToolExecutor）；
@@ -285,8 +291,44 @@ final class JavaScriptSandbox: NSObject {
     return out;
     """#
 
-    /// 量页面内容大小（CSS 像素）：先等字体、图片加载完、再等两帧；取 body 的滚动大小和所有元素外框的并集（绝对定位、canvas 都算进去），
-    /// 元素被带 overflow 的祖先裁掉的部分不算。只在 body 里量，最多看 3000 个元素。返回 [宽, 高]。
+    /// 马上量一次页面内容大小（CSS 像素）：取 body 的滚动大小和所有元素外框的并集（绝对定位、canvas 都算进去），
+    /// 元素被带 overflow 的祖先裁掉的部分、藏起来的（display: none）不算。只在 body 里量，最多看 3000 个元素。返回 [宽, 高]。
+    /// 工具出画面时（`measureScript`）和聊天里活的卡片（`sizeWatchScript`，第 270 条）用这同一份。
+    static let measureNowFunction = #"""
+    const __wxMeasureNow = () => {
+      const body = document.body;
+      if (!body) return [0, 0];
+      let w = body.scrollWidth, h = body.scrollHeight;
+      const sx = window.scrollX || 0, sy = window.scrollY || 0;
+      const clipOf = (el) => {
+        let right = Infinity, bottom = Infinity;
+        for (let p = el.parentElement; p && p !== body; p = p.parentElement) {
+          const cs = getComputedStyle(p);
+          if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
+            const r = p.getBoundingClientRect();
+            if (cs.overflowX !== 'visible') right = Math.min(right, r.right);
+            if (cs.overflowY !== 'visible') bottom = Math.min(bottom, r.bottom);
+          }
+        }
+        return [right, bottom];
+      };
+      const all = body.querySelectorAll('*');
+      const n = Math.min(all.length, 3000);
+      for (let i = 0; i < n; i++) {
+        const el = all[i];
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        const [cr, cb] = clipOf(el);
+        w = Math.max(w, Math.ceil(Math.min(r.right, cr) + sx));
+        h = Math.max(h, Math.ceil(Math.min(r.bottom, cb) + sy));
+      }
+      return [w, h];
+    };
+    """#
+
+    /// 量页面内容大小：先等字体、图片加载完、再等两帧，再用 `measureNowFunction` 量。返回 [宽, 高]。
     static let measureScript = #"""
     try {
       const pending = Array.from(document.images).filter((i) => !i.complete);
@@ -299,35 +341,31 @@ final class JavaScriptSandbox: NSObject {
       if (document.fonts && document.fonts.ready) { await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1000))]); }
     } catch (e) {}
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const body = document.body;
-    if (!body) return [0, 0];
-    let w = body.scrollWidth, h = body.scrollHeight;
-    const sx = window.scrollX || 0, sy = window.scrollY || 0;
-    const clipOf = (el) => {
-      let right = Infinity, bottom = Infinity;
-      for (let p = el.parentElement; p && p !== body; p = p.parentElement) {
-        const cs = getComputedStyle(p);
-        if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') {
-          const r = p.getBoundingClientRect();
-          if (cs.overflowX !== 'visible') right = Math.min(right, r.right);
-          if (cs.overflowY !== 'visible') bottom = Math.min(bottom, r.bottom);
-        }
-      }
-      return [right, bottom];
-    };
-    const all = body.querySelectorAll('*');
-    const n = Math.min(all.length, 3000);
-    for (let i = 0; i < n; i++) {
-      const el = all[i];
-      const cs = getComputedStyle(el);
-      if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed') continue;
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) continue;
-      const [cr, cb] = clipOf(el);
-      w = Math.max(w, Math.ceil(Math.min(r.right, cr) + sx));
-      h = Math.max(h, Math.ceil(Math.min(r.bottom, cb) + sy));
-    }
-    return [w, h];
+    """# + measureNowFunction + "return __wxMeasureNow();"
+
+    /// 第 270 条：聊天里活的卡片，内容长高了（切到更高的页签、点开了什么）报给 App（`wxSize`，[宽, 高]），App 把卡片加高。
+    /// 只在 body 大小变了（ResizeObserver）、页面加载完、点完一下（pointerup）之后量，不跟着每一帧的动画量；同样的高度不重复报。
+    static let sizeWatchScript = #"""
+    (() => {
+    """# + measureNowFunction + #"""
+      let last = -1, timer = 0;
+      const report = () => {
+        timer = 0;
+        let size;
+        try { size = __wxMeasureNow(); } catch (e) { return; }
+        if (Math.abs(size[1] - last) < 1) return;
+        last = size[1];
+        try { window.webkit.messageHandlers.wxSize.postMessage(size); } catch (e) {}
+      };
+      const soon = (ms) => { if (!timer) timer = setTimeout(() => requestAnimationFrame(report), ms); };
+      const start = () => {
+        try { new ResizeObserver(() => soon(120)).observe(document.body); } catch (e) {}
+        soon(0);
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+      window.addEventListener('load', () => soon(0));
+      window.addEventListener('pointerup', () => soon(250), true);
+    })();
     """#
 
     // MARK: - 页面模板
@@ -473,7 +511,8 @@ final class JavaScriptSandbox: NSObject {
     })();
     """#
 
-    /// `scrollable`：聊天里点开的可交互小部件给 true，用户操作后内容长出卡片时能在卡片里上下滑（屏幕外跑、截图的页面不滚）。
+    /// `scrollable`：聊天里活的小部件给 true（body 可滚）；卡片里真能不能上下滑由 `JSWidgetLiveView` 定：第 270 条起卡片跟着内容长高，
+    /// 只有长到 1024 还装不下才让滑（屏幕外跑、截图的页面不滚）。
     static func pageHTML(body: String, darkMode: Bool, scrollable: Bool = false) -> String {
         // CSP：不许联网（connect-src 'none'）、只许内联脚本/样式、图片只许 data:/blob:。
         // 配合内容规则（拦截全部请求）双保险。
@@ -529,9 +568,12 @@ final class JavaScriptSandbox: NSObject {
     static var hasBlockRules: Bool { blockAllRules != nil }
 
     /// `savedState`：先放进页面的 localStorage（第 74 条）；`stateHandler`：接页面里 localStorage 的改动（只有聊天里的活小部件给）。
+    /// `startScripts`（第 265 条）：最先注入的几段（录视频的假时钟、查能不能录），要在内置库之前——库加载时会记下 requestAnimationFrame。
     static func makeConfiguration(handler: MessageHandler?, libraries: [String] = [], savedState: [String: String] = [:],
                                   stateHandler: WKScriptMessageHandler? = nil,
-                                  grabHandler: WKScriptMessageHandler? = nil) -> WKWebViewConfiguration {
+                                  grabHandler: WKScriptMessageHandler? = nil,
+                                  sizeHandler: WKScriptMessageHandler? = nil,
+                                  startScripts: [String] = []) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -539,6 +581,11 @@ final class JavaScriptSandbox: NSObject {
         configuration.mediaTypesRequiringUserActionForPlayback = []
         if let rules = blockAllRules {
             configuration.userContentController.add(rules)
+        }
+        for source in startScripts {
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
         }
         if !savedState.isEmpty,
            let data = try? JSONSerialization.data(withJSONObject: savedState),
@@ -572,14 +619,22 @@ final class JavaScriptSandbox: NSObject {
             )
             configuration.userContentController.add(grabHandler, contentWorld: .page, name: "wxGrab")
         }
+        if let sizeHandler {
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: sizeWatchScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
+            configuration.userContentController.add(sizeHandler, contentWorld: .page, name: "wxSize")
+        }
         return configuration
     }
 
     static func makeWebView(size: CGSize, darkMode: Bool, handler: MessageHandler?, libraries: [String] = [],
                             savedState: [String: String] = [:], stateHandler: WKScriptMessageHandler? = nil,
-                            grabHandler: WKScriptMessageHandler? = nil) -> WKWebView {
+                            grabHandler: WKScriptMessageHandler? = nil, sizeHandler: WKScriptMessageHandler? = nil,
+                            startScripts: [String] = []) -> WKWebView {
         let configuration = makeConfiguration(handler: handler, libraries: libraries, savedState: savedState,
-                                              stateHandler: stateHandler, grabHandler: grabHandler)
+                                              stateHandler: stateHandler, grabHandler: grabHandler, sizeHandler: sizeHandler,
+                                              startScripts: startScripts)
         let webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
         webView.isOpaque = false
         webView.backgroundColor = .clear
@@ -617,7 +672,8 @@ final class JavaScriptSandbox: NSObject {
             tearDownRetained()
             handler = MessageHandler()
             webView = Self.makeWebView(size: size, darkMode: request.darkMode, handler: handler, libraries: request.libraries,
-                                       savedState: request.savedState)
+                                       savedState: request.savedState,
+                                       startScripts: request.videoProbe && request.display != .none ? [WidgetVideo.pageScript] : [])
             // 要出画面的，挂到窗口里但放到屏幕外（竞品 OpenMinis KaTeXRenderer 的教训：
             // 不在 window 里、或者 alpha=0，网页引擎都不画，截图是空白）。
             if request.display != .none, let window = Self.hostWindow() {
@@ -711,11 +767,14 @@ final class JavaScriptSandbox: NSObject {
             if runResult.ok, !request.fixedSize {
                 if let measured = await settledContentSize(webView: webView, budget: Self.settleBudget) {
                     pageSize = Self.pageSize(declared: size, measured: measured)
+                    // 第 270 条：AI 写了高度就按它的（11-27 用户："不说就自适应 反之按照他的选择"）。
+                    if request.fixedHeight { pageSize.height = size.height }
                     if pageSize != size {
                         webView.frame = CGRect(origin: webView.frame.origin, size: pageSize)
                         // 改了大小文字可能重新换行、长出来：再量一次，只放大不再收。
                         if let again = await settledContentSize(webView: webView, budget: Self.resettleBudget) {
-                            let grown = Self.clampedSize(width: max(pageSize.width, again.width.rounded(.up)), height: max(pageSize.height, again.height.rounded(.up)))
+                            let grown = Self.clampedSize(width: max(pageSize.width, again.width.rounded(.up)),
+                                                         height: request.fixedHeight ? pageSize.height : max(pageSize.height, again.height.rounded(.up)))
                             if grown != pageSize {
                                 pageSize = grown
                                 webView.frame = CGRect(origin: webView.frame.origin, size: pageSize)
@@ -738,6 +797,12 @@ final class JavaScriptSandbox: NSObject {
                 }
                 runResult.selfCheck = Array(issues.prefix(8))
                 mark("check")
+                // 第 265 条：能不能录成视频。没有 SVG / CSS 动画的再看 150 毫秒里页面自己的计时器在不在跑。
+                if request.videoProbe {
+                    runResult.video = WidgetVideo.Probe(await Self.evaluate(WidgetVideo.probeCall,
+                                                                            arguments: ["waitMS": WidgetVideo.probeWaitMS], in: webView))
+                    mark("video")
+                }
             }
             // 让它画一帧再截图；网页引擎说"好了"时像素可能还没出来（Kelivo 的教训），失败就隔 120ms 再试，最多 3 次。
             try? await Task.sleep(for: .milliseconds(80))

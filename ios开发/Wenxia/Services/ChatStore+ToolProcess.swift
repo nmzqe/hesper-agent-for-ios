@@ -228,7 +228,7 @@ extension ChatStore {
         }
         // 第 81 条：写了文件的那一段存下写了哪些，聊天里挂文件卡片（第 184 条：网页下载存进来的也挂）。
         if toolCall.name == ToolDefinition.writeFile.name || toolCall.name == ToolDefinition.processFiles.name
-            || toolCall.name == ToolDefinition.webPageDownload.name,
+            || toolCall.name == ToolDefinition.webPageDownload.name || toolCall.name == ToolDefinition.recordWidgetVideo.name,
            statusOverride == nil, outcome.status == .completed,
            let object = decodedToolResult(result.content) {
             let paths = ConversationFileTool.writtenPaths(object)

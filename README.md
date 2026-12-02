@@ -50,7 +50,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 - 基础对话、长期记忆、图片生成免费；Agent 模式为一次性内购。
 - 需要自备 API Key，模型调用费用由所选服务商收取。
-- 开源版放出的是已经稳定的版本，目前到 1.5（4）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
+- 开源版放出的是已经稳定的版本，目前到 1.6（4）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
 
 [App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
@@ -215,7 +215,7 @@ The app does not go through any server run by the developer: messages are sent o
 
 - Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
 - You need your own API key; model usage is billed by the provider you choose.
-- Open-source releases are stable versions; the latest is 1.5 (build 4). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
+- Open-source releases are stable versions; the latest is 1.6 (build 4). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
 
 [App Store: Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
