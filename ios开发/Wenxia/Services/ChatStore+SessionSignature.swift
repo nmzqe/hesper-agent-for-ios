@@ -12,6 +12,7 @@ extension ChatStore {
         combineOptional(session.pendingAutomaticTitle, into: &hasher)
         hasher.combine(session.firstResponseCompletedSuccessfully)
         combineOptional(session.favoriteFolderID, into: &hasher)
+        combineOptional(session.conversationGroupID, into: &hasher)
         combineOptional(session.responsesContextChain, into: &hasher)
         combineOptionalSettings(session.conversationSettings, into: &hasher)
         hasher.combine(session.attachmentLimitReminderOff)

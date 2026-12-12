@@ -43,6 +43,9 @@ struct ModelFeatureCapability: Codable, Equatable, Sendable {
     /// 第 111 条：高级设置"图片"是"手动指定"时，用户在对话设置里选的（nil = 还没选）。重新探测不清它。
     /// 第 173 条：高级设置是"自动探测"时也认它——对话设置里选"强制发送"（true）、"不发"（false）就不探测、按选的发。
     var manualImageInput: Bool?
+    /// 第 285 条：思考强度"强制"时 Anthropic Messages 格式选的开关写法（"开" / "自适应"）；nil = 没选过，按探测结果，再不然自适应。
+    /// 用户自己选的，重新探测不清它。
+    var forcedReasoningSwitch: ReasoningRequestStrategy?
 
     init(
         imageInput: ModelCapabilityProbeState = .unknown,
@@ -80,6 +83,25 @@ struct ModelFeatureCapability: Codable, Equatable, Sendable {
             best = Self.preferredProbeState(best, state)
         }
         return best ?? reasoningEffortLevels[effort.rawValue] ?? .unknown
+    }
+
+    /// 第 285 条：某种思考写法有没有确认能用（探测或内置表确认过一档不是"关闭"的）。"强制"的开关那行按它打勾。
+    func isReasoningStrategyConfirmed(_ strategy: ReasoningRequestStrategy) -> Bool {
+        if effectiveReasoningRequestStrategy == strategy, hasConfirmedReasoning {
+            return true
+        }
+        let states = reasoningStrategyProbeStates[strategy.rawValue] ?? [:]
+        return states.contains { effort, state in
+            effort != ReasoningEffort.none.rawValue && state == .supported
+        }
+    }
+
+    /// 第 285 条：某种写法下某一档有没有确认能用。"强制"的强度那行按它打勾。
+    func isReasoningEffortConfirmed(_ effort: ReasoningEffort, strategy: ReasoningRequestStrategy) -> Bool {
+        if reasoningStrategyProbeStates[strategy.rawValue]?[effort.rawValue] == .supported {
+            return true
+        }
+        return effectiveReasoningRequestStrategy == strategy && reasoningEffortLevels[effort.rawValue] == .supported
     }
 
     /// 已确认支持的思考值，不包含 `.none`（关闭标记）。
@@ -801,6 +823,12 @@ struct ModelParameterSupport: Equatable, Sendable {
         featureTable[key.storageKey] = feature
     }
 
+    mutating func setForcedReasoningSwitch(_ strategy: ReasoningRequestStrategy?, _ key: ModelKey) {
+        var feature = featureTable[key.storageKey] ?? ModelFeatureCapability()
+        feature.forcedReasoningSwitch = strategy
+        featureTable[key.storageKey] = feature
+    }
+
     mutating func removeModel(_ key: ModelKey) {
         table[key.storageKey] = nil
         featureTable[key.storageKey] = nil
@@ -885,6 +913,7 @@ struct ModelParameterSupport: Equatable, Sendable {
         if let existing = featureTable[storageKey] {
             var fresh = ModelFeatureCapability()
             fresh.manualImageInput = existing.manualImageInput
+            fresh.forcedReasoningSwitch = existing.forcedReasoningSwitch
             featureTable[storageKey] = fresh
         }
     }

@@ -475,7 +475,7 @@ struct HelpAnswerPage: View {
                 Text(question.title)
                     .font(.title3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                LegalTextBlocks(text: question.answer)
+                LegalTextBlocks(text: DeviceWording.local(question.answer))
             }
             .padding(20)
             .frame(maxWidth: 680, alignment: .leading)

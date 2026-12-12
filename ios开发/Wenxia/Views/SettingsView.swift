@@ -98,7 +98,7 @@ struct SettingsView: View {
                 } header: {
                     Text("其他")
                 } footer: {
-                    Text("设置只存在这台手机上，API Key 存在系统钥匙串里。")
+                    Text(DeviceWording.local("设置只存在这台手机上，API Key 存在系统钥匙串里。"))
                 }
                 #if DEBUG
                 // 第 171 条：发布版不出诊断开关（性能探针也不开）。
@@ -135,6 +135,8 @@ struct SettingsView: View {
             .sheet(isPresented: $isShowingAgentUnlock) {
                 AgentUnlockSheet()
             }
+            // 第 282 条：卡顿记录里标一下"打开设置"（开关关着时一进去就返回）。
+            .onAppear { StallRecorder.mark("打开设置") }
             .navigationDestination(for: SettingsRoute.self) { route in
                 switch route {
                 case .providers:
@@ -254,6 +256,8 @@ enum SettingsRoute: Hashable {
 #if DEBUG
 struct DiagnosticSettingsPage: View {
     @State private var enabled: Set<DevelopmentProbe> = []
+    /// 第 282 条：卡顿记录最近 20 笔（新的在前）。
+    @State private var stalls: [StallRecorder.Record] = []
 
     private let items: [(DevelopmentProbe, String, String)] = [
         (.sessionSwitch, "切换对话", "记录准备、缓存命中、挂载和开始显示的耗时。"),
@@ -262,7 +266,8 @@ struct DiagnosticSettingsPage: View {
         (.markdownLayout, "富文本布局", "记录块尺寸缓存、测量及页面布局成本。"),
         (.streaming, "文字显示与淡入", "记录显示节奏、淡入和纯文本测量。"),
         (.presentation, "性能时间线", "向 Instruments 输出呈现阶段的时间标记。"),
-        (.network, "请求诊断", "记录 Gemini 流事件结构和请求回退信息。")
+        (.network, "请求诊断", "记录 Gemini 流事件结构和请求回退信息。"),
+        (.mainThreadStall, "卡顿记录", "主线程卡住 100ms 以上就记一笔：什么时候、卡了多久、之前刚在做什么。开着时每帧看一次，多耗一点电。")
     ]
 
     var body: some View {
@@ -283,6 +288,27 @@ struct DiagnosticSettingsPage: View {
             } footer: {
                 Text("开关即时生效，仅保存在本机，重启后保持。只开启正在排查的项目；关闭后停止新增记录。记录容量有限，不保存对话正文。")
             }
+            if enabled.contains(.mainThreadStall) || !stalls.isEmpty {
+                Section {
+                    if stalls.isEmpty {
+                        Text("还没有记录").foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(stalls.enumerated()), id: \.offset) { _, record in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(record.ms) ms").monospacedDigit()
+                            Text(stallDetail(record)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !stalls.isEmpty {
+                        Button("清空卡顿记录", role: .destructive) {
+                            StallRecorder.clear()
+                            stalls = []
+                        }
+                    }
+                } header: {
+                    Text("最近的卡顿")
+                }
+            }
             Section {
                 Button("全部关闭") {
                     DevelopmentDiagnostics.disableAll()
@@ -300,6 +326,13 @@ struct DiagnosticSettingsPage: View {
 
     private func reload() {
         enabled = Set(DevelopmentProbe.allCases.filter { DevelopmentDiagnostics.enabled($0) })
+        stalls = StallRecorder.loadRecent(20)
+    }
+
+    private func stallDetail(_ record: StallRecorder.Record) -> String {
+        let time = record.at.formatted(date: .abbreviated, time: .standard)
+        guard let after = record.after, let ms = record.afterMS else { return time }
+        return "\(time) · \(after)后 \(ms) ms"
     }
 }
 #endif

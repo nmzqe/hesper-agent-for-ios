@@ -63,6 +63,18 @@ struct UsageStatisticsPage: View {
     @State private var reloadToken = 0
     @State private var pendingDeletion: Deletion?
     @State private var choosingDeleteBefore = false
+    /// 第 282 条（11-28 用户："用量统计也是 先展示能看见的 然后一帧一帧的快搞出来"）：数据第一次读回来以后分几帧出——
+    /// 这一帧先出数字（概览），每日格子先只占着高度；下一帧格子出最近一屏那些周；再下一帧出图表；之后每帧补更早的周。
+    /// 之后换时间、换图、删记录照旧一次出。`gridWeeks == .max` = 都出完了。
+    @State private var gridWeeks = 0
+    @State private var showsChart = false
+    /// 手机上格子一屏大约 20 周，先画这么多；之后每帧多画这么多。
+    static let firstGridWeeks = 22
+    static let gridWeekBatch = 26
+    #if DEBUG
+    /// 回归用：分帧出完了几次（技术原则第 49 条）。
+    @MainActor static var revealCompleted = 0
+    #endif
 
     var body: some View {
         let selection = timeSelection
@@ -76,7 +88,7 @@ struct UsageStatisticsPage: View {
             Section {
                 overview
                 if let series {
-                    UsageDailyGrid(series: series)
+                    UsageDailyGrid(series: series, shownWeeks: gridWeeks)
                 }
             }
 
@@ -129,7 +141,9 @@ struct UsageStatisticsPage: View {
         .task(id: reloadToken) {
             buckets = await database.usageHourBuckets(from: nil, to: nil)
             series = UsageSeries(buckets: buckets, includingReasoning: includesReasoning)
+            await revealStepByStep()
         }
+        .onAppear { StallRecorder.mark("打开用量统计") }
         .task(id: "\(bounds.from?.timeIntervalSince1970 ?? 0) \(bounds.to?.timeIntervalSince1970 ?? 0) \(reloadToken)") {
             isLoading = true
             groups = await database.usageGroups(from: bounds.from, to: bounds.to)
@@ -163,6 +177,31 @@ struct UsageStatisticsPage: View {
                 }
             }
         }
+    }
+
+    /// 第 282 条：见 `gridWeeks`。中途被打断（页面关了、重新读）下次接着出，不会停在半截。
+    private func revealStepByStep() async {
+        guard gridWeeks != .max, let series else { return }
+        if gridWeeks == 0 {
+            await FrameStep.next()
+            guard !Task.isCancelled else { return }
+            gridWeeks = Self.firstGridWeeks
+        }
+        if !showsChart {
+            await FrameStep.next()
+            guard !Task.isCancelled else { return }
+            showsChart = true
+        }
+        let total = series.weekStarts().count
+        while gridWeeks < total {
+            await FrameStep.next()
+            guard !Task.isCancelled else { return }
+            gridWeeks += Self.gridWeekBatch
+        }
+        gridWeeks = .max
+        #if DEBUG
+        Self.revealCompleted += 1
+        #endif
     }
 
     // MARK: 概览
@@ -301,7 +340,7 @@ struct UsageStatisticsPage: View {
 
     @ViewBuilder
     private func chart(_ period: UsagePeriodSeries, phrase: String, granularity: UsageGranularity, centerTitle: String) -> some View {
-        if series == nil {
+        if series == nil || !showsChart {
             ProgressView()
         } else {
             switch chartKind {

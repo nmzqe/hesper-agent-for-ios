@@ -9,7 +9,7 @@ import WebKit
 /// 浏览器小窗（第 52 条，10-21 用户："类似于 codex 那样的 在屏幕上有个小的缩略图 可以展示 ai 操作的网页 自己也能点开 能最大/最小化
 /// 点击叉号就提示会关掉 当前任务会停下"）：模型一用浏览器，聊天上面浮一个能拖的小窗，显示那个网页的画面（每做一步更新一次截图，
 /// 不一直刷）和模型正在做什么；点小窗全屏（就是接手界面，能看、能点、能换网址，右上角"缩小"回来）；能缩成屏幕边上的小圆点；
-/// 点 × 先问"会停下这次回答"；回答结束自动缩成小圆点，点开还能看最后那一页；换对话只显示那个对话自己的。
+/// 点 × 先问"会停下这次回答"；回答结束自动缩成小圆点（第 274 条改成 1 分钟没人动再收进标题栏的地球），点开还能看最后那一页；换对话只显示那个对话自己的。
 /// 单独一个可观察对象：只有小窗自己订阅它，消息列表里的行不跟着每次截图重画。画面在 Views/ChatView.swift → BrowserFloatingWindow。
 @MainActor
 final class BrowserLiveWindow: ObservableObject {
@@ -46,7 +46,45 @@ final class BrowserLiveWindow: ObservableObject {
             if oldValue?.sessionID != state?.sessionID || oldValue?.answerRunning != state?.answerRunning {
                 WebBrowserTool.shared.updateAIMarker()
             }
+            restartIdleCountdown()
         }
+    }
+
+    /// 第 274 条（11-28 用户："先不要着急收回去 1min内ai和人不动自己丝滑收回上方然后变成一个浏览器的按钮在哪呆着
+    /// 现有的按钮不用改 你做个动画就行"）：回答结束不再马上缩；小窗开着时 AI 和人都 1 分钟没动它，才自己收进标题栏的地球
+    /// （动画在 `BrowserFloatingWindow`）。小窗有任何变化（AI 走一步、换截图、开 / 收、关全屏后换图）和用户拖它都算动了，从头计时；
+    /// 网页还在加载、用户正全屏看着时到点也不收，接着再等。回归里会把时长改短。
+    static var idleCollapseDelay: Duration = .seconds(60)
+    private var idleTask: Task<Void, Never>?
+
+    /// 标题栏地球按钮在屏幕上的位置（`BrowserHeaderButton` 量好写进来），小窗朝它收、从它长出来。只给动画用，不发通知。
+    var globeFrame: CGRect = .zero
+
+    /// 用户动了小窗（拖它）：从头计时。
+    func noteUserActivity() {
+        restartIdleCountdown()
+    }
+
+    private func restartIdleCountdown() {
+        idleTask?.cancel()
+        idleTask = nil
+        guard let state, state.mode == .thumbnail else { return }
+        let delay = Self.idleCollapseDelay
+        idleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.collapseAfterIdle()
+        }
+    }
+
+    private func collapseAfterIdle() {
+        guard var current = state, current.mode == .thumbnail else { return }
+        if current.isWorking || WebBrowserTool.shared.takeoverController != nil {
+            restartIdleCountdown()
+            return
+        }
+        current.mode = .dot
+        state = current
     }
 
     /// 模型开始一步浏览器调用：没有小窗就开一个（缩略图），有就只换文字。
@@ -101,12 +139,11 @@ final class BrowserLiveWindow: ObservableObject {
         state = current
     }
 
-    /// 回答结束：缩成小圆点（用户定）。
+    /// 回答结束：原来马上缩成小圆点；第 274 条起不缩，开着的小窗 1 分钟没人动再自己收（`restartIdleCountdown`）。
     func answerDidFinish(sessionID: UUID) {
         guard var current = state, current.sessionID == sessionID else { return }
         current.isWorking = false
         current.answerRunning = false
-        current.mode = .dot
         state = current
     }
 

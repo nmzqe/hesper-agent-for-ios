@@ -148,7 +148,11 @@ struct ChatView: View {
                     }
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { messageViewportWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                // 第 296 条：小部件卡片按聊天区实际宽度算（`JavaScriptSandbox.chatCardWidth`），先记下再触发重画。
+                JavaScriptSandbox.measuredChatWidth = width
+                messageViewportWidth = width
+            }
             .task(id: preparationKey) { await prepareSelectedConversation() }
             .onChange(of: shouldRenderConversationContent, initial: true) { _, active in
                 conversationPresentation.activity.setActive(active)
@@ -1957,14 +1961,17 @@ struct BrowserFloatingWindow: View {
                     thumbnail(state)
                         .gesture(drag(in: area, size: Self.thumbnailSize))
                         .offset(x: point.x - Self.thumbnailSize.width / 2, y: point.y - Self.thumbnailSize.height / 2)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .scale(
+                            scale: 0.12,
+                            anchor: Self.globeAnchor(globe: live.globeFrame, area: proxy.frame(in: .global), size: Self.thumbnailSize)
+                        ).combined(with: .opacity))
                 case .dot:
                     // 第 62 条：缩小后不再浮在列表右边（会盖住用户气泡和行尾的箭头），改成标题栏里的地球按钮（`BrowserHeaderButton`）。
                     EmptyView()
                 }
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: live.state?.mode)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: live.state?.mode)
         .alert(isAnswering ? "关掉浏览器会让 AI 停下这次回答，确定吗？" : "关掉浏览器？", isPresented: $isConfirmingClose) {
             Button("关掉", role: .destructive) { onClose() }
             Button("取消", role: .cancel) {}
@@ -1985,6 +1992,16 @@ struct BrowserFloatingWindow: View {
                 y: min(max(point.y, size.height / 2 + margin), max(size.height / 2 + margin, area.height - size.height / 2 - margin)))
     }
 
+    /// 第 274 条：小窗收起 / 展开时的缩放中心。缩放按小窗"没挪之前"的那块地方算（GeometryReader 左上角 136×196，
+    /// 小窗是用 offset 挪到右上角的），原来写 `.trailing` 就是那块地方的右边中点，所以收起时整个往左飘（iPad 上飘了一百多点）。
+    /// 这里把标题栏地球按钮的中心换算到那块地方里，小窗就朝地球缩进去、从地球长出来；没量到地球（还没排版）就用右上角标题栏那一带。
+    static func globeAnchor(globe: CGRect, area: CGRect, size: CGSize) -> UnitPoint {
+        let target = globe.width > 0 && globe.height > 0
+            ? CGPoint(x: globe.midX - area.minX, y: globe.midY - area.minY)
+            : CGPoint(x: area.width - 40, y: -24)
+        return UnitPoint(x: target.x / size.width, y: target.y / size.height)
+    }
+
     /// 松手后要记住的位移：先把位置收进屏幕里，再反算成相对默认位置的位移，下次不会从屏幕外开始。
     static func settledOffset(in area: CGSize, size: CGSize, offset: CGSize) -> CGSize {
         let inside = clamped(center(in: area, size: size, offset: offset), in: area, size: size)
@@ -2000,6 +2017,7 @@ struct BrowserFloatingWindow: View {
             .onEnded { value in
                 dragging = .zero
                 dragged = Self.settledOffset(in: area, size: size, offset: dragged + value.translation)
+                live.noteUserActivity()
             }
     }
 
@@ -2143,6 +2161,8 @@ struct BrowserHeaderButton: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // 第 274 条：记下自己在屏幕上的位置，小窗朝这里收、从这里长出来。
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { live.globeFrame = $0 }
             .accessibilityLabel(state?.mode == .thumbnail ? "收起浏览器小窗" : "展开浏览器小窗")
         }
     }

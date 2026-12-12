@@ -8,6 +8,13 @@ private struct ReasoningPrimaryOption: Identifiable {
     var id: String { value }
 }
 
+/// 第 297 条：思考强度页刚点的那个选项（哪一个控件、点的值、点的时候这一页的旧状态），见 `ParameterControl.reasoningPick`。
+private struct ReasoningPick: Equatable {
+    let control: String
+    let value: String
+    let basis: String
+}
+
 /// 第 245 条（11-22 用户："思考强度不应该放到这个啥里面"）：思考强度在对话设置里单独一页，"生成参数"页只放温度这类。
 enum ParameterGroupScope {
     /// 温度、Top P、最大输出长度这类（不含思考强度）。
@@ -22,6 +29,8 @@ struct ParameterControlGroup: View {
     /// 第 111 条：高级设置"参数"怎么定（只管温度这类）；手动指定不看探测结果、每个都能开。思考强度不受它影响。
     var probeMode: CapabilityProbeMode = .automatic
     var scope: ParameterGroupScope = .generation
+    /// 第 285 条：思考强度"强制"的开关那行（只有 Anthropic Messages 格式有）选了哪种写法。
+    var onForcedSwitchChange: ((APIConfiguration, ReasoningRequestStrategy) -> Void)? = nil
     let onModeChange: (APIConfiguration, ModelParameter, ParameterOverride) -> Void
 
     private var visibleParameters: [ModelParameter] {
@@ -70,7 +79,10 @@ struct ParameterControlGroup: View {
                 parameter: parameter,
                 capability: capability(for: parameter),
                 featureCapability: featureCapability,
-                showsProbeState: probeMode == .automatic
+                showsProbeState: probeMode == .automatic,
+                onForcedSwitchChange: onForcedSwitchChange.map { change in
+                    { strategy in change(configuration, strategy) }
+                }
             ) { mode in
                 onModeChange(configuration, parameter, mode)
             }
@@ -116,7 +128,7 @@ struct ParameterControlGroup: View {
     }
 
     /// 第 245 条：对话设置首屏"思考强度"磁贴那行小字（现在是哪一档）和亮不亮（开着思考才亮）。
-    /// 判断和下面 `ParameterControl` 里的分段选择一致：开关类看是不是关了，只能思考的看是自动还是手选了某档。
+    /// 判断和下面 `ParameterControl` 里的选择一致：开关类看是不是关了（第 293 条起叫"不思考"），只能思考的看是自动还是手选了某档。
     static func reasoningSummary(configuration: APIConfiguration, parameterSupport: ModelParameterSupport) -> (title: String, isOn: Bool) {
         let feature = featureCapability(configuration: configuration, parameterSupport: parameterSupport)
         let normalized = configuration.providerCompatibleConfiguration
@@ -129,10 +141,10 @@ struct ParameterControlGroup: View {
         switch feature.reasoningControlKind {
         case .toggle:
             let isOff = override == .off || current == ReasoningEffort.none
-            return (isOff ? "关闭" : "开启", !isOff)
+            return (isOff ? ReasoningEffort.none.title : ReasoningEffort.on.title, !isOff)
         case .toggleWithEffort:
             let isOff = override == .off || current == ReasoningEffort.none
-            return (isOff ? "关闭" : (namedLevel?.title ?? "开启"), !isOff)
+            return (isOff ? ReasoningEffort.none.title : (namedLevel?.title ?? ReasoningEffort.on.title), !isOff)
         case .thinkingOnly:
             if let forced = forcedSummary(override: override, configuration: normalized, feature: feature) {
                 return forced
@@ -168,9 +180,15 @@ struct ParameterControl: View {
     let featureCapability: ModelFeatureCapability
     /// 手动指定时不探测，说明前面不写"未探测 / 支持"（第 111 条）。
     var showsProbeState = true
+    var onForcedSwitchChange: ((ReasoningRequestStrategy) -> Void)? = nil
     let onModeChange: (ParameterOverride) -> Void
 
     @State private var draftText: String?
+    /// 第 297 条（11-29 用户："这个 思考强度 从自动改成强制 总是会卡一下""会先回去一下 然后才变成正确的"）：刚点的那个选项。
+    /// 点完 SwiftUI 马上从绑定里读一次当前值，可这一页带着的还是上次画时的旧状态（`capability`、`featureCapability` 是画的时候传进来的），
+    /// 读到旧值就把分段 / 菜单改回去，等整页重画完才变对。记下点的值和点的时候的旧状态：旧状态还没换（还没重画）就先显示点的值；
+    /// 重画后旧状态变了就不再用它，照真的值显示。只包读旧状态的那几个（思考模式分段、开关类的强度菜单、强制的开关）。
+    @State private var reasoningPick: ReasoningPick?
     @State private var isShowingReasoningProbeHelp = false
     @FocusState private var isTextFieldFocused: Bool
 
@@ -355,25 +373,19 @@ struct ParameterControl: View {
     private var reasoningControl: some View {
         Group {
             switch featureCapability.reasoningControlKind {
+            // 第 293 条（11-29 用户："其他的思考也这么做 就是强度改成 不思考 /乱七八糟的字段 都类似于ant当前的思考字段选择格式"、"行"）：
+            // 能关思考的模型不再是 [关闭 | 开启] 再选等级，并成一行"强度"菜单：不思考 / 默认 / 各档（只有开关的：不思考 / 开启）。
             case .toggle:
-                reasoningPrimaryPicker(options: [
-                    ReasoningPrimaryOption(value: "off", title: "关闭"),
-                    ReasoningPrimaryOption(value: "on", title: "开启")
+                reasoningMenuRow(selection: showingPick("primary", reasoningPrimaryBinding), options: [
+                    ReasoningPrimaryOption(value: "off", title: ReasoningEffort.none.title),
+                    ReasoningPrimaryOption(value: "on", title: ReasoningEffort.on.title)
                 ])
             case .toggleWithEffort:
-                VStack(alignment: .leading, spacing: 10) {
-                    reasoningPrimaryPicker(options: [
-                        ReasoningPrimaryOption(value: "off", title: "关闭"),
-                        ReasoningPrimaryOption(value: "on", title: "开启")
-                    ])
-                    if reasoningPrimarySelection == "on" {
-                        reasoningLevelPicker(
-                            title: "开启时的等级",
-                            emptyMessage: "当前没有已确认支持的思考档位",
-                            includesDefault: true
-                        )
-                    }
-                }
+                reasoningMenuRow(selection: showingPick("toggleWithEffort", toggleWithEffortBinding), options:
+                    [ReasoningPrimaryOption(value: "off", title: ReasoningEffort.none.title),
+                     ReasoningPrimaryOption(value: preferredReasoningEnableEffort.rawValue, title: "默认")]
+                    + supportedReasoningLevels.map { ReasoningPrimaryOption(value: $0.rawValue, title: $0.title) }
+                )
             case .thinkingOnly:
                 // 第 269 条：自动 / 手动 / 强制（11-27 用户定）。
                 VStack(alignment: .leading, spacing: 10) {
@@ -383,11 +395,16 @@ struct ParameterControl: View {
                         ReasoningPrimaryOption(value: "forced", title: "强制")
                     ])
                     if reasoningPrimarySelection == "manual" {
-                        reasoningLevelPicker(
-                            title: "手动选择等级",
-                            emptyMessage: "当前没有已确认可选的思考档位",
-                            includesDefault: false
-                        )
+                        // 第 293 条：手动选档也是"强度"一行菜单，选项写接口原词（只列探测确认能用的）。
+                        if supportedReasoningLevels.isEmpty {
+                            Label("当前没有已确认可选的思考档位", systemImage: "exclamationmark.circle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            reasoningMenuRow(selection: reasoningLevelBinding, options: supportedReasoningLevels.map {
+                                ReasoningPrimaryOption(value: $0.rawValue, title: $0.title)
+                            })
+                        }
                     } else if reasoningPrimarySelection == "forced" {
                         forcedReasoningControls
                     }
@@ -437,6 +454,35 @@ struct ParameterControl: View {
         }
     }
 
+    /// 第 285 条：Anthropic Messages 格式"强制"时用哪种开关写法（"开" / "自适应"）。
+    private var forcedSwitchBinding: Binding<ReasoningRequestStrategy> {
+        Binding {
+            ReasoningRequestResolver.forcedSwitch(feature: featureCapability)
+        } set: { strategy in
+            onForcedSwitchChange?(strategy)
+        }
+    }
+
+    /// 第 285 条：强制时实际用的写法（开关那行选的，或者这种格式唯一的那种），强度那行按它打勾。
+    private var forcedReasoningStrategy: ReasoningRequestStrategy? {
+        ReasoningRequestResolver.forcedStrategy(
+            for: configuration.providerCompatibleConfiguration,
+            feature: featureCapability
+        )
+    }
+
+    /// 探测（或内置表）确认能用的选项后面加个勾（11-28 用户同意："能用的选项旁边打个勾"）。
+    private func forcedOptionTitle(_ title: String, confirmed: Bool) -> String {
+        confirmed ? "\(title) ✓" : title
+    }
+
+    private func forcedLevelTitle(_ effort: ReasoningEffort) -> String {
+        let confirmed = forcedReasoningStrategy.map {
+            featureCapability.isReasoningEffortConfirmed(effort, strategy: $0)
+        } ?? false
+        return forcedOptionTitle(effort.title, confirmed: confirmed)
+    }
+
     @ViewBuilder
     private var forcedReasoningControls: some View {
         let levels = forcedReasoningLevels
@@ -445,22 +491,31 @@ struct ParameterControl: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else {
-            if levels.count > 4 {
-                Picker("强制的档位", selection: forcedLevelBinding) {
-                    ForEach(levels) { effort in
-                        Text(effort.title).tag(effort.rawValue)
+            // 11-29 用户（"两个都改成子界面的 就是 两个选项 点击展开更多的选项"、"可以做吧"）："开关""强度"两行一个样：
+            // 左边名字、右边当前选的，点一下弹出全部选项（原来开关是左右分段、强度少于 5 档也是分段）；"实际发送"那行去掉（"不要展示请求头"）。
+            if ReasoningRequestResolver.offersForcedSwitch(configuration.providerCompatibleConfiguration) {
+                HStack(spacing: 12) {
+                    Text("开关")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("开关", selection: showingPick("forcedSwitch", forcedSwitchBinding)) {
+                        ForEach(ReasoningRequestResolver.forcedSwitches, id: \.self) { strategy in
+                            Text(forcedOptionTitle(
+                                ReasoningRequestResolver.forcedSwitchTitle(strategy),
+                                confirmed: featureCapability.isReasoningStrategyConfirmed(strategy)
+                            ))
+                            .tag(strategy)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
-            } else {
-                Picker("强制的档位", selection: forcedLevelBinding) {
-                    ForEach(levels) { effort in
-                        Text(effort.title).tag(effort.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
             }
-            Label("不看探测结果，选哪档就发哪档；模型不支持时请求会报错。", systemImage: "exclamationmark.triangle")
+            reasoningMenuRow(selection: forcedLevelBinding, options: levels.map {
+                ReasoningPrimaryOption(value: $0.rawValue, title: forcedLevelTitle($0))
+            })
+            Label("不看探测结果，选哪档就发哪档；模型不支持时请求会报错。打勾的是探测确认能用的。", systemImage: "exclamationmark.triangle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -581,7 +636,7 @@ struct ParameterControl: View {
     }
 
     private func reasoningPrimaryPicker(options: [ReasoningPrimaryOption]) -> some View {
-        Picker("思考模式", selection: reasoningPrimaryBinding) {
+        Picker("思考模式", selection: showingPick("primary", reasoningPrimaryBinding)) {
             ForEach(options) { option in
                 Text(option.title).tag(option.value)
             }
@@ -589,36 +644,64 @@ struct ParameterControl: View {
         .pickerStyle(.segmented)
     }
 
-    @ViewBuilder
-    private func reasoningLevelPicker(
-        title: String,
-        emptyMessage: String,
-        includesDefault: Bool
-    ) -> some View {
-        if supportedReasoningLevels.isEmpty {
-            Label(emptyMessage, systemImage: "exclamationmark.circle")
-                .font(.caption)
+    /// 第 293 条：选思考档位统一用这一行（和第 285 条"强制"那两行一个样）：左边"强度"，右边当前选的，点一下弹出全部选项。
+    private func reasoningMenuRow(selection: Binding<String>, options: [ReasoningPrimaryOption]) -> some View {
+        HStack(spacing: 12) {
+            Text("强度")
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
-        } else if supportedReasoningLevels.count > 4 {
-            Picker(title, selection: reasoningLevelBinding) {
-                if includesDefault {
-                    Text("默认").tag(preferredReasoningEnableEffort.rawValue)
-                }
-                ForEach(supportedReasoningLevels) { effort in
-                    Text(effort.title).tag(effort.rawValue)
+            Spacer()
+            Picker("强度", selection: selection) {
+                ForEach(options) { option in
+                    Text(option.title).tag(option.value)
                 }
             }
+            .labelsHidden()
             .pickerStyle(.menu)
-        } else {
-            Picker(title, selection: reasoningLevelBinding) {
-                if includesDefault {
-                    Text("默认").tag(preferredReasoningEnableEffort.rawValue)
-                }
-                ForEach(supportedReasoningLevels) { effort in
-                    Text(effort.title).tag(effort.rawValue)
-                }
+        }
+    }
+
+    /// 第 297 条：点的时候这一页带着的旧状态；重画后它一变，刚点的就不再用。
+    private var reasoningPickBasis: String {
+        "\(capability.override.rawValue)|\(featureCapability.forcedReasoningSwitch?.rawValue ?? "-")|\(featureCapability.reasoningControlKind)"
+    }
+
+    /// 第 297 条：包一层，点了先显示点的值（见 `reasoningPick`）。
+    private func showingPick(_ control: String, _ binding: Binding<String>) -> Binding<String> {
+        Binding {
+            if let pick = reasoningPick, pick.control == control, pick.basis == reasoningPickBasis {
+                return pick.value
             }
-            .pickerStyle(.segmented)
+            return binding.wrappedValue
+        } set: { value in
+            reasoningPick = ReasoningPick(control: control, value: value, basis: reasoningPickBasis)
+            binding.wrappedValue = value
+        }
+    }
+
+    private func showingPick(_ control: String, _ binding: Binding<ReasoningRequestStrategy>) -> Binding<ReasoningRequestStrategy> {
+        let raw = showingPick(control, Binding<String> {
+            binding.wrappedValue.rawValue
+        } set: { value in
+            if let strategy = ReasoningRequestStrategy(rawValue: value) { binding.wrappedValue = strategy }
+        })
+        return Binding {
+            ReasoningRequestStrategy(rawValue: raw.wrappedValue) ?? binding.wrappedValue
+        } set: { strategy in
+            raw.wrappedValue = strategy.rawValue
+        }
+    }
+
+    /// 第 293 条：能关思考、又有档位的模型，"强度"菜单里"不思考"是关，其余（默认、各档）是开着用这一档。
+    private var toggleWithEffortBinding: Binding<String> {
+        Binding {
+            reasoningPrimarySelection == "off" ? "off" : reasoningLevelBinding.wrappedValue
+        } set: { value in
+            if value == "off" {
+                reasoningPrimaryBinding.wrappedValue = "off"
+            } else {
+                reasoningLevelBinding.wrappedValue = value
+            }
         }
     }
 

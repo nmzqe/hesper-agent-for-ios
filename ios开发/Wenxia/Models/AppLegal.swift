@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// 第 115 条（2026-10-30 用户："直接开机的时候做一个协议阅读得了"）：第一次打开 App 先读《用户协议》《隐私政策》，勾选并点同意才建主界面；
 /// 设置 → 隐私与协议里能撤回。存的是同意过的版本号：政策有实质变化时把 `currentVersion` 加一，所有人重新同意一次。
@@ -239,5 +240,35 @@ struct ReleaseChangelog {
         }
         close()
         self.entries = entries
+    }
+}
+
+/// 第 273 条（11-28，1.7 起 iPhone、iPad 同一个 App；用户："改成ipad"）：给人看的字里写"手机"的地方，在 iPad 上换成"iPad"，
+/// 中文和 iPad 之间留一个空格（"这台手机上" → "这台 iPad 上"）。iPhone 上原样不动。发给模型的提示、协议原文不走这里。
+@MainActor
+enum DeviceWording {
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    static func local(_ text: String) -> String {
+        isPad ? padText(text) : text
+    }
+
+    /// 换字本身（不看设备，回归里直接测）。
+    nonisolated static func padText(_ text: String) -> String {
+        func isHan(_ c: Character?) -> Bool {
+            guard let v = c?.unicodeScalars.first?.value else { return false }
+            return (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v)
+        }
+        var out = ""
+        var rest = Substring(text)
+        while let r = rest.range(of: "手机") {
+            out += rest[..<r.lowerBound]
+            if isHan(out.last) { out += " " }
+            out += "iPad"
+            rest = rest[r.upperBound...]
+            if isHan(rest.first) { out += " " }
+        }
+        out += rest
+        return out
     }
 }

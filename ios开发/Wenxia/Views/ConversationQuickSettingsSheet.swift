@@ -96,6 +96,7 @@ struct ConversationQuickSettingsSheet: View {
                 // 第 213 条：从二级页返回首屏时 onAppear 会再来一次；这些只在打开对话设置时做一次（和原来一样）。
                 guard !didAppear else { return }
                 didAppear = true
+                StallRecorder.mark("打开对话设置")
                 store.reloadPersistentMemories()
                 store.ensureParameterProbe(for: store.currentConversationConfiguration)
                 store.ensureImageInputProbe(for: store.currentConversationConfiguration)
@@ -656,7 +657,10 @@ struct ConversationQuickSettingsSheet: View {
                     configuration: conversationConfigurationBinding,
                     parameterSupport: store.parameterSupport,
                     probeMode: parameterProbeMode,
-                    scope: .reasoning
+                    scope: .reasoning,
+                    onForcedSwitchChange: { configuration, strategy in
+                        store.setForcedReasoningSwitch(strategy, for: configuration)
+                    }
                 ) { configuration, parameter, override in
                     store.setParameterOverride(override, for: configuration, parameter: parameter)
                 }
@@ -906,14 +910,26 @@ struct ConversationQuickSettingsSheet: View {
             if !nativeWebSearchProbeResults.isEmpty {
                 Section("各格式检测结果") {
                     ForEach(nativeWebSearchProbeResults) { strategy in
-                        LabeledContent(strategy.title) {
-                            let presentation = nativeWebSearchRecord
-                                .state(strategy)
-                                .presentation(acceptedTitle: "接口接受，未确认联网")
-                            Label(presentation.title, systemImage: presentation.systemImage)
-                                .font(.caption)
-                                .foregroundStyle(presentation.tint)
+                        let presentation = nativeWebSearchRecord
+                            .state(strategy)
+                            .presentation(acceptedTitle: "接口接受，未确认联网")
+                        // 第 258 条（11-24 用户截图"每行很高、大片空白"，11-27 模拟器复现）：原来是 LabeledContent 里放 Label，
+                        // 每行被撑得很高、状态前的图标也不显示（图标名写错，见 ChatProbeStatusViews）。
+                        // 11-28 第二次改：第一次改成"名字在左、Label 在右（fixedSize）"，行照样很高、状态字还不见了。单独写小程序
+                        // 照这页结构试了五种（tests/results/20261127-1.7-256-258/258-exp-*.png）：毛病出在表单行右边放系统 Label，
+                        // 不用 Label、图标和字自己摆就正常。现在和上面"选一种格式"一个样子：名字一行（长了折行），下面一行小字写状态。
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(strategy.title)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 4) {
+                                Image(systemName: presentation.systemImage)
+                                Text(presentation.title)
+                            }
+                            .font(.caption)
+                            .foregroundStyle(presentation.tint)
                         }
+                        .padding(.vertical, 2)
                     }
                 }
             }

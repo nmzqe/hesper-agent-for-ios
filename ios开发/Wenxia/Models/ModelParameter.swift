@@ -79,13 +79,15 @@ enum ReasoningEffort: String, Codable, CaseIterable, Identifiable, Sendable {
     case xhigh
     case max
     case ultra
+    /// 第 285 条（11-28 用户："加一个强度 叫extra"）：原样发 "extra"。
+    case extra
 
     var id: String { rawValue }
 
     /// 第 269 条（11-27 用户："还有思考改成英文"）：档位用接口里的英文名；关闭 / 开启 / 自动是开关，照旧中文。
     var title: String {
         switch self {
-        case .none: return "关闭"
+        case .none: return "不思考"  // 第 293 条：关掉思考那一项统一叫"不思考"（原来"关闭"）
         case .on: return "开启"
         case .auto: return "自动"
         case .minimal: return "minimal"
@@ -95,6 +97,7 @@ enum ReasoningEffort: String, Codable, CaseIterable, Identifiable, Sendable {
         case .xhigh: return "xhigh"
         case .max: return "max"
         case .ultra: return "ultra"
+        case .extra: return "extra"
         }
     }
 
@@ -102,7 +105,7 @@ enum ReasoningEffort: String, Codable, CaseIterable, Identifiable, Sendable {
     /// `auto` 是自动模式；它们都不应混进等级列表。
     var isNamedReasoningLevel: Bool {
         switch self {
-        case .minimal, .low, .medium, .high, .xhigh, .max, .ultra:
+        case .minimal, .low, .medium, .high, .xhigh, .max, .ultra, .extra:
             return true
         case .none, .on, .auto:
             return false

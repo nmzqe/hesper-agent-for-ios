@@ -193,11 +193,20 @@ final class JavaScriptSandbox: NSObject {
 
     /// 聊天里小部件卡片能用的宽度（第 78 条⑤，10-24 用户："先修一下这个svg不能自适应的问题"）：回答左右各留 22、卡片再缩进 8。
     /// 原来写死 340：宽屏手机用不满，窄屏手机放不下。工具出画面时页面按这个宽度建，卡片最宽也是它。
-    static let chatCardSideInsets: CGFloat = 52
+    ///
+    /// 第 296 条（11-29 做 iPad 截图时发现小窗右边被切；用户："既然都是实际测量 那为什么还有这个裁剪的问题"、"行"）：
+    /// 原来按"整个窗口宽 − 52"算。iPhone 竖屏窗口就是聊天区，碰巧放得下；iPad 回答正文最宽 760、左栏开着时聊天区更窄，
+    /// 卡片按窗口算（1032 − 52 = 980）比正文宽，右边被切。改成按聊天区实际宽度（`ChatView` 量到的消息列表宽，记在 `measuredChatWidth`）：
+    /// 卡片最宽 = 回答正文宽（`MessageBubble.assistantBodyWidth`，和文字排版同一个式子）− 8。
+    /// iPhone 竖屏和原来一样（390 → 338、402 → 350、430 → 378、440 → 388）；还没量到时照旧按窗口宽。
+    static let chatCardIndent: CGFloat = 8
+    /// 第 296 条：聊天区实际宽度（`ChatView` 的 `onGeometryChange` 写进来）；0 = 还没量到。
+    static var measuredChatWidth: CGFloat = 0
 
-    static func chatCardWidth(windowWidth: CGFloat? = nil) -> CGFloat {
-        let window = windowWidth ?? hostWindow()?.bounds.width ?? 390
-        return max(minWidth, (window - chatCardSideInsets).rounded(.down))
+    static func chatCardWidth(chatWidth: CGFloat? = nil) -> CGFloat {
+        let chat = chatWidth ?? (measuredChatWidth > 0 ? measuredChatWidth : hostWindow()?.bounds.width ?? 390)
+        let body = MessageBubble.assistantBodyWidth(rowWidth: chat - MessageBubble.rowSideMargin * 2, showsAvatar: false)
+        return max(minWidth, (body - chatCardIndent).rounded(.down))
     }
 
     /// 被压窄的 SVG 等比缩小（第 78 条⑤）：页面样式里 SVG 最宽是 100%，可模型常写 width="600" height="400"、不写 viewBox——

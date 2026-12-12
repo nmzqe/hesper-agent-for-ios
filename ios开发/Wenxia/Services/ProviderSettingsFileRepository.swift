@@ -74,6 +74,12 @@ final class ProviderSettingsFileRepository {
         /// 可选：第 116、117 条以前没有，读出来为空时用默认（询问）。
         var remindersPermission: ToolPermissionLevel?
         var alarmsPermission: ToolPermissionLevel?
+        /// 可选：第 256 条（11-27 修）：网页下载、网页上传两项权限和浏览器搜索引擎（第 184、186 条加的）原来没写进来，
+        /// 重开 App 回到默认；旧的 settings.json 没有，读出来为空时用默认（询问、询问、必应）。
+        /// 搜索引擎存原始字符串：以后加了新的搜索引擎、旧版本读到认不出的名字时按必应，不让整份设置读不出来。
+        var webDownloadPermission: ToolPermissionLevel?
+        var webUploadPermission: ToolPermissionLevel?
+        var browserSearchEngine: String?
         var browserSkippedAskCategories: [BrowserActionCategory]?
         /// 可选：确认过"始终"的工具组（第 68 条）；旧的 settings.json 没有，读出来为空（设成"始终"的第一次用先问）。
         var confirmedAlwaysToolGroups: [AdvancedTools.PermissionGroup]?
@@ -114,6 +120,9 @@ final class ProviderSettingsFileRepository {
             userFilesPermission = settings.userFilesPermission
             remindersPermission = settings.remindersPermission
             alarmsPermission = settings.alarmsPermission
+            webDownloadPermission = settings.webDownloadPermission
+            webUploadPermission = settings.webUploadPermission
+            browserSearchEngine = settings.browserSearchEngine.rawValue
             allConversationFilesAccessible = settings.allConversationFilesAccessible
             browserSkippedAskCategories = settings.browserSkippedAskCategories.sorted { $0.rawValue < $1.rawValue }
             confirmedAlwaysToolGroups = settings.confirmedAlwaysToolGroups.sorted { $0.rawValue < $1.rawValue }
@@ -153,6 +162,7 @@ final class ProviderSettingsFileRepository {
                 webSearchProbeMode: webSearchProbeMode ?? .automatic,
                 browserPermission: browserPermission ?? .ask,
                 browserSkippedAskCategories: Set(browserSkippedAskCategories ?? []),
+                browserSearchEngine: browserSearchEngine.flatMap(BrowserSearchEngine.init(rawValue:)) ?? .bing,
                 javaScriptPermission: javaScriptPermission ?? .always,
                 conversationSearchPermission: conversationSearchPermission ?? .always,
                 userFilesPermission: userFilesPermission ?? .ask,
@@ -160,6 +170,8 @@ final class ProviderSettingsFileRepository {
                 fileWritePermission: fileWritePermission ?? .ask,
                 remindersPermission: remindersPermission ?? .ask,
                 alarmsPermission: alarmsPermission ?? .ask,
+                webDownloadPermission: webDownloadPermission ?? .ask,
+                webUploadPermission: webUploadPermission ?? .ask,
                 allConversationFilesAccessible: allConversationFilesAccessible ?? false,
                 confirmedAlwaysToolGroups: Set(confirmedAlwaysToolGroups ?? []),
                 fullAgentPermission: fullAgentPermission ?? false,
@@ -494,9 +506,7 @@ final class ProviderSettingsFileRepository {
             return .success(
                 ProviderSettingsRepositorySnapshot(
                     settings: settings,
-                    favoriteFolders: favoriteFolders.isEmpty
-                        ? [FavoriteFolder(name: "默认收藏夹")]
-                        : favoriteFolders,
+                    favoriteFolders: FavoriteFolder.withDefaultFavorite(favoriteFolders),
                     parameterSupport: parameterSupport,
                     warningMessage: warnings.isEmpty ? nil : warnings.joined(separator: "\n\n")
                 )
@@ -750,13 +760,21 @@ final class ProviderSettingsFileRepository {
         return saveResult(succeeded: saveSucceeded, warnings: warnings)
     }
 
-    func saveParameterSupport(_ support: ModelParameterSupport) -> ProviderSettingsRepositorySaveResult {
+    /// 第 284 条（11-29 用户："claude格式的开/自适应 那个按钮动画有问题 还卡顿"）：`onlyModel` 给了就只存这一个模型的能力文件
+    /// （点"开 / 自适应"、点强度只改了它），不再把所有模型的文件都编码、校验、读出来比一遍；也不清理已删模型的旧文件，那个留给全存。
+    func saveParameterSupport(
+        _ support: ModelParameterSupport,
+        onlyModel: ModelKey? = nil
+    ) -> ProviderSettingsRepositorySaveResult {
         var warnings: [String] = []
         var saveSucceeded = true
 
         do {
             let directories = try storageDirectories()
             for provider in committedProviders.values {
+                if let onlyModel, provider.supplier.providerID != onlyModel.configID {
+                    continue
+                }
                 // 供应商目录中只要存在需要保护的未来/不可读公共结构，就不再
                 // 向该目录写入派生能力文件；读取到的原文件全部保持原样。
                 guard !protectedProviderIDs.contains(provider.supplier.providerID) else {
@@ -770,6 +788,10 @@ final class ProviderSettingsFileRepository {
 
                 for modelID in provider.supplier.orderedModelIDs {
                     guard let model = provider.models[modelID] else {
+                        continue
+                    }
+                    if let onlyModel,
+                       model.modelName.trimmingCharacters(in: .whitespacesAndNewlines) != onlyModel.model {
                         continue
                     }
                     let slice = support.storageSlice(
@@ -821,6 +843,9 @@ final class ProviderSettingsFileRepository {
                     }
                 }
 
+                guard onlyModel == nil else {
+                    continue
+                }
                 for fileURL in try jsonFiles(in: providerDirectories.capabilities) {
                     guard let modelID = UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent),
                           !validModelIDs.contains(modelID),

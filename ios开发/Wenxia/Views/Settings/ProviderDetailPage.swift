@@ -15,6 +15,8 @@ struct ProviderDetailPage: View {
     @State private var isShowingMemoryModeSelection = false
     @State private var draftSaveMessage: String?
     @State private var isConfirmingDelete = false
+    /// 第 276 条：进来时的原样，顶上"取消"照它退回。
+    @State private var entrySnapshot: ConfigurationEditSnapshot?
     // 第 225 条"测试模型"：结果只在配置没再改过时显示（快照 + Key 对得上）。
     @State private var modelTestTask: Task<Void, Never>?
     @State private var modelTestGeneration = UUID()
@@ -367,33 +369,18 @@ struct ProviderDetailPage: View {
                 }
 
                 // 第 225 条：最下面的"管理 / 删除模型配置"改成两个按钮：删除（先确认）| 保存。
-                // 没填完的草稿是"保存草稿"，填完了是"保存"；右上角的"保存"去掉。
-                HStack(spacing: 12) {
-                    Button {
-                        isConfirmingDelete = true
-                    } label: {
-                        Text("删除")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        saveAndLeave()
-                    } label: {
-                        Text(saveButtonTitle)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color(.systemBackground))
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .background(Color.accentColor, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isFetchingModels || isRefreshingExistingModels)
+                // 第 276 条（11-28 用户："也是吧保存 取消放到最顶上 就相当于一个栏了"）："保存"挪到顶上一栏，最下面只留"删除"。
+                Button {
+                    isConfirmingDelete = true
+                } label: {
+                    Text("删除")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
                 .padding(.top, 4)
             }
             .padding(.horizontal, 18)
@@ -405,7 +392,16 @@ struct ProviderDetailPage: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(isDraft ? "新建配置" : "编辑配置")
         .navigationBarTitleDisplayMode(.inline)
+        // 第 276 条：顶上一栏左"取消"（这次改的全部退回，含 API Key）、右"保存"（没填完叫"保存草稿"），返回箭头去掉。
+        .navigationBarBackButtonHidden(true)
         .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { cancelAndLeave() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button(saveButtonTitle) { saveAndLeave() }
+                    .disabled(isFetchingModels || isRefreshingExistingModels)
+            }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("完成") {
@@ -429,6 +425,12 @@ struct ProviderDetailPage: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(modelTestFailureDetails)
+        }
+        .onAppear {
+            // 第 276 条：只在第一次进来记（弹出选格式、选模型再回来不重记）。
+            if entrySnapshot == nil {
+                entrySnapshot = store.configurationEditSnapshot(for: configurationID)
+            }
         }
         .onDisappear {
             // A dismissed detail page must never receive a late model-list
@@ -626,7 +628,17 @@ struct ProviderDetailPage: View {
         isDraft && !store.isConfigurationDraftComplete(configurationID) ? "保存草稿" : "保存"
     }
 
-    /// 第 225 条：底部"保存 / 保存草稿"。正式配置改了就已经存好了，这里只是回到列表。
+    /// 第 276 条：顶上"取消"：这次进来以后改的全部退回（含 API Key），新建的不留，再回到列表。
+    private func cancelAndLeave() {
+        cancelModelFetch()
+        cancelModelTest()
+        if let entrySnapshot {
+            store.revertConfigurationEdits(to: entrySnapshot)
+        }
+        dismiss()
+    }
+
+    /// 第 225 条：底部"保存 / 保存草稿"（第 276 条挪到顶上一栏）。正式配置改了就已经存好了，这里只是回到列表。
     private func saveAndLeave() {
         cancelModelFetch()
         cancelModelTest()

@@ -329,11 +329,11 @@ struct AgentSettingsPage: View {
     /// 每组工具一句话说清它能碰到什么（原来挤在一大段说明里）。
     private static func note(for group: AdvancedTools.PermissionGroup) -> String {
         switch group {
-        case .javaScript: return "在手机上算数、画图，不联网"
+        case .javaScript: return DeviceWording.local("在手机上算数、画图，不联网")
         case .browser: return "会联网，会在网页上点按、填表"
         case .webDownload: return "把网页上的文件存进这个对话的文件夹"
         case .webUpload: return "把这个对话文件夹里的文件传到网页上"
-        case .conversationSearch: return "只读这台手机上的旧对话"
+        case .conversationSearch: return DeviceWording.local("只读这台手机上的旧对话")
         case .userFiles: return "发送的附件，每个对话问一次"
         case .fileRead: return "读 AI 生成/编辑的文件、别的对话的文件"
         case .fileWrite: return "在文件夹里写文件、改文件、删文件"

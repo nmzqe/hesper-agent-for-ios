@@ -20,7 +20,9 @@ enum AdvancedTools {
     static let disableLabel = "关闭" + displayName
     /// 点输入栏按钮弹出的面板里那段说明（2026-10-21 用户："打开新的标识后出现一个简短说明 然后给你俩选项 打开 关闭"）。
     /// 也兼做"网页内容会发给模型"的提醒，不另弹第一次使用说明。加了新本事（邮件）要在这里补一句。
-    static let panelSummary = "打开后，AI 可以在手机上运行代码、画图表和小部件，打开网页并在网页上点按（默认先问你；密码、付款、验证码永远由你自己输），在你登录过的网页邮箱里读信、发信（发送、转发、删除前先问你，邮件内容不保存），搜你以前的对话，读写这个对话的文件夹（你发的附件原文件会放进去，读、改、删前先问你），在系统“提醒事项”里查看、新建、修改、删除提醒，定闹钟（iOS 26 起；这两样每次动之前先问你）。网页、邮件、文件和提醒的内容会发给模型；AI 的回答照常存在聊天记录里。"
+    /// 第 273 条：iPad 上"在手机上"说成"在 iPad 上"。
+    @MainActor static var panelSummary: String { DeviceWording.local(panelSummaryText) }
+    private static let panelSummaryText = "打开后，AI 可以在手机上运行代码、画图表和小部件，打开网页并在网页上点按（默认先问你；密码、付款、验证码永远由你自己输），在你登录过的网页邮箱里读信、发信（发送、转发、删除前先问你，邮件内容不保存），搜你以前的对话，读写这个对话的文件夹（你发的附件原文件会放进去，读、改、删前先问你），在系统“提醒事项”里查看、新建、修改、删除提醒，定闹钟（iOS 26 起；这两样每次动之前先问你）。网页、邮件、文件和提醒的内容会发给模型；AI 的回答照常存在聊天记录里。"
     /// "完全权限"（第 255 条，11-24 用户："好就这样 就按照当前的ui做 就算b"）的字都在这里。
     /// "仍需询问"那几条要和代码里照旧弹的卡对得上：网页邮箱里发送 / 发往页面上的邮箱地址（`mustAsk`）、邮件里的链接（`.mailLink`）、
     /// 互联网网页跳进局域网（`.localRedirect`）和用过局域网网页后再动互联网网页（`ChatStore` 的局域网后再问）、
@@ -305,6 +307,7 @@ extension ToolDefinition {
         静态图和可交互两种都可以，由你按内容选：只是看一眼的图、公式推导、数据图表选 static；需要拖动、播放、点按才有意义的演示选 interactive。\
         只会自己动、不用操作的动画（像一段视频）也用 interactive：结果里 widget.video_ok 为 true，用户能在卡片下面导出成 mp4，你也能读文件技能后用 record_widget_video 录；\
         页面里有按钮、输入框、链接，或者登记了点按、拖动、按键事件，就算能交互，不能转视频。\
+        能用手指拖着转的图（地球仪、立体图形、3D 场景）方向要和手指一致：手指往右拖，离用户最近的那一面也往右走（像用手拨地球仪）；拖着平移时画面跟着手指走。拿不准正负号时，先算一下转角变大时最前面那个点往哪边移，再定是加还是减。\
         做循环动画尽量用 SVG（animate 写 dur 和 repeatCount="indefinite"）或 CSS 动画（写 animation-duration、infinite），App 能读出一个循环多长；用 JS 自己画的（requestAnimationFrame、canvas），在代码里写 window.wxLoopSeconds = 一圈的秒数，只播一遍的写 window.wxDurationSeconds = 总秒数，不写用户导出时只能自己选时长。\
         改已经做好的小部件（用户要改、补功能、修毛病）时，把 replaces 填成旧的那次调用的 call_id 或 tool_ref：这条回答里画的旧卡片会换成新的，聊天里不会叠两个；前面回答里已经给用户看过的留着不动，新版本出在这条回答里；不要为了小改动另做一个。\
         只改上一版的几处时不用整段重写：edit_of 填上一版那次调用的 call_id 或 tool_ref，edits 写要改的地方（old 是上一版原文，new 是改成什么），code 填空字符串；App 在上一版的 code 和 html 上替换后运行，没写的 display、title、大小、libraries 照上一版，旧卡片照上面 replaces 的规矩换。\
@@ -411,6 +414,14 @@ final class JSToolExecutor {
     nonisolated static let maxCodeCharacters = 60_000
     /// 结果和打印合起来最多 1 万字（第 54 条，10-22 用户定）。打印超了留开头和结尾（报错常在最后），没看全的模型自己去查。
     nonisolated static let maxResultCharacters = 10_000
+    /// 第 272 条：没截到图时自查的说法（自查只看排版，不看画出来的像素）。
+    nonisolated static let selfCheckWithoutPicture = "排版没发现问题；这次没截到图，画面上到底画出来没有没看到"
+
+    /// 工具结果里 self_check 那一项：有问题就列出来；没问题时，截到图说"没发现问题"，没截到图说只查了排版。
+    nonisolated static func selfCheckPayload(_ issues: [String], hasPicture: Bool) -> Any {
+        guard issues.isEmpty else { return issues }
+        return hasPicture ? "没发现问题" : selfCheckWithoutPicture
+    }
 
     private let sandbox = JavaScriptSandbox()
     /// keep_context 保留的变量只在同一个对话里延续；换了对话就清掉。
@@ -629,7 +640,10 @@ final class JSToolExecutor {
             }
             if let snapshotError = result.snapshotError { payload["snapshot_error"] = snapshotError }
             if let issues = result.selfCheck {
-                payload["self_check"] = issues.isEmpty ? "没发现问题" as Any : issues as Any
+                // 第 272 条（11-28 用户"12 你看着改吧"）：自查只看排版（溢出、字太小、画布太虚），不看画出来的像素。
+                // 没截到图时（App 在后台、等不到画面）原来照样说"没发现问题"，模型就当画面没事；手机上那次第一版打砖块画布全空就是这样。
+                // 没截到图时说清楚只查了排版、画面没看到。
+                payload["self_check"] = Self.selfCheckPayload(issues, hasPicture: result.snapshot != nil)
             }
             if result.ok {
                 var widget = JSWidgetStore.Widget(

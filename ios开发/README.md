@@ -1,5 +1,25 @@
 # Hesper iOS（开发版）
 
+> **2026-11-30 00:53 1.7（1）装机（手机 + iPad）**：第 297 条思考强度点"强制"不再先跳回去（`ParameterControl` 记住刚点的值）、改对话设置只存这一个对话（`ChatStore.persistChangedSession`）；第 296 条小窗卡片按聊天栏实际宽度算（`JavaScriptSandbox.chatCardWidth` / `measuredChatWidth`，iPhone 不变、iPad 不再被切）。两台六组全套，iOS 26 网页层偶发见 `tests/results/20261129-296-297-card-width-reasoning-pick/`。
+
+> **2026-11-29 21:59 1.7（1）装机（手机 + iPad）**：App 内更新日志 1.7 补全成 11 行（`Resources/Help/changelog.md`，也是商店"新增内容"原文；`tests/results/20261129-1.7-changelog/`）。
+
+> **2026-11-29 20:45 1.7（1）装机（手机 + iPad）**：第 293 条思考强度页选档都用 `ParameterControl.reasoningMenuRow`（一行"强度"菜单）：`.toggle` 不思考 / 开启，`.toggleWithEffort` 不思考 / 默认 / 各档（`toggleWithEffortBinding`），只能思考的"手动"、"强制"的强度也用它；去掉 `reasoningLevelPicker`；`ReasoningEffort.none.title` 改"不思考"（`tests/results/20261129-293-reasoning-menus/`）。已实施、待验收。
+
+> **2026-11-29 18:53 1.7（1）装机（手机 + iPad）**：第 292 条网页编辑框进元素清单、`type` 用 execCommand 像真打字那样插字（`WebBrowserTool.extractScript` / `actionScript`）；第 285 条"强制"两行改成 `.menu`、选项 enabled / adaptive、去掉"实际发送"（`ParameterControl.forcedReasoningControls`）；第 286 条 `SessionFoldMotion` / `SessionFoldContainer` 折叠动画、点分组只 `saveFavoriteFolders`（`tests/results/20261129-285-286-forced-menu-fold/`）。已实施、待验收。
+
+> **2026-11-29 17:28 1.7（1）装机（手机 + iPad）**：第 284 条点"开 / 自适应"、点强度只存这一个模型的能力文件（`ProviderSettingsFileRepository.saveParameterSupport(_:onlyModel:)`，`ChatStore+Probes` 两处）；第 286 条去掉侧栏"全部收起"小圆钮（`tests/results/20261129-284-286-switch-stutter/`）。已实施、待验收。
+
+> **2026-11-29 15:38 1.7（1）装机（手机 + iPad）**：第 286 条收藏夹照对话分组来、两整块能收起、一键全部收起、每行菜单改成放入 / 更换 / 移出（`SessionListView.swift` 的 `SessionSections.folderBlock`、`SessionBlockTitle`；`ChatStore.dropSessions(_:before:into:from:)`）；第 285 条思考强度"强制"Anthropic 格式拆成开关 + 强度、加 extra、探测先试开关（`ReasoningRequestResolver.forcedSwitch`、`ParameterProbeEngine.probeReasoningEffortLevels`）；第 283 条画图工具说明加拖动方向规矩。iOS 27 全套全过，iOS 26 只掉网页小部件两条（单独重跑过）。见 [RESULTS](tests/results/20261129-283-285-286-folders-forced/RESULTS.md)。
+
+> **2026-11-28 22:08 1.7（1）装机（手机 + iPad）**：第 282 条打开左边侧栏、用量统计第一下卡——侧栏先一屏、每帧补一批，关了留着、关着打字不跟着算，每行只在自己变了才重算；用量统计分帧出；开发版诊断开关加"卡顿记录"。iOS 27 全套全过，iOS 26 只剩网页层偶发。已实施、待验收。见 `tests/results/20261128-282-first-open-stall/RESULTS.md`。
+
+> **2026-11-28 17:38 1.7（1）装机（手机 + iPad）**：第 280 条空收藏夹照常列着、第 281 条拖动落点改成两行中间一条线（`SessionDropLine`，`tests/results/20261128-280-281-sidebar-line/`）；16:34 第 275、277、278 条侧边栏对话分组（能收起的文件夹排最上面、"…"里"放入对话分组"）、"选择"全屏一次删 / 移几个、长按拖动（震一下、两行让开、拖到分组名上放进去），iPad 左栏同一套（`Views/SessionListView.swift` 的 `SessionSidebar`）；同天 15:10 第 273 条 iPad 上的字说"iPad"、15:15 第 276 条模型配置页"取消""保存"放顶栏；05:1x 第 274 条浏览器收起、工程改成 iPhone + iPad。证据 `tests/results/20261128-275-sidebar-groups/RESULTS.md`。
+
+> **2026-11-27 17:5x 第 271 条：清单核对 + 模拟器点测**（没改 App 代码）：242～246、252、259、260、269、270 等 18 条状态改已解决；模拟器上点过 201、242～246、252、259、260 都对；**256（下载/上传权限、搜索引擎重开丢失）、258（联网检测结果行太高、图标名 `checkmark.circle.dashed` 不存在）实测还在**，等用户定。记录 `tests/results/20261127-271-ui-walkthrough/RESULTS.md`。
+
+> **2026-11-27 09:5x 1.6（4）定版上传**：更新日志 1.6 加三行（修复缓存命中率低的 bug、更新交互逻辑、修复 SVG 渲染问题）；快照 `源码版本/1.6（4）`；装主力手机 1.6（4）；发布版 1.6（4）、开发版 1.6（3）已上传，没送审。见 `tests/results/20261127-1.6-4-upload/RESULTS.md`。
+
 > **2026-11-27 03:33 已装机（主力手机，开发版 1.6（4））·第 268～270 条**：请求体按字母排序（`JSONEncoder.modelRequest()`，缓存命中）；思考强度"强制"（`ParameterOverride.forced`、`ReasoningRequestResolver.forced*`）、档位名英文；小部件卡片 AI 不写高度就自适应、活卡片内容变高跟着长（`sizeWatchScript` → `JSWidgetStore.grow`），写了就固定（`fixedHeight`）；系统提示和工具说明跟着改。证据 [20261127-269-270-thinking-widget](tests/results/20261127-269-270-thinking-widget/RESULTS.md)、[20261127-cache-sorted-keys](tests/results/20261127-cache-sorted-keys/RESULTS.md)。没上传。
 
 > **2026-11-27 02:1x 已装机（主力手机，开发版 1.6（2））；1.6 定版，发布版 1.6（2）、开发版 1.6（1）02:09 已上传（没送审）**：1.6 这一版——动画导出成视频（第 265 条，第二版：两级带尖头的菜单选时长 / 码率 / 帧率，一个循环、完整、自定义手填最多 1000 秒，进度和剩余时间，跟 App 配色；`Services/WidgetVideo.swift`、`Views/WidgetVideoBar.swift`），回答里的图片点一下就看（第 266 条），上下文里的缓存命中率（第 216 条），去掉存相册。见 [265b RESULTS](tests/results/20261126-265b-export-menu/RESULTS.md)、[1.6 上传 RESULTS](tests/results/20261127-1.6-2-upload/RESULTS.md)、[266 / 216 RESULTS](tests/results/20261126-266-images-cache-1.6/RESULTS.md)。
@@ -32,9 +52,7 @@
 >
 > **2026-11-11 23:40 已装机（主力手机，开发版 1.0（5））；发布版 1.0（5）已打包、没上传·补改 App 内帮助、回归测试跟上（问题清单第 173 条）**：`Resources/Help/faq.md` 去掉"定位保活"、三份协议，补"回答时屏幕不锁"、OpenAI 后台模式、图片"强制发送"；`tests/StreamingInteractionRegression.swift` 31 处跟上（后台模式、定位都没有，后台与提醒页，两份协议、同意版本 3，压缩不再保活，图片自动探测认单个模型的选择、强制发送）；`scripts/prepare-streaming-regressions.mjs` 两处锚点跟上 11-10 的思考框改动；`scripts/install-ios-device.sh` 的 `JOBS` 默认 0；`CURRENT_PROJECT_VERSION` = 5（1.0（4）打了包没上传，快照不覆盖所以加一）。回归副本只编译成功、没跑。证据 [RESULTS](tests/results/20261111-release-1.0-5/RESULTS.md)。
 >
-> **2026-11-11 23:31 已装机（主力手机，开发版 1.0（4））；发布版 1.0（4）已打包、没上传·去掉定位保活、图片"强制发送"、协议"只提供软件"（问题清单第 173 条）**：`AnswerBackgroundRun` 去掉定位和继续处理任务（不再 import CoreLocation、BackgroundTasks），留提醒和 `ScreenAwakeDimmer`；`AppSettings` / `ProviderSettingsFileRepository` 去掉 `locationKeepAlive`、`continuedProcessingKeepAlive`；`BackgroundKeepAlivePage` 改叫"后台与提醒"；`Info.plist` 去掉 `NSLocationWhenInUseUsageDescription`、`UIBackgroundModes`、`BGTaskSchedulerPermittedIdentifiers`；`Resources/Legal/background-keep-alive.md` 删掉，两份协议写明"只提供本应用这一软件，不提供互联网信息服务"，`PrivacyConsent.currentVersion` = 3；`CapabilityProbeMode.forced`（只给图片，`imageCases` / `standardCases`），`featureCapability` 里强制发送当能看图、自动探测时认 `manualImageInput`（对话设置"发送图片"：按探测结果 / 强制发送 / 不发，选了就不探测）；`CURRENT_PROJECT_VERSION` = 4。没跑测试（用户"做完了别测试了"）；回归测试里还引用了删掉的设置项，下次跑回归前要先改。证据 [RESULTS](tests/results/20261111-release-1.0-4/RESULTS.md)。
 >
-> **2026-11-11 23:07 已装机（主力手机，只装开发版）·常亮、OpenAI 后台模式、继续处理任务实验（问题清单第 173 条）**：`ScreenAwakeDimmer`（回答在写时屏幕不锁，60 秒不碰盖黑屏，设置能关、默认开）；`ResponsesAPIClient` 默认带 `background: true`，30 秒到点交给服务商（`ResponsesBackgroundStreams.park`），回到前台从 `sequence_number` 断点接着收一次、接不上取整个结果，被拒或没开后台就记住"主机 · 模型"不支持；开发版设置"继续处理任务（实验）"和每秒心跳 `Documents/background-heartbeat.txt`。没跑回归，UUID `CDB4823D…`。见 [RESULTS](tests/results/20261111-keep-awake-oai-bg/RESULTS.md)。
 >
 这是 Hesper（曾用名开发测试、问匣）的 iOS 开发版客户端，使用 SwiftUI 开发。功能设计和协议行为是安卓版本对齐的主要参考。当前工程 Bundle ID 是 `local.wenxia.app`，Xcode 安装显示名和 App 内主标题都是“开发测试”。
 

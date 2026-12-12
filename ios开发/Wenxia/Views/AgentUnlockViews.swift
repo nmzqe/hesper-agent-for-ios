@@ -11,7 +11,7 @@ struct AgentUnlockSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appThemeStyle) private var theme
 
-    static let tagline = "让 AI 在手机上动手，帮你把事做完"
+    static var tagline: String { DeviceWording.local("让 AI 在手机上动手，帮你把事做完") }
     struct Feature {
         let symbol: String, title: String, detail: String
     }

@@ -650,6 +650,9 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         }
     }
     var favoriteFolderID: UUID?
+    /// 第 275 条（11-28 用户：对话分组，手动新建、放进去就从"其他对话"里搬走、一个对话只在一个分组）：在哪个对话分组，nil 是没分组。
+    /// 分组本身和收藏夹存在一起（`FavoriteFolder.isConversationGroup`）。旧数据没有这个键，读成 nil。
+    var conversationGroupID: UUID?
     var conversationSettings: ConversationSettings?
     var compactState: ConversationCompactState? { didSet { derived = derived.keepingMessageResults() } }
     var compactStates: [ConversationCompactState] { didSet { derived = derived.keepingMessageResults() } }
@@ -722,6 +725,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         persistenceRevision: Int64 = 0,
         responsesContextChain: ResponsesContextChain? = nil,
         favoriteFolderID: UUID? = nil,
+        conversationGroupID: UUID? = nil,
         conversationSettings: ConversationSettings? = nil,
         compactState: ConversationCompactState? = nil,
         compactStates: [ConversationCompactState] = []
@@ -740,6 +744,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         self.persistenceRevision = max(0, persistenceRevision)
         self.responsesContextChain = responsesContextChain
         self.favoriteFolderID = favoriteFolderID
+        self.conversationGroupID = conversationGroupID
         self.conversationSettings = conversationSettings
         self.compactState = compactState
         self.compactStates = compactStates.filter { $0.id != compactState?.id }
@@ -1362,6 +1367,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case persistenceRevision
         case responsesContextChain
         case favoriteFolderID
+        case conversationGroupID
         case conversationSettings
         case compactState
         case compactStates
@@ -1409,6 +1415,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
             )
         ) ?? nil
         favoriteFolderID = try container.decodeIfPresent(UUID.self, forKey: .favoriteFolderID)
+        conversationGroupID = try container.decodeIfPresent(UUID.self, forKey: .conversationGroupID)
         conversationSettings = try container.decodeIfPresent(ConversationSettings.self, forKey: .conversationSettings)
         compactState = try container.decodeIfPresent(ConversationCompactState.self, forKey: .compactState)
         let decodedCompactStates = try container.decodeIfPresent(
@@ -1442,6 +1449,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         try container.encode(persistenceRevision, forKey: .persistenceRevision)
         try container.encodeIfPresent(responsesContextChain, forKey: .responsesContextChain)
         try container.encodeIfPresent(favoriteFolderID, forKey: .favoriteFolderID)
+        try container.encodeIfPresent(conversationGroupID, forKey: .conversationGroupID)
         try container.encodeIfPresent(conversationSettings, forKey: .conversationSettings)
         try container.encodeIfPresent(compactState, forKey: .compactState)
         try container.encode(compactStates, forKey: .compactStates)
@@ -1938,17 +1946,37 @@ private struct ChatSessionBranchMembership: Equatable {
     var imageAttachmentIDs = Set<UUID>()
 }
 
+extension FavoriteFolder {
+    private static let userRemovedAllFavoritesKey = "favoriteFoldersRemovedByUser"
+
+    /// 第 286 条：收藏夹现在能删（11-28 用户："收藏也可以"，照分组来）。没有这个记号时，读出来一个收藏夹都没有就补一个
+    /// "默认收藏夹"（老规矩，新装也是这样来的）；用户自己删光了就记上，不再补，不然删光以后下次打开又冒出来。新建收藏夹时清掉。
+    static var userRemovedAllFavorites: Bool {
+        get { UserDefaults.standard.bool(forKey: userRemovedAllFavoritesKey) }
+        set { UserDefaults.standard.set(newValue, forKey: userRemovedAllFavoritesKey) }
+    }
+
+    /// 读出来的收藏夹：一个都没有、用户也没自己删光，就补一个"默认收藏夹"。读收藏夹的几处都走这里。
+    static func withDefaultFavorite(_ folders: [FavoriteFolder]) -> [FavoriteFolder] {
+        folders.isEmpty && !userRemovedAllFavorites ? [FavoriteFolder(name: "默认收藏夹")] : folders
+    }
+}
+
 struct FavoriteFolder: Identifiable, Codable, Equatable, Sendable {
     var id: UUID
     var name: String
     var createdAt: Date
     var isExpanded: Bool
+    /// 第 275 条：这是"对话分组"不是收藏夹。两样存在同一个收藏夹仓库里（同一种文件），读出来再分开
+    /// （`ChatStore.favoriteFolders` / `conversationGroups`）；收藏夹的文件里不写这个键，和以前一字不差。
+    var isConversationGroup: Bool
 
-    init(id: UUID = UUID(), name: String, createdAt: Date = Date(), isExpanded: Bool = false) {
+    init(id: UUID = UUID(), name: String, createdAt: Date = Date(), isExpanded: Bool = false, isConversationGroup: Bool = false) {
         self.id = id
         self.name = name
         self.createdAt = createdAt
         self.isExpanded = isExpanded
+        self.isConversationGroup = isConversationGroup
     }
 
     enum CodingKeys: String, CodingKey {
@@ -1956,6 +1984,7 @@ struct FavoriteFolder: Identifiable, Codable, Equatable, Sendable {
         case name
         case createdAt
         case isExpanded
+        case isConversationGroup
     }
 
     init(from decoder: Decoder) throws {
@@ -1964,6 +1993,18 @@ struct FavoriteFolder: Identifiable, Codable, Equatable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         isExpanded = try container.decodeIfPresent(Bool.self, forKey: .isExpanded) ?? false
+        isConversationGroup = try container.decodeIfPresent(Bool.self, forKey: .isConversationGroup) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(isExpanded, forKey: .isExpanded)
+        if isConversationGroup {
+            try container.encode(true, forKey: .isConversationGroup)
+        }
     }
 }
 

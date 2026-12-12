@@ -39,20 +39,34 @@ def show(cells, width=90):
     print(f'{n} | {date} | {state} | {what} | {f.name if f else where}')
 
 
+# 一条的开头有三种写法：`183. `；几条合写的 `257～261. `（第 257～261 条都在这段里）；
+# 功能设想里的 `- **254.（`。2026-11-29 补后两种（原来这几条 --详情 找不到，后一条的正文还会接上合写那段）。
+ITEM_START = re.compile(r'^(?:(\d+)～(\d+)\. |(\d+)\. |- \*\*(\d+)\.)')
+
+
+def starts_item(line, n=None):
+    m = ITEM_START.match(line)
+    if not m or n is None:
+        return bool(m)
+    if m.group(1):
+        return int(m.group(1)) <= int(n) <= int(m.group(2))
+    return (m.group(3) or m.group(4)) == str(n)
+
+
 def detail(n, where):
-    """正文里第 n 条那一段：从"n. "那行到下一条 / 下一个标题 / 引用段之前。"""
+    """正文里第 n 条那一段：从这条开头那行到下一条 / 下一个标题 / 引用段之前。"""
     f = file_of(where)
     if not f or not f.exists():
         print(f'  （找不到文件 {where}）')
         return
     lines = f.read_text(encoding='utf-8').split('\n')
-    starts = [i for i, x in enumerate(lines) if re.match(rf'^{n}\. ', x)]
+    starts = [i for i, x in enumerate(lines) if starts_item(x, n)]
     if not starts:
         print(f'  （{f.name} 里没找到第 {n} 条）')
         return
     for s in starts:
         e = s + 1
-        while e < len(lines) and not re.match(r'^(\d+\. |#{1,4} |---|> |\*\*附)', lines[e]):
+        while e < len(lines) and not (starts_item(lines[e]) or re.match(r'^(#{1,4} |---|> |\*\*附)', lines[e])):
             e += 1
         print(f'---- {f.name} 第 {s + 1} 行起 ----')
         print('\n'.join(lines[s:e]).rstrip())

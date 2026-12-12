@@ -181,7 +181,7 @@ struct AttachmentLimitSheet: View {
         case .overBudget:
             return [
                 Section(title: "为什么有上限", paragraphs: [
-                    "附件是从手机直接发给服务商的，每家一次能收的大小不一样，少的只收 20 MB 左右。按 \(Self.bytes(report.limits.totalBytes)) 算，哪家都收得下，还给前面的聊天留了位置。",
+                    DeviceWording.local("附件是从手机直接发给服务商的，每家一次能收的大小不一样，少的只收 20 MB 左右。按 \(Self.bytes(report.limits.totalBytes)) 算，哪家都收得下，还给前面的聊天留了位置。"),
                     sizeNote
                 ]),
                 Section(title: "执意发送会怎样", bullets: [

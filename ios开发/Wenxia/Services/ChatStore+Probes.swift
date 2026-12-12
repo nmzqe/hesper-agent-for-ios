@@ -421,7 +421,9 @@ extension ChatStore {
         let normalized = configuration.providerCompatibleConfiguration
         let key = ModelKey(configID: normalized.id, baseURL: normalized.baseURL, protocolMode: normalized.protocolMode, model: normalized.model)
         parameterSupport.setOverride(override, key, parameter)
-        persist()
+        // 第 284 条：只改了这个模型的选择，只存它的能力文件。原来 `persist()` 把所有对话、收藏夹、设置、全部模型都存一遍，
+        // 点"强制"、换一档时连着卡；对话自己的设置（选的哪档）由 `updateSelectedConversationConfiguration` 存。
+        persistence.saveParameterSupport(parameterSupport, onlyModel: key)
 
         if override != .off,
            parameterSupport.capability(key, parameter).probe == .unknown {
@@ -785,6 +787,22 @@ extension ChatStore {
         parameterSupport.setManualImageInput(supported, key)
         persistence.saveParameterSupport(parameterSupport)
         objectWillChange.send()
+    }
+
+    /// 第 285 条：思考强度"强制"时 Anthropic Messages 格式选"开"还是"自适应"（跟着模型存，不跟对话）。
+    func setForcedReasoningSwitch(_ strategy: ReasoningRequestStrategy, for configuration: APIConfiguration) {
+        let normalized = configuration.providerCompatibleConfiguration
+        guard !isConfigurationDraft(normalized.id) else { return }
+        let key = ModelKey(
+            configID: normalized.id,
+            baseURL: normalized.baseURL,
+            protocolMode: normalized.protocolMode,
+            model: normalized.model
+        )
+        parameterSupport.setForcedReasoningSwitch(strategy, key)
+        // 第 284 条（11-29 用户："claude格式的开/自适应 那个按钮动画有问题 还卡顿"）：原来每点一下在主线程上把所有模型的能力文件
+        // 都过一遍，分段滑块的动画被顶住；现在只存这一个模型。`parameterSupport` 是 @Published，改了自己会通知，不再多喊一次。
+        persistence.saveParameterSupport(parameterSupport, onlyModel: key)
     }
 
     /// 第 111 条：高级设置"联网"是"手动指定"时，对话设置里直接选一种联网格式（不探测，nil = 按内置表）。

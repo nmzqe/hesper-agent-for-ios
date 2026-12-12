@@ -532,6 +532,47 @@ actor ParameterProbeEngine {
         var strategyStates: [ReasoningRequestStrategy: [ReasoningEffort: ModelCapabilityProbeState]] = [:]
         var selectedStrategy: ReasoningRequestStrategy?
 
+        // 第 285 条（11-29 用户："应该先确定哪一个开关支持 在测试不同的"）：Anthropic Messages 格式的两种开关写法
+        // （自适应 / 开）先各发一个 medium 请求看哪种能用（接口收下了就算能用）；下面第一阶段只在能用的那几种上
+        // 把各档挨个试，自适应在前。两种都不能用才照旧去试别的写法。
+        var switchProbes: [ReasoningRequestStrategy: ReasoningRequestProbeResult] = [:]
+        if configuration.protocolMode == .anthropicMessages,
+           configuration.reasoningRequestCatalogEntry == nil {
+            for strategy in [ReasoningRequestStrategy.anthropicAdaptiveEffort, .anthropicThinkingWithEffort]
+            where candidates.contains(where: { $0.0 == strategy }) {
+                guard let resolved = ReasoningRequestResolver.resolve(strategy: strategy, effort: .medium) else {
+                    continue
+                }
+                let result = await probeReasoningRequest(
+                    configuration: configuration,
+                    apiKey: apiKey,
+                    useDashScopeMultimodalEndpoint: useDashScopeMultimodalEndpoint,
+                    effort: .medium,
+                    resolvedRequest: resolved,
+                    prompt: "Reply OK.",
+                    maxTokens: 16
+                )
+                switchProbes[strategy] = result
+                strategyStates[strategy] = resolvedReasoningProbeStates(
+                    strategy: strategy,
+                    states: [.medium: result.state],
+                    responseEvidence: [.medium: result.evidence]
+                )
+                if let interruption = result.interruption {
+                    return ReasoningProbeResult(
+                        strategyStates: strategyStates,
+                        interruption: interruption
+                    )
+                }
+            }
+            // 能用的开关排到最前（自适应在前）；不能用的这一阶段不再挨个试。
+            let working = switchProbes.keys.filter { switchProbes[$0]?.state == .accepted }
+            let ordered = [ReasoningRequestStrategy.anthropicAdaptiveEffort, .anthropicThinkingWithEffort]
+                .filter { working.contains($0) }
+            candidates = ordered.map { ($0, ReasoningRequestCatalogEntry?.none) }
+                + candidates.filter { switchProbes[$0.0] == nil }
+        }
+
         // 第一阶段只探测真正的推理档位；关闭思考不参与“有档位被拒绝”的边界推断。
         for (strategy, catalog) in candidates {
             let efforts = (catalog?.verifiedEfforts ?? strategy.defaultProbeEfforts).filter { $0 != .none }
@@ -540,7 +581,11 @@ actor ParameterProbeEngine {
             }
             var states: [ReasoningEffort: ModelCapabilityProbeState] = [:]
             var responseEvidence: [ReasoningEffort: ReasoningResponseEvidence] = [:]
-            for effort in efforts {
+            if let switchProbe = switchProbes[strategy] {
+                states[.medium] = switchProbe.state
+                responseEvidence[.medium] = switchProbe.evidence
+            }
+            for effort in efforts where states[effort] == nil {
                 guard let resolved = catalog?.resolvedRequest(for: effort)
                     ?? ReasoningRequestResolver.resolve(strategy: strategy, effort: effort) else {
                     continue

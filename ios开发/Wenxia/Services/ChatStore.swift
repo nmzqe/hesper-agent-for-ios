@@ -24,6 +24,8 @@ final class ChatStore: ObservableObject {
         }
     }
     @Published var favoriteFolders: [FavoriteFolder]
+    /// 第 275 条：对话分组（手动新建，排在侧边栏最上面）。和收藏夹存在同一个仓库，见 `FavoriteFolder.isConversationGroup`。
+    @Published var conversationGroups: [FavoriteFolder] = []
     @Published private(set) var selectedSessionID: UUID? {
         // 换了对话，输入框换成那个对话记着的字（第 73 条）；可交互小部件只在正在看的对话里自己跑（第 74 条）。
         didSet {
@@ -480,7 +482,11 @@ final class ChatStore: ObservableObject {
     init() {
         let launchLoadResult = persistence.loadConversationLaunch()
         sessions = []
-        favoriteFolders = persistence.loadFavoriteFolders()
+        let storedFolders = persistence.loadFavoriteFolders()
+        let storedFavorites = storedFolders.filter { !$0.isConversationGroup }
+        // 第 286 条：用户自己删光了收藏夹就不再补"默认收藏夹"。
+        favoriteFolders = FavoriteFolder.withDefaultFavorite(storedFavorites)
+        conversationGroups = storedFolders.filter(\.isConversationGroup)
         parameterSupport = persistence.loadParameterSupport()
         var loadedSettings = persistence.loadSettings()
         let activeConfiguration = loadedSettings.activeConfiguration
@@ -823,7 +829,7 @@ final class ChatStore: ObservableObject {
             return false
         }
         if savesAppSettings {
-            persistence.saveFavoriteFolders(favoriteFolders)
+            persistence.saveFavoriteFolders(storedFavoriteFolders)
             persistence.saveSettings(settings)
             persistence.saveParameterSupport(parameterSupport)
         }
@@ -1103,23 +1109,43 @@ final class ChatStore: ObservableObject {
         persist()
     }
 
+    /// 第 286 条（11-28 用户："两个只是名字不一样"）：收藏夹的做法照对话分组来（不再另外调 touchSession，存的时候照常记时间）。
     func setFavoriteFolder(_ folderID: UUID?, for session: ChatSession) {
-        guard isConversationDatabaseReady else { return }
-        guard let index = sessions.firstIndex(where: { $0.id == session.id }) else {
+        setFavoriteFolder(folderID, for: [session.id])
+    }
+
+    /// 新建的收藏夹排在最后、默认展开；名字空着叫"新收藏夹"。
+    @discardableResult
+    func createFavoriteFolder(named name: String) -> FavoriteFolder {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let folder = FavoriteFolder(name: trimmedName.isEmpty ? "新收藏夹" : trimmedName, isExpanded: true)
+        favoriteFolders.append(folder)
+        FavoriteFolder.userRemovedAllFavorites = false
+        persist()
+        return folder
+    }
+
+    func renameFavoriteFolder(_ folder: FavoriteFolder, to name: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, let index = favoriteFolders.firstIndex(where: { $0.id == folder.id }) else {
             return
         }
-
-        sessions[index].favoriteFolderID = folderID
-        touchSession(&sessions[index])
+        favoriteFolders[index].name = trimmedName
         persist()
     }
 
-    func createFavoriteFolder(named name: String) -> FavoriteFolder {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let folder = FavoriteFolder(name: trimmedName.isEmpty ? "新收藏夹" : trimmedName)
-        favoriteFolders.append(folder)
+    /// 删收藏夹不删对话：里面的对话取消收藏（在分组里的照旧在分组里，别的回到"其他对话"）。
+    func deleteFavoriteFolder(_ folder: FavoriteFolder) {
+        guard isConversationDatabaseReady, let index = favoriteFolders.firstIndex(where: { $0.id == folder.id }) else {
+            return
+        }
+        favoriteFolders.remove(at: index)
+        for sessionIndex in sessions.indices where sessions[sessionIndex].favoriteFolderID == folder.id {
+            sessions[sessionIndex].favoriteFolderID = nil
+        }
+        // 删光了就记一笔，下次打开不再自己补一个"默认收藏夹"。
+        FavoriteFolder.userRemovedAllFavorites = favoriteFolders.isEmpty
         persist()
-        return folder
     }
 
     func toggleFavoriteFolderExpansion(_ folder: FavoriteFolder) {
@@ -1128,7 +1154,11 @@ final class ChatStore: ObservableObject {
         }
 
         favoriteFolders[index].isExpanded.toggle()
-        persist()
+        // 第 286 条（11-29 收起动画要丝滑）：只改了展开没展开，只存收藏夹 / 分组那一份；原来 `persist()` 把所有对话、设置、模型能力都存一遍，
+        // 全挤在点下去那一下，收起动画开头被顶住。没读好库之前照旧不写（和 `persist()` 同一道门）。
+        if canPersistConversationState {
+            persistence.saveFavoriteFolders(storedFavoriteFolders)
+        }
     }
 
     func favoriteSessions(in folder: FavoriteFolder) -> [ChatSession] {
@@ -1142,11 +1172,237 @@ final class ChatStore: ObservableObject {
         return favoriteFolders.first { $0.id == folderID }
     }
 
+    // MARK: - 分组、收藏夹一样对待（第 286 条）
+
+    /// 这个文件夹里的对话（分组按分组、收藏夹按收藏）。
+    func sessions(inFolder folder: FavoriteFolder) -> [ChatSession] {
+        folder.isConversationGroup ? sessions(inGroup: folder) : favoriteSessions(in: folder)
+    }
+
+    func renameFolder(_ folder: FavoriteFolder, to name: String) {
+        if folder.isConversationGroup {
+            renameConversationGroup(folder, to: name)
+        } else {
+            renameFavoriteFolder(folder, to: name)
+        }
+    }
+
+    func deleteFolder(_ folder: FavoriteFolder) {
+        if folder.isConversationGroup {
+            deleteConversationGroup(folder)
+        } else {
+            deleteFavoriteFolder(folder)
+        }
+    }
+
+    func toggleFolderExpansion(_ folder: FavoriteFolder) {
+        if folder.isConversationGroup {
+            toggleConversationGroupExpansion(folder)
+        } else {
+            toggleFavoriteFolderExpansion(folder)
+        }
+    }
+
+    /// 拖动、"＋"用：按编号找分组或收藏夹。
+    func folder(withID id: UUID) -> FavoriteFolder? {
+        conversationGroups.first { $0.id == id } ?? favoriteFolders.first { $0.id == id }
+    }
+
+    // MARK: - 对话分组（第 275、277、278 条）
+
+    /// 存进收藏夹仓库的那一份：收藏夹在前、对话分组在后，各自的先后不变（第 275 条两样存在一起）。
+    var storedFavoriteFolders: [FavoriteFolder] {
+        favoriteFolders + conversationGroups
+    }
+
+    /// 侧边栏"其他对话"：既没放进分组、也没收藏的（分组、收藏夹找不到了的也算），按列表顺序。
+    /// 第 286 条（11-28 用户："都变成对话分组"）：收藏了的和放进分组的一样，不再在这里重复出现。
+    var ungroupedSessions: [ChatSession] {
+        let ids = existingFolderIDs
+        return sessions.filter { !isInExistingFolder($0, ids) }
+    }
+
+    func sessions(inGroup group: FavoriteFolder) -> [ChatSession] {
+        sessions.filter { $0.conversationGroupID == group.id }
+    }
+
+    private var existingFolderIDs: (groups: Set<UUID>, favorites: Set<UUID>) {
+        (Set(conversationGroups.map(\.id)), Set(favoriteFolders.map(\.id)))
+    }
+
+    private func isInExistingFolder(_ session: ChatSession, _ ids: (groups: Set<UUID>, favorites: Set<UUID>)) -> Bool {
+        (session.conversationGroupID.map(ids.groups.contains) ?? false)
+            || (session.favoriteFolderID.map(ids.favorites.contains) ?? false)
+    }
+
+    /// 新建的分组排在最后、默认展开；名字空着叫"新分组"。
+    @discardableResult
+    func createConversationGroup(named name: String) -> FavoriteFolder {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let group = FavoriteFolder(name: trimmedName.isEmpty ? "新分组" : trimmedName, isExpanded: true, isConversationGroup: true)
+        conversationGroups.append(group)
+        persist()
+        return group
+    }
+
+    func renameConversationGroup(_ group: FavoriteFolder, to name: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, let index = conversationGroups.firstIndex(where: { $0.id == group.id }) else {
+            return
+        }
+        conversationGroups[index].name = trimmedName
+        persist()
+    }
+
+    /// 删分组不删对话：里面的对话回到"其他对话"。
+    func deleteConversationGroup(_ group: FavoriteFolder) {
+        guard isConversationDatabaseReady, let index = conversationGroups.firstIndex(where: { $0.id == group.id }) else {
+            return
+        }
+        conversationGroups.remove(at: index)
+        for sessionIndex in sessions.indices where sessions[sessionIndex].conversationGroupID == group.id {
+            sessions[sessionIndex].conversationGroupID = nil
+        }
+        persist()
+    }
+
+    func toggleConversationGroupExpansion(_ group: FavoriteFolder) {
+        guard let index = conversationGroups.firstIndex(where: { $0.id == group.id }) else {
+            return
+        }
+        conversationGroups[index].isExpanded.toggle()
+        // 第 286 条（11-29 收起动画要丝滑）：只改了展开没展开，只存收藏夹 / 分组那一份；原来 `persist()` 把所有对话、设置、模型能力都存一遍，
+        // 全挤在点下去那一下，收起动画开头被顶住。没读好库之前照旧不写（和 `persist()` 同一道门）。
+        if canPersistConversationState {
+            persistence.saveFavoriteFolders(storedFavoriteFolders)
+        }
+    }
+
+    /// 把这几个对话放进分组（nil = 移出分组，回到"其他对话"）。一个对话只在一个分组里，放进新的就离开旧的；列表里的先后不动。
+    func setConversationGroup(_ groupID: UUID?, for sessionIDs: [UUID]) {
+        guard isConversationDatabaseReady else { return }
+        let ids = Set(sessionIDs)
+        var changed = false
+        for index in sessions.indices where ids.contains(sessions[index].id) && sessions[index].conversationGroupID != groupID {
+            sessions[index].conversationGroupID = groupID
+            changed = true
+        }
+        if changed {
+            persist()
+        }
+    }
+
+    /// 第 278 条：拖着松手。把这几个对话（按列表里原来的先后）挪到 `beforeID` 那一行前面，`beforeID` 是 nil 就放到那一段最后
+    /// （那一段是空的就放最前面），同时放进 `section`（分组或收藏夹；nil = 其他对话）。落在被拖的对话自己身上只换地方、不挪先后。
+    /// 第 286 条：收藏夹和分组一样能拖进、拖出、在里面排先后。拖动是"挪"：从 `source` 那个文件夹拖出来的离开它；
+    /// 放到"其他对话"就既不在分组、也不在收藏夹（松手后就出现在放下的地方）。
+    func dropSessions(_ sessionIDs: [UUID], before beforeID: UUID?, into section: UUID?, from source: UUID? = nil) {
+        guard isConversationDatabaseReady, !sessionIDs.isEmpty else { return }
+        let moving = Set(sessionIDs)
+        let favoriteIDs = Set(favoriteFolders.map(\.id))
+        func place(_ session: inout ChatSession) {
+            guard let section else {
+                session.conversationGroupID = nil
+                session.favoriteFolderID = nil
+                return
+            }
+            if favoriteIDs.contains(section) {
+                session.favoriteFolderID = section
+                if let source, source != section, session.conversationGroupID == source {
+                    session.conversationGroupID = nil
+                }
+            } else {
+                session.conversationGroupID = section
+                if let source, source != section, session.favoriteFolderID == source {
+                    session.favoriteFolderID = nil
+                }
+            }
+        }
+        if let beforeID, moving.contains(beforeID) {
+            var changed = false
+            for index in sessions.indices where moving.contains(sessions[index].id) {
+                var session = sessions[index]
+                place(&session)
+                if session.conversationGroupID != sessions[index].conversationGroupID
+                    || session.favoriteFolderID != sessions[index].favoriteFolderID {
+                    sessions[index] = session
+                    changed = true
+                }
+            }
+            if changed {
+                persist()
+            }
+            return
+        }
+        var moved = sessions.filter { moving.contains($0.id) }
+        guard !moved.isEmpty else { return }
+        for index in moved.indices {
+            place(&moved[index])
+        }
+        var rest = sessions.filter { !moving.contains($0.id) }
+        let insertAt: Int
+        if let beforeID, let index = rest.firstIndex(where: { $0.id == beforeID }) {
+            insertAt = index
+        } else {
+            let ids = existingFolderIDs
+            let lastInSection = rest.lastIndex { session in
+                section.map { session.conversationGroupID == $0 || session.favoriteFolderID == $0 }
+                    ?? !isInExistingFolder(session, ids)
+            }
+            insertAt = lastInSection.map { $0 + 1 } ?? 0
+        }
+        rest.insert(contentsOf: moved, at: insertAt)
+        sessions = rest
+        sessionOrderNeedsCommit = false
+        persist()
+    }
+
+    /// 第 275 条：分组上的"＋"：在这个分组里开一个新对话。第 286 条：收藏夹上的"＋"一样（新对话收藏进这个收藏夹）。
+    @discardableResult
+    func createSession(inFolder folderID: UUID) -> Bool {
+        guard let folder = folder(withID: folderID),
+              createSession(),
+              let index = sessions.firstIndex(where: { $0.id == selectedSessionID }) else {
+            return false
+        }
+        if folder.isConversationGroup {
+            sessions[index].conversationGroupID = folderID
+        } else {
+            sessions[index].favoriteFolderID = folderID
+        }
+        persist()
+        return true
+    }
+
+    /// 第 277 条："选择"里一次删几个（一个一个走 `deleteSession`，停回答、清缓存、删文件夹都照旧）。
+    func deleteSessions(_ sessionIDs: [UUID]) {
+        for id in sessionIDs {
+            if let session = sessions.first(where: { $0.id == id }) {
+                deleteSession(session)
+            }
+        }
+    }
+
+    /// 第 277 条："选择"里一次收藏几个（nil = 取消收藏）。一个对话只在一个收藏夹里，放进新的就离开旧的；列表里的先后不动。
+    func setFavoriteFolder(_ folderID: UUID?, for sessionIDs: [UUID]) {
+        guard isConversationDatabaseReady else { return }
+        let ids = Set(sessionIDs)
+        var changed = false
+        for index in sessions.indices where ids.contains(sessions[index].id) && sessions[index].favoriteFolderID != folderID {
+            sessions[index].favoriteFolderID = folderID
+            changed = true
+        }
+        if changed {
+            persist()
+        }
+    }
+
     func selectSession(_ session: ChatSession) {
         guard isConversationDatabaseReady else { return }
         guard sessions.contains(where: { $0.id == session.id }) else {
             return
         }
+        StallRecorder.mark("切换对话")
         SessionSwitchDiagnostics.selected(sessionID: session.id, previous: selectedSessionID,
                                           messages: session.messages.count)
         selectedSessionID = session.id
@@ -9310,6 +9566,7 @@ final class ChatStore: ObservableObject {
         restoreFailedSendField(\.persistenceRevision, in: &restored, candidate: candidate, rollback: rollback)
         restoreFailedSendField(\.responsesContextChain, in: &restored, candidate: candidate, rollback: rollback)
         restoreFailedSendField(\.favoriteFolderID, in: &restored, candidate: candidate, rollback: rollback)
+        restoreFailedSendField(\.conversationGroupID, in: &restored, candidate: candidate, rollback: rollback)
         restoreFailedSendField(\.conversationSettings, in: &restored, candidate: candidate, rollback: rollback)
         restoreFailedSendField(\.compactState, in: &restored, candidate: candidate, rollback: rollback)
         restoreFailedSendField(\.compactStates, in: &restored, candidate: candidate, rollback: rollback)

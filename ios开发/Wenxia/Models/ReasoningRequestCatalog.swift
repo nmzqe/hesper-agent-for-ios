@@ -43,17 +43,17 @@ enum ReasoningRequestStrategy: String, Codable, CaseIterable, Sendable {
         switch self {
         case .openAIResponsesEffort, .openAIChatEffort, .openRouterChatReasoning,
              .anthropicOutputConfigEffort, .anthropicAdaptiveEffort, .anthropicThinkingWithEffort:
-            return [.none, .minimal, .low, .medium, .high, .xhigh, .max, .ultra]
+            return [.none, .minimal, .low, .medium, .high, .xhigh, .max, .ultra, .extra]
         case .qwenEnableThinking, .thinkingTypeToggle, .thinkingBudgetTokens, .dashScopeEnableThinking:
             return [.none, .on]
         case .reasoningObjectEnabledToggle:
             return [.none, .on]
         case .thinkingTypeWithEffort:
-            return [.none, .low, .medium, .high, .xhigh, .max]
+            return [.none, .low, .medium, .high, .xhigh, .max, .extra]
         case .adaptiveThinking:
             return [.none, .auto]
         case .geminiThinkingLevel:
-            return [.minimal, .low, .medium, .high]
+            return [.minimal, .low, .medium, .high, .extra]
         case .geminiThinkingBudget:
             return [.none, .auto]
         case .alwaysOnNoField:
@@ -270,11 +270,42 @@ enum ReasoningRequestResolver {
 
     /// 第 269 条：思考强度选"强制"时用哪种传法。探测确认过的优先；没探测出来就用这种请求格式探测时排第一的那种
     /// （Responses 是 reasoning.effort；Chat Completions 按模型名，比如 deepseek- 开头是 thinking + reasoning_effort）。
+    /// 第 285 条：Anthropic Messages 格式另有"开关"一行，按 `forcedSwitch` 定。
     static func forcedStrategy(for configuration: APIConfiguration, feature: ModelFeatureCapability) -> ReasoningRequestStrategy? {
+        if offersForcedSwitch(configuration) {
+            return forcedSwitch(feature: feature)
+        }
         if let confirmed = feature.effectiveReasoningRequestStrategy, confirmed != .alwaysOnNoField {
             return confirmed
         }
         return probeCandidates(for: configuration).first
+    }
+
+    /// 第 285 条（11-28 用户："开关应该改成两个 开/自适应"）：Anthropic Messages 格式"强制"时的两种开关写法，按界面上的顺序。
+    /// "开"发 thinking.type = enabled，"自适应"发 thinking.type = adaptive；两种都再加 output_config.effort。
+    static let forcedSwitches: [ReasoningRequestStrategy] = [.anthropicThinkingWithEffort, .anthropicAdaptiveEffort]
+
+    /// 只有 Anthropic Messages 格式同一个模型可能用到两种开关写法，别的格式只有"强度"一行。
+    static func offersForcedSwitch(_ configuration: APIConfiguration) -> Bool {
+        configuration.protocolMode == .anthropicMessages
+    }
+
+    /// 11-29 用户（"这个思考的两个字段 改成enable和ad啥的"）：选项直接写接口里 thinking.type 的原词。
+    static func forcedSwitchTitle(_ strategy: ReasoningRequestStrategy) -> String {
+        strategy == .anthropicAdaptiveEffort ? "adaptive" : "enabled"
+    }
+
+    /// "强制"时用哪种开关写法：自己选过的；没选过就按探测（内置表）确认能用的，两种都能用时自适应优先；
+    /// 没探测过、都没确认就自适应（新模型只认自适应，11-28 那次 400 就是发了"开"）。
+    static func forcedSwitch(feature: ModelFeatureCapability) -> ReasoningRequestStrategy {
+        if let chosen = feature.forcedReasoningSwitch, forcedSwitches.contains(chosen) {
+            return chosen
+        }
+        if let confirmed = feature.effectiveReasoningRequestStrategy, forcedSwitches.contains(confirmed) {
+            return confirmed
+        }
+        let preferred: [ReasoningRequestStrategy] = [.anthropicAdaptiveEffort, .anthropicThinkingWithEffort]
+        return preferred.first { feature.isReasoningStrategyConfirmed($0) } ?? .anthropicAdaptiveEffort
     }
 
     /// "强制"时能选的档：这种传法的全部标准档（就是探测时会试的那些），不管探没探到。
@@ -340,9 +371,10 @@ enum ReasoningRequestResolver {
             var seen = Set<ReasoningRequestStrategy>()
             return preferred.filter { seen.insert($0).inserted }
         case .anthropicMessages:
+            // 第 285 条：先试"自适应"再试"开"（新模型只认自适应）。探测时这两种先各发一个请求看哪种能用，见 ParameterProbeEngine。
             return [
-                .anthropicThinkingWithEffort,
                 .anthropicAdaptiveEffort,
+                .anthropicThinkingWithEffort,
                 .anthropicOutputConfigEffort,
                 .thinkingTypeToggle
             ]

@@ -146,7 +146,9 @@ extension ModelCapabilityProbeState {
         case .unsupported:
             return ("不支持", "xmark.circle", .orange)
         case .accepted:
-            return (acceptedTitle, "checkmark.circle.dashed", .blue)
+            // 第 258 条（11-27）：原来写的 "checkmark.circle.dashed" 系统里没有这个图标，一直不显示；
+            // 换成"对号加问号"（iOS 16 起有）：接口收下了，还没确认。
+            return (acceptedTitle, "checkmark.circle.badge.questionmark", .blue)
         case .failed:
             return ("检测失败", "exclamationmark.triangle", .red)
         }

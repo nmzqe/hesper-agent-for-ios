@@ -225,6 +225,8 @@ final class WebBrowserTool: NSObject, ObservableObject {
     static var lastSnapshotMaskLeftovers = -1
     static var lastSnapshotCovered = false
     static var lastSnapshotMaskMillis = -1
+    /// 回归用（第 274 条）：上一次关全屏时有没有先盖定格画面（界面往下滑走的不再是白板）。
+    static var lastTakeoverCloseCovered = false
     /// 回归用：这些网址一直不回（模拟一直没加载完的广告、统计），和缩短的加载时限一起测"超时先给读得到的"（第 101 条）。
     static var testHangingURLs: Set<String> = []
     static var testLoadTimeout: TimeInterval?
@@ -1408,7 +1410,7 @@ final class WebBrowserTool: NSObject, ObservableObject {
         switch error {
         case "element_not_found": return "找不到元素 \(ref)（页面可能变了，重新读页面再试）"
         case "file_field": return "元素 \(ref) 是选文件框（或里面有选文件框），点不开系统的选文件界面；要上传这个对话文件夹里的文件，用 web_page_upload_file（ref 填这个编号）"
-        case "not_editable": return "元素 \(ref) 不是输入框"
+        case "not_editable": return "元素 \(ref) 不是输入框，也不是能打字的编辑框"
         case "option_not_found": return "下拉框里没有选项“\(text)”"
         case "unsupported": return "不支持的动作 \(kind)"
         default: return error
@@ -1640,6 +1642,21 @@ final class WebBrowserTool: NSObject, ObservableObject {
         takeoverController = nil
         if let controller {
             let sessionID = controller.sessionID
+            // 第 274 条（11-28 用户："浏览器收起的时候会稍微闪动一下"）：网页下面马上要搬回窗口外，界面却还要往下滑一会儿，
+            // 原来滑下去的是一块白板。搬之前在用户看着的那个网页上盖一张定格（第 204 条截图时用的同一招），滑走的是这张画面。
+            #if DEBUG
+            Self.lastTakeoverCloseCovered = false
+            #endif
+            if controller.presentingViewController != nil {
+                for page in pages(in: sessionID) where page.webView.superview != nil && !page.webView.isHidden {
+                    guard let frozen = page.webView.snapshotView(afterScreenUpdates: false) else { continue }
+                    frozen.frame = page.webView.frame
+                    page.webView.superview?.insertSubview(frozen, aboveSubview: page.webView)
+                    #if DEBUG
+                    Self.lastTakeoverCloseCovered = true
+                    #endif
+                }
+            }
             for page in pages(in: sessionID) {
                 page.navigation.takeoverPresenter = nil
                 // 用户全屏时自己点过的跨沙箱 / 数字地址链接不留到模型下一步（10-22 晚用户确认）；网页开着的摄像头、麦克风关掉（异步关，不保证在交还后第一张截图之前关完）。
@@ -1694,6 +1711,22 @@ final class WebBrowserTool: NSObject, ObservableObject {
     func debugSnapshot(sessionID: UUID) async -> Bool {
         guard let page = currentPage(in: sessionID) else { return false }
         return await takeSnapshot(of: page) != nil
+    }
+
+    /// 回归用（第 292 条）：截当前网页一张图（和给模型看的截图同一套），存进测试结果给人看。
+    func debugSnapshotData(sessionID: UUID) async -> Data? {
+        guard let page = currentPage(in: sessionID), let media = await takeSnapshot(of: page) else { return nil }
+        return Data(base64Encoded: media.base64Data)
+    }
+
+    /// 回归用（第 292 条）：在网页自己的脚本环境里跑一段（读网页编辑器自己记下的内容、模拟原来的填字办法），返回字符串。
+    func debugPageEvaluate(sessionID: UUID, _ script: String) async -> String? {
+        guard let page = currentPage(in: sessionID) else { return nil }
+        return await withCheckedContinuation { continuation in
+            page.webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+                continuation.resume(returning: try? result.get() as? String)
+            }
+        }
     }
 
     /// 回归用：代替用户点"好了，交还"/"取消"。
@@ -2347,15 +2380,27 @@ final class WebBrowserTool: NSObject, ObservableObject {
     const text = clean((root && root.innerText) || (document.body && document.body.innerText) || '');
     const elements = []; let n = 0; let truncated = false;
     document.querySelectorAll('[data-wxref]').forEach((el) => el.removeAttribute('data-wxref'));
-    const candidates = document.querySelectorAll('a[href], button, input, select, textarea, [role="button"], [role="link"], summary');
+    // 第 292 条（11-29 网页邮箱写信正文填不进去）：能打字的编辑框（邮件正文这类 contenteditable、role=textbox）也列进来，
+    // 标 editable；名字用 aria-label、placeholder 这些，value 是框里现有的字。编辑框里面再套的编辑框不另列。
+    const editableSelector = '[contenteditable]:not([contenteditable="false"]), [role="textbox"]';
+    const candidates = document.querySelectorAll('a[href], button, input, select, textarea, [role="button"], [role="link"], summary, ' + editableSelector);
     for (const el of candidates) {
+      const tag = el.tagName.toLowerCase();
+      const editor = tag !== 'input' && tag !== 'textarea' && tag !== 'select' && el.matches(editableSelector);
+      if (editor && el.parentElement && el.parentElement.closest(editableSelector)) continue;
       if (!visible(el)) continue;
       if (n >= MAX) { truncated = true; break; }
       n += 1; const ref = 'e' + n; el.setAttribute('data-wxref', ref);
-      const tag = el.tagName.toLowerCase();
       const item = { ref, tag };
-      const label = clean(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('data-tooltip') || el.getAttribute('alt') || (tag === 'input' && (el.type === 'submit' || el.type === 'button') ? el.value : ''));
+      const label = editor
+        ? clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('aria-placeholder') || el.getAttribute('data-placeholder') || el.getAttribute('placeholder'))
+        : clean(el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('data-tooltip') || el.getAttribute('alt') || (tag === 'input' && (el.type === 'submit' || el.type === 'button') ? el.value : ''));
       if (label) item.text = label.slice(0, 80);
+      if (editor) {
+        item.editable = true;
+        const current = clean(el.innerText);
+        if (current) item.value = current.slice(0, 60);
+      }
       if (tag === 'a') item.href = String(el.href || '').slice(0, 300);
       if (tag === 'input') {
         item.type = el.type || 'text';
@@ -2479,12 +2524,31 @@ final class WebBrowserTool: NSObject, ObservableObject {
     }
     const tag = el.tagName.toLowerCase();
     if (action === 'type') {
-      if (!(tag === 'input' || tag === 'textarea' || el.isContentEditable)) return JSON.stringify({ error: 'not_editable' });
-      if (isFile(el)) return JSON.stringify({ error: 'file_field' });
-      el.focus();
-      if (el.isContentEditable) { el.textContent = text; }
-      else { const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value'); if (d && d.set) d.set.call(el, text); else el.value = text; }
-      fire(el, 'input'); fire(el, 'change'); return JSON.stringify({ ok: true });
+      // 第 292 条：编号落在编辑框外面那层（role=textbox 的壳）时，往里面那个能打字的填。
+      const box = (tag === 'input' || tag === 'textarea' || el.isContentEditable) ? el
+        : (el.querySelector ? el.querySelector('textarea, input:not([type="hidden"]), [contenteditable]:not([contenteditable="false"])') : null);
+      if (!box) return JSON.stringify({ error: 'not_editable' });
+      if (isFile(box)) return JSON.stringify({ error: 'file_field' });
+      box.focus();
+      if (box.isContentEditable) {
+        // 第 292 条（11-29 用户让 Agent 在网页邮箱写信，正文填不进去、绕了 5 分钟）：像真的打字那样插进去——先选中框里原有的字，
+        // 再用浏览器的"插入文字""换段"，网页自己的编辑器跟真打字一样收得到；原来直接改 textContent，这类编辑器可能不认、又改回去。
+        // 浏览器不支持这两个命令时才退回原来的做法。
+        const range = document.createRange(); range.selectNodeContents(box);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+        if (document.queryCommandSupported && document.queryCommandSupported('insertText') && document.queryCommandEnabled('insertText')) {
+          if (text === '') document.execCommand('delete', false);
+          String(text).split('\n').forEach((line, i) => {
+            if (i > 0) document.execCommand('insertParagraph', false);
+            if (line) document.execCommand('insertText', false, line);
+          });
+        } else {
+          box.textContent = text; fire(box, 'input'); fire(box, 'change');
+        }
+        return JSON.stringify({ ok: true });
+      }
+      const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value'); if (d && d.set) d.set.call(box, text); else box.value = text;
+      fire(box, 'input'); fire(box, 'change'); return JSON.stringify({ ok: true });
     }
     if (action === 'select') {
       if (tag !== 'select') return JSON.stringify({ error: 'not_editable' });

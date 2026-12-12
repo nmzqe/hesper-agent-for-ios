@@ -73,9 +73,12 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "tools", name: "jsTool", inFullRun: true) { await javaScriptToolChecks() },
         SuiteBlock(group: "tools", name: "widgetVideo", inFullRun: true) { await widgetVideoChecks() },
         SuiteBlock(group: "tools", name: "browser", inFullRun: true) { await webBrowserToolChecks() },
+        SuiteBlock(group: "tools", name: "richEditor", inFullRun: true) { await richEditorChecks() },
+        SuiteBlock(group: "tools", name: "richEditorLive", inFullRun: false) { await richEditorLiveChecks() },
         SuiteBlock(group: "tools", name: "search", inFullRun: true) { await conversationSearchChecks() },
         SuiteBlock(group: "tools", name: "takeover", inFullRun: true) { await browserTakeoverChecks() },
         SuiteBlock(group: "tools", name: "browserLine", inFullRun: true) { await browserLineAndWindowChecks() },
+        SuiteBlock(group: "tools", name: "browserIdleCollapse", inFullRun: true) { await browserIdleCollapseChecks() },
         SuiteBlock(group: "chat", name: "lightContext", inFullRun: true) { await lightContextChecks() },
         SuiteBlock(group: "chat", name: "usage", inFullRun: true) { await usageLedgerChecks() },
         SuiteBlock(group: "settings", name: "uiPolish", inFullRun: true) { await uiPolishChecks() },
@@ -91,6 +94,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "chat", name: "draftsNewChat", inFullRun: true) { await draftsNewChatChecks() },
         SuiteBlock(group: "tools", name: "widgetAutoLive", inFullRun: true) { await widgetAutoLiveChecks() },
         SuiteBlock(group: "tools", name: "widgetGrow", inFullRun: true) { await widgetGrowChecks() },
+        SuiteBlock(group: "tools", name: "selfCheckWording", inFullRun: true) { selfCheckWordingChecks() },
         SuiteBlock(group: "tools", name: "browserSkill", inFullRun: true) { await browserSkillChecks() },
         SuiteBlock(group: "files", name: "conversationFiles", inFullRun: true) { await conversationFilesChecks() },
         SuiteBlock(group: "files", name: "agentAttachments", inFullRun: true) { await agentAttachmentChecks() },
@@ -111,7 +115,14 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "chat", name: "cacheBatch", inFullRun: true) { await cacheBatchChecks() },
         SuiteBlock(group: "settings", name: "probeModes", inFullRun: true) { await probeModesChecks() },
         SuiteBlock(group: "settings", name: "reasoningForced", inFullRun: true) { await reasoningForcedChecks() },
+        SuiteBlock(group: "settings", name: "reasoningFlicker", inFullRun: false) { await reasoningFlickerProbe() },
         SuiteBlock(group: "settings", name: "legal", inFullRun: true) { await legalChecks() },
+        SuiteBlock(group: "settings", name: "settingsFileFields", inFullRun: true) { await settingsFileFieldChecks() },
+        SuiteBlock(group: "settings", name: "sidebarToggle", inFullRun: true) { sidebarToggleChecks() },
+        SuiteBlock(group: "settings", name: "conversationGroups", inFullRun: true) { await conversationGroupsChecks() },
+        SuiteBlock(group: "settings", name: "fastOpen", inFullRun: true) { await fastOpenChecks() },
+        SuiteBlock(group: "settings", name: "foldersAlike", inFullRun: true) { await foldersAlikeChecks() },
+        SuiteBlock(group: "settings", name: "reasoningSwitchProbe", inFullRun: true) { await reasoningSwitchProbeChecks() },
         SuiteBlock(group: "rich", name: "richExtras", inFullRun: true) { await richExtrasChecks() },
         SuiteBlock(group: "tools", name: "phoneTools", inFullRun: true) { await phoneToolsChecks() },
         SuiteBlock(group: "chat", name: "backgroundAnswer", inFullRun: true) { await backgroundAnswerChecks() },
@@ -169,6 +180,9 @@ enum StreamingInteractionRegression {
                 : only.contains(block.name) || (block.inFullRun && only.contains(block.group))
             if selected {
                 if shadow { PersistenceShadow.setLabel(block.name) }
+                // 第 296 条：小部件卡片宽按 `ChatView` 量到的聊天区宽（全局一个值）。前面的块用 300、320 这些窄窗口画过 ChatView，
+                // 会留下窄的值，后面块里的卡片就跟着变窄。每块开头清掉，没画 ChatView 的块照旧按窗口宽。
+                JavaScriptSandbox.measuredChatWidth = 0
                 await block.run()
                 if shadow { writePersistenceShadow(to: directory.appendingPathComponent("persistence-shadow.json"), lastBlock: block.name) }
             }
@@ -315,6 +329,46 @@ enum StreamingInteractionRegression {
         check(!store.isConfigurationDraft(keptID) && !persistence.loadConfigurationDrafts().contains { $0.id == keptID }
                 && keychain.readAPIKey(for: keptID).isEmpty,
               "config drafts: deleting a draft removes it from disk and its key from Keychain")
+
+        // 第 276 条（11-28 用户："退回"）：配置页顶上"取消"。没存过的新草稿丢掉；存过的草稿、正式配置连 API Key 一起回到进来前的样子。
+        let newID = store.beginConfigurationDraft(from: ConfigurationTemplate.blankTemplate(for: .chat))
+        let newSnapshot = store.configurationEditSnapshot(for: newID)
+        var typed = store.configurationDraft(for: newID)!
+        typed.name = "取消前填的"
+        _ = store.updateConfiguration(typed)
+        store.updateAPIKey("sk-regression-cancel", for: typed)
+        if let newSnapshot { store.revertConfigurationEdits(to: newSnapshot) }
+        let newGone = newSnapshot != nil && !store.isConfigurationDraft(newID)
+            && !persistence.loadConfigurationDrafts().contains { $0.id == newID }
+            && (!keychainWorks || keychain.readAPIKey(for: newID).isEmpty)
+        let savedID = store.beginConfigurationDraft(from: ConfigurationTemplate.blankTemplate(for: .chat))
+        var saved = store.configurationDraft(for: savedID)!
+        saved.name = "存过的草稿"
+        _ = store.updateConfiguration(saved)
+        store.updateAPIKey("sk-regression-before", for: saved)
+        let savedSnapshot = store.configurationEditSnapshot(for: savedID)
+        saved.name = "改了没保存"
+        _ = store.updateConfiguration(saved)
+        store.updateAPIKey("sk-regression-after", for: saved)
+        if let savedSnapshot { store.revertConfigurationEdits(to: savedSnapshot) }
+        let savedBack = savedSnapshot != nil && store.configurationDraft(for: savedID)?.name == "存过的草稿"
+            && store.configurationDraftAPIKey(for: savedID) == "sk-regression-before"
+            && persistence.loadConfigurationDrafts().contains { $0.id == savedID && $0.name == "存过的草稿" }
+            && (!keychainWorks || keychain.readAPIKey(for: savedID) == "sk-regression-before")
+        store.discardConfigurationDraft(savedID)
+        var formalBack = false
+        if var formal = store.settings.configurations.first, let formalSnapshot = store.configurationEditSnapshot(for: formal.id) {
+            let originalName = formal.name
+            let originalKey = store.apiKey(for: formal)
+            formal.name = originalName + "（改了）"
+            _ = store.updateConfiguration(formal)
+            store.updateAPIKey(originalKey + "-changed", for: formal)
+            store.revertConfigurationEdits(to: formalSnapshot)
+            formalBack = store.settings.configurations.first { $0.id == formal.id }?.name == originalName
+                && store.apiKey(for: formal) == originalKey
+        }
+        check(newGone && savedBack && formalBack,
+              "config page 取消: a new draft is dropped; a kept draft and a saved configuration get their old name and API Key back (new \(newGone), kept \(savedBack), saved \(formalBack))" + keychainNote)
     }
 
     static func writeResults() {
@@ -8428,6 +8482,138 @@ extension StreamingInteractionRegression {
 // 2026-10-21（问题清单第 52 条④）：浏览器工具 + 工具权限"询问 / 始终"。
 // 网页全是进程里登记的假页面（wxtest://），不上网、不开本机端口。
 extension StreamingInteractionRegression {
+    /// 第 292 条（11-29 用户："看看最新的对话 咋回事""要不你改一下模拟一下 你自己跑到模拟器里面试一试"）：Agent 去网页邮箱写信，
+    /// 正文框没进元素清单、填字又是直接改文字，绕了 5 分钟。这里用一个"自己管内容"的假编辑器（只认浏览器真的编辑，
+    /// 网页外面直接改它的文字就改回去，像 Lexical、Draft 这类编辑器）：编辑框要进清单、标 editable；type 填两行，编辑器自己记下的是这两行；
+    /// 原来那种直接改文字的办法，编辑器不认。
+    static func richEditorChecks() async {
+        #if DEBUG
+        WebBrowserTool.allowTestScheme = true
+        let host = FakeBrowserHost()
+        WebBrowserTool.shared.host = host
+        let editorPage = """
+            <!doctype html><html><head><meta charset="utf-8"><title>写信</title>
+            <style>#body { min-height: 120px; border: 1px solid #999; padding: 8px; white-space: pre-wrap; } </style></head><body><main>
+            <h1>写信</h1><input placeholder="主题">
+            <div id="body" contenteditable="true" role="textbox" aria-label="邮件正文"><p>原来的签名</p></div>
+            <div role="textbox" aria-label="备注" id="note"><div contenteditable="true" id="noteInner" style="min-height: 40px; border: 1px solid #ccc;"></div></div>
+            <p id="mirror">已记下：</p>
+            <script>
+            const box = document.getElementById('body');
+            let model = box.innerText.trim();
+            const show = () => { document.getElementById('mirror').textContent = '已记下：' + model.split('\\n').filter(Boolean).join('|'); };
+            box.addEventListener('input', (e) => {
+              if (e.inputType) { model = box.innerText.trim(); }
+              else { box.innerHTML = model.split('\\n').map((l) => '<p>' + l + '</p>').join(''); }
+              show();
+            });
+            document.getElementById('noteInner').addEventListener('input', (e) => { document.title = '备注：' + e.target.innerText.trim(); });
+            show();
+            </script></main></body></html>
+            """
+        WebBrowserTool.testPages = ["wxtest://site/compose": ("text/html", Data(editorPage.utf8))]
+        await WebBrowserTool.prepareRules()
+        let sessionID = UUID()
+        func browse(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            let call = ToolCall(id: "r_\(UUID().uuidString.prefix(6))", name: name, argumentsJSON: json)
+            let result = await WebBrowserTool.shared.execute(call, sessionID: sessionID)
+            return (try? JSONSerialization.jsonObject(with: Data(result.content.utf8)) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        func editors(_ page: [String: Any]) -> [[String: Any]] {
+            ((page["elements"] as? [[String: Any]]) ?? []).filter { $0["editable"] as? Bool == true }
+        }
+        func text(_ page: [String: Any]) -> String { (page["text"] as? String) ?? "" }
+        let opened = await browse(ToolDefinition.openWebPage.name, ["url": "wxtest://site/compose"])
+        let boxes = editors(opened)
+        let body = boxes.first { $0["text"] as? String == "邮件正文" }
+        let note = boxes.first { $0["text"] as? String == "备注" }
+        let listed = boxes.map { "\(($0["text"] as? String) ?? "?")=\(($0["value"] as? String) ?? "")" }
+        check(opened["ok"] as? Bool == true && boxes.count == 2 && body?["tag"] as? String == "div" && body?["value"] as? String == "原来的签名"
+                && note != nil && text(opened).contains("已记下：原来的签名"),
+              "rich editor: the mail-body box and a role=textbox wrapper show up in the element list as editable with their names, the body's current text as value, "
+                + "and the box inside the wrapper is not listed twice (\(listed)) (292)")
+        let typed = await browse(ToolDefinition.webPageAct.name, ["actions": [
+            ["action": "type", "ref": body?["ref"] as? String ?? "e?", "text": "第一行\n第二行"],
+            ["action": "type", "ref": note?["ref"] as? String ?? "e?", "text": "便条"]
+        ]])
+        let typedBody = editors(typed).first { $0["text"] as? String == "邮件正文" }
+        let mirror = text(typed).components(separatedBy: "已记下：").last.map { String($0.prefix(30)) } ?? "nil"
+        check(typed["ok"] as? Bool == true && text(typed).contains("已记下：第一行|第二行") && !text(typed).contains("原来的签名")
+                && (typedBody?["value"] as? String) == "第一行 第二行" && (typed["title"] as? String) == "备注：便条",
+              "rich editor: typing two lines goes in like real typing — the page's own editor records both lines and the old text is replaced; "
+                + "typing on the wrapper fills the box inside it (\(mirror), title \(typed["title"] ?? "nil")) (292)")
+        if let image = await WebBrowserTool.shared.debugSnapshotData(sessionID: sessionID) {
+            try? image.write(to: directory.appendingPathComponent("streaming-rich-editor-typed.jpg"))
+        }
+        // 原来的办法：直接改文字再发一个普通的 input 事件。这种编辑器不认，改回它自己记下的内容。
+        let oldWay = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID, """
+            const box = document.getElementById('body'); box.textContent = '旧办法'; box.dispatchEvent(new Event('input', { bubbles: true }));
+            return document.getElementById('mirror').textContent + ' / ' + box.innerText.trim().replace(/\\s+/g, '|');
+            """)
+        check(oldWay == "已记下：第一行|第二行 / 第一行|第二行",
+              "rich editor: the old way (set the text directly + a plain input event) is ignored by such an editor, which puts its own content back (\(oldWay ?? "nil")) (292)")
+        WebBrowserTool.shared.tearDown()
+        WebBrowserTool.shared.host = nil
+        WebBrowserTool.testPages = [:]
+        WebBrowserTool.allowTestScheme = false
+        #endif
+    }
+
+    /// 第 292 条：按需跑（要上网）。打开一个真的公开编辑器（Lexical 官方演示页，很多网站用它），新旧两种填法各试一次，
+    /// 读编辑器自己记下的内容看收没收到。Gmail 要登录，测不了。
+    static func richEditorLiveChecks() async {
+        #if DEBUG
+        let host = FakeBrowserHost()
+        WebBrowserTool.shared.host = host
+        await WebBrowserTool.prepareRules()
+        let sessionID = UUID()
+        func browse(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            let call = ToolCall(id: "l_\(UUID().uuidString.prefix(6))", name: name, argumentsJSON: json)
+            let result = await WebBrowserTool.shared.execute(call, sessionID: sessionID)
+            return (try? JSONSerialization.jsonObject(with: Data(result.content.utf8)) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        let readState = """
+            const root = document.querySelector('[data-lexical-editor="true"]');
+            if (!root || !root.__lexicalEditor) return 'no-editor';
+            return JSON.stringify(root.__lexicalEditor.getEditorState().toJSON());
+            """
+        let url = "https://playground.lexical.dev/"
+        let opened = await browse(ToolDefinition.openWebPage.name, ["url": url])
+        await pause(3000)
+        let fresh = await browse(ToolDefinition.webPageAct.name, ["actions": [["action": "wait"]]])
+        let boxes = ((fresh["elements"] as? [[String: Any]]) ?? []).filter { $0["editable"] as? Bool == true }
+        let typed = await browse(ToolDefinition.webPageAct.name, ["actions": [["action": "type", "ref": boxes.first?["ref"] as? String ?? "e?", "text": "第一行新办法\n第二行新办法"]]])
+        await pause(800)
+        let newState = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID, readState) ?? "nil"
+        if let image = await WebBrowserTool.shared.debugSnapshotData(sessionID: sessionID) {
+            try? image.write(to: directory.appendingPathComponent("streaming-rich-editor-live-new.jpg"))
+        }
+        _ = await browse(ToolDefinition.openWebPage.name, ["url": url])
+        await pause(3000)
+        let oldWay = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID, """
+            const root = document.querySelector('[data-lexical-editor="true"]');
+            if (!root) return 'no-editor';
+            root.focus(); root.textContent = '旧办法填的字'; root.dispatchEvent(new Event('input', { bubbles: true })); root.dispatchEvent(new Event('change', { bubbles: true }));
+            return 'done';
+            """) ?? "nil"
+        await pause(800)
+        let oldState = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID, readState) ?? "nil"
+        let oldShown = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID,
+            "const r = document.querySelector('[data-lexical-editor=\"true\"]'); return r ? r.innerText.slice(0, 40) : 'no-editor';") ?? "nil"
+        if let image = await WebBrowserTool.shared.debugSnapshotData(sessionID: sessionID) {
+            try? image.write(to: directory.appendingPathComponent("streaming-rich-editor-live-old.jpg"))
+        }
+        check(opened["ok"] as? Bool == true && !boxes.isEmpty && typed["ok"] as? Bool == true
+                && newState.contains("第一行新办法") && newState.contains("第二行新办法"),
+              "rich editor live (\(url)): the new way lands in the editor's own state (\(boxes.count) editable boxes; new state has both lines: \(newState.contains("第一行新办法") && newState.contains("第二行新办法")); "
+                + "old way \(oldWay): state has it \(oldState.contains("旧办法填的字")), screen shows \(oldShown.replacingOccurrences(of: "\n", with: "|"))) (292)")
+        WebBrowserTool.shared.tearDown()
+        WebBrowserTool.shared.host = nil
+        #endif
+    }
+
     static func webBrowserToolChecks() async {
         // 1. 纯策略：哪些网址不开。
         func blocked(_ text: String) -> Bool {
@@ -9952,6 +10138,8 @@ extension StreamingInteractionRegression {
         check(liveDialog != nil && liveDialogWaited && liveDialogBox.values.count == 1,
               "takeover dialogs: a page dialog during takeover shows above the takeover screen, waits for the user, and answers once when closed (\(liveDialog != nil) \(liveDialogBox.values.count))")
         browser.debugFinishTakeover(handedBack: true)
+        check(WebBrowserTool.lastTakeoverCloseCovered,
+              "takeover 274: closing the full-screen page first covers it with a frozen picture, so the sliding screen is not blank")
         let afterPassword = decode(await passwordTask.value)
         await pause(500)
         check(afterPassword["ok"] as? Bool == true && afterPassword["user_took_over"] as? String == "输入密码" && afterPassword["elements"] != nil
@@ -10376,6 +10564,48 @@ extension StreamingInteractionRegression {
 
 // 2026-10-21（第 52 条，用户又提的三件）：浏览器的工具调用在聊天里只占一行 + 浏览器小窗。
 extension StreamingInteractionRegression {
+    /// 第 274 条（11-28）：回答结束小窗不马上缩；开着的小窗 AI 和人都不动，到点自己收成标题栏的地球；网页还在加载时不收；
+    /// 拖一下（`noteUserActivity`）从头计时。收起 / 展开的缩放中心落在地球按钮上（原来按小窗没挪之前的右边中点缩，整个往左飘）。
+    /// 时长改成 1 秒测，留足模拟器忙时的余量。
+    static func browserIdleCollapseChecks() async {
+        let live = BrowserLiveWindow.shared
+        let savedDelay = BrowserLiveWindow.idleCollapseDelay
+        BrowserLiveWindow.idleCollapseDelay = .milliseconds(1000)
+        live.close()
+        let a = UUID()
+        live.beginStep(sessionID: a, text: "打开")
+        await pause(1400)
+        let keptWhileWorking = live.state?.mode == .thumbnail
+        live.endStep(sessionID: a, snapshot: nil, url: "https://www.example.com/")
+        live.answerDidFinish(sessionID: a)
+        let keptAfterAnswer = live.state?.mode == .thumbnail && live.state?.answerRunning == false
+        await pause(600)
+        live.noteUserActivity()
+        await pause(600)
+        let keptAfterTouch = live.state?.mode == .thumbnail
+        await pause(1000)
+        let collapsed = live.state?.mode == .dot
+        check(keptWhileWorking && keptAfterAnswer && keptAfterTouch && collapsed,
+              "browser window 274: stays open while a step loads and after the answer, a drag restarts the clock, then it collapses by itself (working \(keptWhileWorking), after answer \(keptAfterAnswer), after drag \(keptAfterTouch), collapsed \(collapsed))")
+        live.setMode(.thumbnail)
+        await pause(500)
+        let reopenedStays = live.state?.mode == .thumbnail
+        await pause(1100)
+        check(reopenedStays && live.state?.mode == .dot,
+              "browser window 274: opened again from the globe it stays a while, then collapses again (stayed \(reopenedStays), now \(String(describing: live.state?.mode)))")
+        live.close()
+        BrowserLiveWindow.idleCollapseDelay = savedDelay
+
+        let size = BrowserFloatingWindow.thumbnailSize
+        let area = CGRect(x: 320, y: 100, width: 712, height: 1100)
+        let globe = CGRect(x: 912, y: 40, width: 34, height: 42)
+        let anchor = BrowserFloatingWindow.globeAnchor(globe: globe, area: area, size: size)
+        let point = CGPoint(x: anchor.x * size.width + area.minX, y: anchor.y * size.height + area.minY)
+        let fallback = BrowserFloatingWindow.globeAnchor(globe: .zero, area: area, size: size)
+        check(abs(point.x - globe.midX) < 0.01 && abs(point.y - globe.midY) < 0.01 && fallback.y < 0 && fallback.x * size.width > area.width - 50,
+              "browser window 274: the shrink / grow centre is the header globe (\(point) vs \(globe.midX),\(globe.midY)); unmeasured falls back to the top right (\(fallback))")
+    }
+
     static func browserLineAndWindowChecks() async {
         // 1. 一段连续的浏览器调用怎么并成一行（纯函数）。
         let open = ToolDefinition.openWebPage.name, act = ToolDefinition.webPageAct.name
@@ -10477,8 +10707,10 @@ extension StreamingInteractionRegression {
               "browser window: a later step keeps the user's dot/thumbnail choice and the last url")
         live.endStep(sessionID: b, snapshot: nil, url: "x")
         check(live.state?.isWorking == true, "browser window: a step of another conversation does not touch this window")
+        // 第 274 条起回答结束不马上缩：用户留着的样子不变（这里是小圆点），1 分钟没人动再收（`browserIdleCollapse` 块测）。
         live.answerDidFinish(sessionID: a)
-        check(live.state?.mode == .dot && live.state?.isWorking == false, "browser window: the answer ending shrinks the window to a dot")
+        check(live.state?.mode == .dot && live.state?.isWorking == false && live.state?.answerRunning == false,
+              "browser window: the answer ending stops the working state and keeps the user's dot")
         live.pageGone(sessionID: a)
         check(live.state?.hasPage == false && live.state != nil, "browser window: tearing the page down keeps the window (last snapshot) but marks the page gone")
         live.close(sessionID: b)
@@ -10587,8 +10819,8 @@ extension StreamingInteractionRegression {
         check(RegressionToolLoopProbe.lastError == nil && run.steps.count == 2 && !run.isRunning && run.lineText == "点进椅子那一页" && !run.hadTrouble
               && run.steps[0].explanation == "先打开商店首页" && run.steps[1].explanation == "点进椅子那一页",
               "browser line: the real loop's segments fold into one line with two steps and a summary (\(run.lineText); \(RegressionToolLoopProbe.lastError ?? "ok"))")
-        check(live.state?.sessionID == session.id && live.state?.mode == .dot && live.state?.snapshot != nil && live.state?.hasPage == true,
-              "browser window: after the answer the window is a dot that still holds the last snapshot")
+        check(live.state?.sessionID == session.id && live.state?.mode == .thumbnail && live.state?.snapshot != nil && live.state?.hasPage == true,
+              "browser window: after the answer the window stays open (274: it collapses after a minute idle) and holds the last snapshot")
         let records = store.toolRecords(sessionID: session.id, callIDs: run.steps.compactMap(\.toolCallID))
         let secondDetail = records.first { $0.callID == "call_l2" }.map { _ in
             BrowserStepDescriber.describe(step: run.steps[1], records: Dictionary(records.map { ($0.callID, $0) }, uniquingKeysWith: { a, _ in a }), run: run)
@@ -11284,6 +11516,95 @@ extension StreamingInteractionRegression {
         check(!store.settings.asksBeforeUsing(.browser) && store.settings.browserPermission == .always,
               "tool first ask: browser set to 始终 (as 所有对话始终允许 does) no longer asks")
         window.isHidden = true
+    }
+
+    /// 第 256 条（11-27）：网页下载、网页上传两项权限和浏览器搜索引擎原来没写进 settings.json，重开 App 回默认。
+    /// 核对：①改了存、再读回来还在；②App 设置里每一项（模型配置另存，除外）都在 settings.json 里——以后加新设置忘了存，这里直接报错；
+    /// ③旧文件没有这三项读成默认、别的照旧；④搜索引擎是认不出的名字（以后的新引擎）时按必应，整份设置照样读出来、不进隔离区。
+    /// 第 258 条（11-27）：检测状态的图标名都是系统里有的（原来"接口接受，未确认"写的 checkmark.circle.dashed 不存在，一直不显示）。
+    static func settingsFileFieldChecks() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("settings-fields-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        var changed = AppSettings.defaults
+        changed.webDownloadPermission = .always
+        changed.webUploadPermission = .always
+        changed.browserSearchEngine = .baidu
+        changed.javaScriptPermission = .ask
+        let saved = ProviderSettingsFileRepository(rootDirectory: root).saveSettings(changed)
+        var loaded: AppSettings?
+        if case .success(let snapshot) = ProviderSettingsFileRepository(rootDirectory: root).loadSnapshot() { loaded = snapshot.settings }
+        check(AppSettings.defaults.webDownloadPermission == .ask && AppSettings.defaults.webUploadPermission == .ask
+                && AppSettings.defaults.browserSearchEngine == .bing
+                && saved.succeeded && loaded?.webDownloadPermission == .always && loaded?.webUploadPermission == .always
+                && loaded?.browserSearchEngine == .baidu && loaded?.javaScriptPermission == .ask,
+              "settings file: web download / upload permissions and the search engine survive saving and reading back (download \(String(describing: loaded?.webDownloadPermission)), upload \(String(describing: loaded?.webUploadPermission)), engine \(String(describing: loaded?.browserSearchEngine)))")
+
+        let settingsFile = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.first { $0.lastPathComponent == "settings.json" }
+        func readGeneral() -> (object: [String: Any], general: [String: Any])? {
+            guard let settingsFile, let data = try? Data(contentsOf: settingsFile),
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let general = object["general"] as? [String: Any] else { return nil }
+            return (object, general)
+        }
+        func writeGeneral(_ object: [String: Any], _ general: [String: Any]) {
+            var object = object
+            object["general"] = general
+            if let settingsFile, let edited = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) {
+                try? edited.write(to: settingsFile)
+            }
+        }
+        // 模型配置两项另存；autoRetryDefaultsRevision 是 10-22 重试默认 3 → 5 次时留给旧存法的迁移标记（永远是 1），
+        // settings.json 这条路直接存次数、不需要它。
+        let storedElsewhere: Set<String> = ["configurations", "activeConfigurationID", "autoRetryDefaultsRevision"]
+        let fieldNames = Mirror(reflecting: AppSettings.defaults).children.compactMap(\.label).filter { !storedElsewhere.contains($0) }
+        let savedKeys = Set(readGeneral()?.general.keys.map { $0 } ?? [])
+        let missing = fieldNames.filter { !savedKeys.contains($0) }
+        check(fieldNames.count >= 39 && !savedKeys.isEmpty && missing.isEmpty,
+              "settings file: every app setting (\(fieldNames.count) fields, model configurations stored elsewhere) is written to settings.json; missing \(missing)")
+
+        // 旧文件：去掉这三项再读。
+        var removed = 0
+        if let read = readGeneral() {
+            var general = read.general
+            for key in ["webDownloadPermission", "webUploadPermission", "browserSearchEngine"] where general.removeValue(forKey: key) != nil { removed += 1 }
+            writeGeneral(read.object, general)
+        }
+        var legacyLoaded: AppSettings?
+        var legacyWarning: String?
+        if case .success(let snapshot) = ProviderSettingsFileRepository(rootDirectory: root).loadSnapshot() {
+            legacyLoaded = snapshot.settings
+            legacyWarning = snapshot.warningMessage
+        }
+        check(removed == 3 && legacyWarning == nil && legacyLoaded?.webDownloadPermission == .ask && legacyLoaded?.webUploadPermission == .ask
+                && legacyLoaded?.browserSearchEngine == .bing && legacyLoaded?.javaScriptPermission == .ask,
+              "settings file: an older settings.json without the three reads them as 询问 / 询问 / 必应 and keeps the rest (removed \(removed), warning \(legacyWarning ?? "nil"))")
+
+        // 以后的新搜索引擎：名字认不出时按必应，别的设置照样读出来。
+        let resaved = ProviderSettingsFileRepository(rootDirectory: root).saveSettings(changed)
+        var futureWritten = false
+        if let read = readGeneral() {
+            var general = read.general
+            general["browserSearchEngine"] = "someFutureEngine"
+            writeGeneral(read.object, general)
+            futureWritten = true
+        }
+        var futureLoaded: AppSettings?
+        var futureWarning: String?
+        if case .success(let snapshot) = ProviderSettingsFileRepository(rootDirectory: root).loadSnapshot() {
+            futureLoaded = snapshot.settings
+            futureWarning = snapshot.warningMessage
+        }
+        check(resaved.succeeded && futureWritten && futureWarning == nil && futureLoaded?.browserSearchEngine == .bing
+                && futureLoaded?.webDownloadPermission == .always && futureLoaded?.javaScriptPermission == .ask,
+              "settings file: an unknown search engine name reads as 必应 without losing the rest or quarantining the file (warning \(futureWarning ?? "nil"), engine \(String(describing: futureLoaded?.browserSearchEngine)))")
+
+        // 第 258 条：每种检测状态的图标系统里都有。
+        let states: [ModelCapabilityProbeState] = [.unknown, .supported, .unsupported, .accepted, .failed]
+        let missingIcons = states.map { $0.presentation(acceptedTitle: "接口接受，未确认联网").systemImage }
+            .filter { UIImage(systemName: $0) == nil }
+        check(missingIcons.isEmpty && states.contains { $0.presentation(acceptedTitle: "x").systemImage == "checkmark.circle.badge.questionmark" },
+              "probe status icons: every state's icon exists on this system (missing \(missingIcons))")
     }
 
     /// 第 255 条（11-24 用户："好就这样 就按照当前的ui做 就算b"）：Agent 模式"完全权限"。
@@ -13372,10 +13693,386 @@ extension StreamingInteractionRegression {
 
 // 2026-10-24（问题清单第 78 条③④⑤）：重画时换掉旧卡片、画好后自查 + 能看图时附截图、按卡片宽度画（SVG 等比缩）。
 extension StreamingInteractionRegression {
+    /// 第 273 条：宽屏（iPad、Pro Max 横屏）左右分栏时，标题栏三条横线开 / 收左栏。没人动过时横屏算开着、竖屏算收着；
+    /// 动过以后只有 `.detailOnly` 算收着。11-28 第一版拿 `.automatic` 当"没人动过"，可 SwiftUI 里 `.automatic == .doubleColumn`，
+    /// 竖屏两栏开着时会白点一下（t29 这里的 `.doubleColumn` 那项抓到的），所以另记"动没动过"。
+    static func sidebarToggleChecks() {
+        let cases: [(String, NavigationSplitViewVisibility, Bool, Bool, NavigationSplitViewVisibility)] = [
+            ("untouched landscape", .automatic, true, true, .detailOnly), ("untouched portrait", .automatic, true, false, .all),
+            ("detailOnly landscape", .detailOnly, false, true, .all), ("detailOnly portrait", .detailOnly, false, false, .all),
+            ("all landscape", .all, false, true, .detailOnly), ("all portrait", .all, false, false, .detailOnly),
+            ("doubleColumn portrait", .doubleColumn, false, false, .detailOnly),
+            ("doubleColumn landscape", .doubleColumn, false, true, .detailOnly),
+        ]
+        let wrong = cases.filter { ContentView.toggledSidebar($0.1, untouched: $0.2, landscape: $0.3) != $0.4 }.map(\.0)
+        check(wrong.isEmpty, "sidebar toggle: the wide-layout menu button opens a hidden sidebar and hides a shown one (wrong \(wrong)) (273)")
+    }
+
+    /// 第 275、277、278 条（11-28）：对话分组（手动新建、放进去就从"其他对话"搬走、一个对话只在一个分组）、"选择"一次删 / 移几个、
+    /// 长按拖动（松手才挪、拖到分组名上放进去）；分组和收藏夹存在一起，旧数据照样读。
+    static func conversationGroupsChecks() async {
+        // 旧数据：收藏夹文件没有 isConversationGroup、对话没有 conversationGroupID，读出来是收藏夹、没分组；收藏夹写回去不多这个键。
+        let oldFolderJSON = #"{"id":"6F1C7C2E-1111-4A4A-9C9C-000000000001","name":"旧收藏","createdAt":0,"isExpanded":true}"#
+        let oldFolder = try? JSONDecoder().decode(FavoriteFolder.self, from: Data(oldFolderJSON.utf8))
+        let favoriteOut = oldFolder.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let groupRoundTrip = (try? JSONEncoder().encode(FavoriteFolder(name: "分组", isConversationGroup: true)))
+            .flatMap { try? JSONDecoder().decode(FavoriteFolder.self, from: $0) }
+        var grouped = ChatSession(title: "分过组的")
+        grouped.conversationGroupID = UUID()
+        let sessionRoundTrip = (try? JSONEncoder().encode(grouped)).flatMap { try? JSONDecoder().decode(ChatSession.self, from: $0) }
+        let plainSession = (try? JSONEncoder().encode(ChatSession(title: "没分组"))).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        check(oldFolder?.isConversationGroup == false && oldFolder?.name == "旧收藏" && !favoriteOut.contains("isConversationGroup")
+                && groupRoundTrip?.isConversationGroup == true
+                && sessionRoundTrip?.conversationGroupID == grouped.conversationGroupID && !plainSession.contains("conversationGroupID"),
+              "conversation groups: old favorite files and conversations read as before; favorites are written without the new key (275)")
+
+        let names = ["甲", "乙", "丙", "丁", "戊"]
+        let sessions = names.map { ChatSession(title: $0) }
+        let store = ChatStore(regressionSessions: sessions)
+        store.favoriteFolders = [FavoriteFolder(name: "默认收藏夹")]
+        func titles(_ list: [ChatSession]) -> [String] { list.map(\.title) }
+        let work = store.createConversationGroup(named: "  工作 ")
+        let life = store.createConversationGroup(named: "")
+        check(store.conversationGroups.map(\.name) == ["工作", "新分组"] && work.isExpanded && work.isConversationGroup
+                && store.storedFavoriteFolders.map(\.name) == ["默认收藏夹", "工作", "新分组"],
+              "conversation groups: new groups come after the others, open, named (blank → 新分组), stored with the favorites (\(store.conversationGroups.map(\.name)))")
+
+        store.setConversationGroup(work.id, for: [sessions[1].id, sessions[3].id])
+        let inWork = titles(store.sessions(inGroup: work))
+        let others = titles(store.ungroupedSessions)
+        store.setConversationGroup(life.id, for: [sessions[1].id])
+        check(inWork == ["乙", "丁"] && others == ["甲", "丙", "戊"] && titles(store.sessions(inGroup: work)) == ["丁"]
+                && titles(store.sessions(inGroup: life)) == ["乙"] && titles(store.sessions) == names,
+              "conversation groups: a conversation moved into a group leaves 其他对话, is in one group only, list order unchanged (work \(inWork), others \(others))")
+
+        // 拖动松手：放到某一行前面（跨段就换分组）、放到一段最后、拖到自己身上只换分组。
+        store.dropSessions([sessions[4].id], before: sessions[3].id, into: work.id)
+        let afterBefore = titles(store.sessions(inGroup: work))
+        store.dropSessions([sessions[0].id], before: nil, into: work.id)
+        let afterEnd = titles(store.sessions(inGroup: work))
+        store.dropSessions([sessions[3].id], before: sessions[3].id, into: nil, from: work.id)
+        check(afterBefore == ["戊", "丁"] && afterEnd == ["戊", "丁", "甲"] && titles(store.ungroupedSessions) == ["丙", "丁"]
+                && store.sessions.count == 5,
+              "conversation groups: dropping before a row / at the end of a group moves it there and into that group; dropping on itself only changes the group (\(afterBefore), \(afterEnd), others \(titles(store.ungroupedSessions)))")
+
+        // 拖动状态：拖起来记下带走哪些；分组名上松手放进去、收着的分组自己打开；旧的拖动结束不清新的。
+        store.toggleConversationGroupExpansion(life)
+        let drag = SessionDragState()
+        _ = drag.begin([sessions[2].id, sessions[3].id], sessionID: sessions[2].id, from: nil)
+        drag.hover(.into(group: life.id))
+        let hovered = drag.slot == .into(group: life.id)
+        let dropped = drag.drop(into: store)
+        let lifeNow = store.conversationGroups.first { $0.id == life.id }
+        let lifeTitles = titles(lifeNow.map { store.sessions(inGroup: $0) } ?? [])
+        check(hovered && dropped && drag.ids.isEmpty && drag.slot == nil && lifeTitles == ["丙", "丁", "乙"] && lifeNow?.isExpanded == true,
+              "conversation groups: dragging two onto a group name puts both at the top of that group and opens it (\(lifeTitles))")
+        _ = drag.begin([sessions[0].id], sessionID: sessions[0].id, from: work.id)
+        drag.hover(nil)
+        let idleDrop = drag.drop(into: store)
+        _ = drag.begin([sessions[0].id], sessionID: sessions[0].id, from: work.id)
+        drag.end(token: 0)
+        let keptByStaleEnd = drag.ids == [sessions[0].id]
+        drag.finish()
+        check(!idleDrop && keptByStaleEnd && drag.ids.isEmpty,
+              "conversation groups: letting go over empty space moves nothing; an old drag ending does not clear a new one")
+
+        // 删分组不删对话；分组上的＋开新对话进这个分组；"选择"里一次收藏、一次删几个。
+        store.deleteConversationGroup(life)
+        check(!store.conversationGroups.contains { $0.id == life.id } && store.sessions.count == 5
+                && store.sessions.allSatisfy { $0.conversationGroupID != life.id },
+              "conversation groups: deleting a group keeps its conversations, they go back to 其他对话")
+        store.createSession(inFolder: work.id)
+        let fresh = store.selectedSession
+        check(fresh?.conversationGroupID == work.id && store.sessions(inGroup: work).first?.id == fresh?.id && store.sessions.count == 6,
+              "conversation groups: ＋ on a group starts a new conversation inside it, at the top")
+        let folder = store.favoriteFolders[0]
+        store.setFavoriteFolder(folder.id, for: [sessions[0].id, sessions[4].id])
+        let favored = titles(store.favoriteSessions(in: folder))
+        store.deleteSessions([sessions[0].id, sessions[4].id])
+        check(Set(favored) == ["戊", "甲"] && store.sessions.count == 4
+                && !store.sessions.contains { $0.id == sessions[0].id || $0.id == sessions[4].id },
+              "conversation groups: 选择 favorites and deletes several at once (favored \(favored), left \(store.sessions.count))")
+
+        // 画面：侧边栏（分组、其他对话）和"选择"全屏都能画出来。
+        store.setConversationGroup(nil, for: [sessions[2].id])
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "conversation groups: no window scene for the screenshots")
+            return
+        }
+        for (name, view) in [("sidebar", AnyView(NavigationStack { SessionListView(store: store) })),
+                             ("selection", AnyView(SessionSelectionView(store: store)))] {
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            window.rootViewController = UIHostingController(rootView: view
+                .tint(store.settings.themeStyle.accent).accentColor(store.settings.themeStyle.accent))
+            window.makeKeyAndVisible()
+            await pause(900)
+            screenshot(window, "conversation-groups-\(name)")
+            window.isHidden = true
+        }
+        check(true, "conversation groups: the sidebar and the 选择 screen render (screenshots conversation-groups-*)")
+    }
+
+    /// 第 286 条（11-28 用户："对话分组和这个收藏夹应该一样的交互逻辑"、"两个只是名字不一样"、"两个整块都能收起"）：
+    /// 收藏夹照分组来——能新建、重命名、删除（对话不删、取消收藏）、＋ 在里面开新对话、拖进拖出排先后；一个对话可以同时在一个分组和一个收藏夹里，
+    /// 两处都有、"其他对话"里不再重复；删光收藏夹下次打开不再补"默认收藏夹"；两整块能收起、记得住。
+    static func foldersAlikeChecks() async {
+        let names = ["甲", "乙", "丙", "丁", "戊", "己"]
+        let sessions = names.map { ChatSession(title: $0) }
+        let store = ChatStore(regressionSessions: sessions)
+        store.favoriteFolders = []
+        func titles(_ list: [ChatSession]) -> [String] { list.map(\.title) }
+        let flagBefore = FavoriteFolder.userRemovedAllFavorites
+        defer { FavoriteFolder.userRemovedAllFavorites = flagBefore }
+
+        // 1. 新建、重命名；同一个对话同时在分组和收藏夹里，两处都列，"其他对话"里没有；收藏不刷新更新时间。
+        let work = store.createConversationGroup(named: "工作")
+        let star = store.createFavoriteFolder(named: "  重要 ")
+        let blank = store.createFavoriteFolder(named: "")
+        store.renameFolder(blank, to: "稍后看")
+        store.renameFolder(work, to: "工作2")
+        store.setConversationGroup(work.id, for: [sessions[0].id, sessions[1].id])
+        store.setFavoriteFolder(star.id, for: [sessions[0].id, sessions[2].id])
+        check(store.favoriteFolders.map(\.name) == ["重要", "稍后看"] && store.conversationGroups.map(\.name) == ["工作2"]
+                && star.isExpanded && !star.isConversationGroup
+                && titles(store.sessions(inFolder: work)) == ["甲", "乙"] && titles(store.sessions(inFolder: star)) == ["甲", "丙"]
+                && titles(store.ungroupedSessions) == ["丁", "戊", "己"],
+              "folders alike: favorites are created / renamed like groups; a conversation can be in a group and a favorite at once, "
+                + "shows in both and not in 其他对话 (others \(titles(store.ungroupedSessions))) (286)")
+
+        // 2. 拖动：从分组拖进收藏夹是"挪"（离开分组）；在收藏夹里排先后；拖到"其他对话"既不在分组也不收藏；拖到收着的收藏夹名上放进去、它自己打开。
+        store.dropSessions([sessions[1].id], before: sessions[2].id, into: star.id, from: work.id)
+        let movedAcross = (store.sessions.first { $0.id == sessions[1].id }).map { ($0.conversationGroupID, $0.favoriteFolderID) }
+        store.dropSessions([sessions[2].id], before: sessions[0].id, into: star.id, from: star.id)
+        let reordered = titles(store.sessions(inFolder: star))
+        store.dropSessions([sessions[0].id], before: nil, into: nil, from: star.id)
+        let zeroNow = store.sessions.first { $0.id == sessions[0].id }
+        store.toggleFolderExpansion(blank)
+        let drag = SessionDragState()
+        _ = drag.begin([sessions[3].id], sessionID: sessions[3].id, from: nil)
+        drag.hover(.into(group: blank.id))
+        let dropped = drag.drop(into: store)
+        let blankNow = store.favoriteFolders.first { $0.id == blank.id }
+        check(movedAcross?.0 == nil && movedAcross?.1 == star.id && reordered == ["丙", "甲", "乙"]
+                && zeroNow?.conversationGroupID == nil && zeroNow?.favoriteFolderID == nil
+                && dropped && blankNow?.isExpanded == true && titles(store.sessions(inFolder: blankNow ?? blank)) == ["丁"]
+                && titles(store.ungroupedSessions).contains("甲"),
+              "folders alike: dragging from a group into a favorite moves it; favorites reorder by dragging; dropping on 其他对话 clears both; "
+                + "dropping on a folded favorite opens it (reordered \(reordered)) (286)")
+
+        // 3. 收藏夹上的＋：新对话收藏进去；删收藏夹不删对话、只取消收藏；删光了记一笔，新建一个就清掉。
+        let countBefore = store.sessions.count
+        let created = store.createSession(inFolder: star.id)
+        let fresh = store.selectedSession
+        check(created && fresh?.favoriteFolderID == star.id && fresh?.conversationGroupID == nil && store.sessions.count == countBefore + 1,
+              "folders alike: ＋ on a favorite starts a new conversation inside it (286)")
+        let inStar = store.sessions(inFolder: star).map(\.id)
+        store.deleteFolder(star)
+        let afterOne = FavoriteFolder.userRemovedAllFavorites
+        store.deleteFolder(blankNow ?? blank)
+        let afterAll = FavoriteFolder.userRemovedAllFavorites
+        let kept = inStar.allSatisfy { id in store.sessions.contains { $0.id == id && $0.favoriteFolderID == nil } }
+        let reread = FavoriteFolder.withDefaultFavorite([])
+        _ = store.createFavoriteFolder(named: "再来")
+        let afterCreate = FavoriteFolder.userRemovedAllFavorites
+        check(kept && store.sessions.count == countBefore + 1 && !afterOne && afterAll && reread.isEmpty && !afterCreate,
+              "folders alike: deleting a favorite keeps its conversations (just unfavorited); after deleting the last one no 默认收藏夹 comes back "
+                + "(flag after one \(afterOne), after all \(afterAll), reread \(reread.map(\.name))), creating one clears that (286)")
+
+        // 3b. 11-29 用户（"对话分组和收藏夹收起来的时候动画稍微丝滑一些"）：点一个分组、收藏夹收起展开只存收藏夹那一份（原来 persist() 全存，
+        //     设置、模型能力也各写一遍，挤在动画开头），再点一次回到原样。
+        let writesBefore = PersistenceStore.shared.debugAppSettingsWriteCount
+        let wasExpanded = store.folder(withID: work.id)?.isExpanded
+        store.toggleFolderExpansion(work)
+        let writesAfter = PersistenceStore.shared.debugAppSettingsWriteCount
+        let flipped = store.folder(withID: work.id)?.isExpanded
+        store.toggleFolderExpansion(store.folder(withID: work.id) ?? work)
+        let writesExpected = store.canPersistConversationState ? 1 : 0
+        check(writesAfter - writesBefore == writesExpected && flipped == wasExpanded.map { !$0 } && store.folder(withID: work.id)?.isExpanded == wasExpanded,
+              "folders alike: folding one group saves only the folder list (\(writesAfter - writesBefore) settings-file writes, expected \(writesExpected)) and folding back restores it (286)")
+
+        // 4. 画面：侧栏两块都展开、都收起（本机设置里记的；11-29 用户"这个不用 去掉吧"，"选择"左边全部收起的小圆钮去掉了），"选择"页也列收藏夹。
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "folders alike: no window scene")
+            return
+        }
+        store.setFavoriteFolder(store.favoriteFolders[0].id, for: [sessions[4].id])
+        store.setConversationGroup(work.id, for: [sessions[4].id])
+        let defaults = UserDefaults.standard
+        let savedGroups = defaults.object(forKey: SessionBlockCollapse.groupsKey)
+        let savedFavorites = defaults.object(forKey: SessionBlockCollapse.favoritesKey)
+        defer {
+            defaults.set(savedGroups, forKey: SessionBlockCollapse.groupsKey)
+            defaults.set(savedFavorites, forKey: SessionBlockCollapse.favoritesKey)
+        }
+        var labelsByShot: [String: [String]] = [:]
+        for (name, folded) in [("open", false), ("folded", true)] {
+            defaults.set(folded, forKey: SessionBlockCollapse.groupsKey)
+            defaults.set(folded, forKey: SessionBlockCollapse.favoritesKey)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            window.rootViewController = UIHostingController(rootView: NavigationStack { SessionListView(store: store) }
+                .tint(store.settings.themeStyle.accent).accentColor(store.settings.themeStyle.accent))
+            window.makeKeyAndVisible()
+            await pause(900)
+            labelsByShot[name] = accessibilityLabels(in: window)
+            screenshot(window, "folders-alike-\(name)")
+            window.isHidden = true
+        }
+        let selection = UIWindow(windowScene: scene)
+        selection.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        defaults.set(false, forKey: SessionBlockCollapse.groupsKey)
+        defaults.set(false, forKey: SessionBlockCollapse.favoritesKey)
+        selection.rootViewController = UIHostingController(rootView: SessionSelectionView(store: store)
+            .tint(store.settings.themeStyle.accent))
+        selection.makeKeyAndVisible()
+        await pause(900)
+        let selectionLabels = accessibilityLabels(in: selection)
+        screenshot(selection, "folders-alike-selection")
+        selection.isHidden = true
+        let open = labelsByShot["open"] ?? [], folded = labelsByShot["folded"] ?? []
+        let rowsOpen = open.filter { $0 == "对话操作" }.count, rowsFolded = folded.filter { $0 == "对话操作" }.count
+        let roundButton = (open + folded).contains { $0 == "全部收起" || $0 == "全部展开" }
+        check(!roundButton && open.contains("收藏夹操作") && open.contains("分组操作")
+                && open.contains("收起收藏夹") && folded.contains("展开对话分组") && folded.contains("展开收藏夹") && !folded.contains("收藏夹操作")
+                && rowsOpen > rowsFolded && selectionLabels.contains("收起收藏夹"),
+              "folders alike: the sidebar shows both blocks with ＋/… on favorites too, folded blocks keep only their titles (rows \(rowsOpen) → \(rowsFolded)), "
+                + "no 全部收起 round button any more (\(roundButton)), the 选择 screen lists favorites (screenshots folders-alike-*) (286)")
+    }
+
+    /// 第 282 条（11-28 用户："可以先渲染一屏内的 就是打开就能看到的 然后每一帧多搞一部分 我说一屏内的打开后缓存"、
+    /// "用量统计也是 先展示能看见的 然后一帧一帧的快搞出来"）：侧栏藏着时不跟着 store 变、再打开补一次；先画第一屏、
+    /// 之后每帧补一批，从上往下分；用量统计分帧出完；卡顿记录关着不跑、开着记得下、写得进文件。
+    static func fastOpenChecks() async {
+        final class Count { var value = 0 }
+        let sessions = (0..<30).map { ChatSession(title: "第\($0)个") }
+        let store = ChatStore(regressionSessions: sessions)
+        let updates = SessionListUpdates(store: store)
+        let sent = Count(), reopened = Count()
+        let watch = updates.objectWillChange.sink { _ in sent.value += 1 }
+        let reopenWatch = updates.reopened.sink { reopened.value += 1 }
+        store.objectWillChange.send()
+        let live = sent.value
+        updates.setLive(false)
+        store.draftText = "打字"
+        store.objectWillChange.send()
+        let hidden = sent.value
+        let held = updates.held
+        updates.setLive(true)
+        let afterReopen = sent.value
+        updates.setLive(false)
+        updates.setLive(true)
+        check(live == 1 && hidden == 1 && held >= 2 && afterReopen == 2 && sent.value == 2 && reopened.value == 2 && !updates.missed,
+              "fast open: a hidden sidebar is not told about store changes (typing included), gets one catch-up when reopened, none if nothing changed (live \(live), hidden \(hidden), held \(held), after reopen \(afterReopen)/\(sent.value), reopened \(reopened.value)) (282)")
+        withExtendedLifetime((watch, reopenWatch)) {}
+
+        // 第一屏怎么分：从上往下，分组 → 收藏夹 → 其他对话。
+        let work = store.createConversationGroup(named: "工作")
+        store.setConversationGroup(work.id, for: sessions.prefix(5).map(\.id))
+        store.favoriteFolders = [FavoriteFolder(name: "默认收藏夹", isExpanded: true)]
+        let folder = store.favoriteFolders[0]
+        store.setFavoriteFolder(folder.id, for: sessions[10...12].map(\.id))
+        // 第 286 条：收藏了的不再在"其他对话"里重复（30 − 5 − 3 = 22）；整块收起的那块不画。
+        let open = SessionBlockCollapse(groups: false, favorites: false)
+        let quota = SessionRowQuota(limit: 7, store: store, collapse: open)
+        let favoritesFolded = SessionRowQuota(limit: 7, store: store, collapse: SessionBlockCollapse(groups: false, favorites: true))
+        let groupsFolded = SessionRowQuota(limit: 7, store: store, collapse: SessionBlockCollapse(groups: true, favorites: false))
+        let total = SessionRowQuota.totalRows(store, collapse: open)
+        let foldedTotal = SessionRowQuota.totalRows(store, collapse: SessionBlockCollapse(groups: true, favorites: true))
+        check(quota.rows(inFolder: work.id) == 5 && quota.rows(inFolder: folder.id) == 2 && quota.otherRows == 0
+                && favoritesFolded.rows(inFolder: folder.id) == 0 && favoritesFolded.otherRows == 2
+                && groupsFolded.rows(inFolder: work.id) == 0 && groupsFolded.rows(inFolder: folder.id) == 3 && groupsFolded.otherRows == 4
+                && total == 5 + 3 + 22 && foldedTotal == 22 && SessionRowQuota.unlimited.otherRows == .max,
+              "fast open: the first rows go top-down (group \(quota.rows(inFolder: work.id)), favorites \(quota.rows(inFolder: folder.id)), others \(quota.otherRows); favorites folded → others \(favoritesFolded.otherRows); groups folded → favorites \(groupsFolded.rows(inFolder: folder.id)), others \(groupsFolded.otherRows); total \(total), folded \(foldedTotal)) (282, 286)")
+
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "fast open: no window scene")
+            return
+        }
+        // 80 个对话：第一帧只画第一屏，之后每帧补一批，最后都在。
+        let many = ChatStore(regressionSessions: (0..<80).map { ChatSession(title: "对话\($0)") })
+        let stepsBefore = SessionRowQuota.growthSteps
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: NavigationStack { SessionListView(store: many) })
+        window.makeKeyAndVisible()
+        await pause(1_200)
+        let rows = accessibilityLabels(in: window).filter { $0 == "对话操作" }.count
+        let steps = SessionRowQuota.growthSteps - stepsBefore
+        let minimumSteps = (80 - SessionRowQuota.firstScreen + SessionRowQuota.batch - 1) / SessionRowQuota.batch
+        check(steps >= minimumSteps && SessionRowQuota.lastCompletedTotal == 80 && rows == 80,
+              "fast open: 80 rows are drawn a screen first, then a batch per frame, all there in the end (steps \(steps) ≥ \(minimumSteps), finished with \(SessionRowQuota.lastCompletedTotal), rows \(rows)) (282)")
+        screenshot(window, "fast-open-sidebar")
+        window.isHidden = true
+
+        // 用量统计：数据回来以后分帧出完（格子、图表都在）。
+        let revealBefore = UsageStatisticsPage.revealCompleted
+        let usageWindow = UIWindow(windowScene: scene)
+        usageWindow.frame = CGRect(x: 0, y: 0, width: 393, height: 1_200)
+        usageWindow.rootViewController = UIHostingController(rootView: NavigationStack { UsageStatisticsPage(store: many) })
+        usageWindow.makeKeyAndVisible()
+        await pause(1_500)
+        let usageLabels = accessibilityLabels(in: usageWindow)
+        check(UsageStatisticsPage.revealCompleted == revealBefore + 1
+                && usageLabels.contains { $0.hasPrefix("每天用量：") } && usageLabels.contains { $0.hasPrefix("柱状图：") },
+              "fast open: the usage page finishes its step-by-step reveal with the daily grid and the chart shown (completed \(UsageStatisticsPage.revealCompleted - revealBefore)) (282)")
+        screenshot(usageWindow, "fast-open-usage")
+        usageWindow.isHidden = true
+
+        // 卡顿记录：关着不跑；开着卡 180ms 记得下、带着之前标的事、写进文件；关了不再记。
+        let previous = DevelopmentProbe.allCases.filter { DevelopmentDiagnostics.enabled($0) }
+        DevelopmentDiagnostics.disableAll()
+        StallRecorder.setAppActive(true)
+        let offRunning = StallRecorder.isRunning
+        StallRecorder.clear()
+        await StallRecorder.flush()
+        DevelopmentDiagnostics.setEnabled(true, for: .mainThreadStall)
+        let onRunning = StallRecorder.isRunning
+        await FrameStep.next()
+        await FrameStep.next()
+        StallRecorder.mark("回归测试")
+        usleep(180_000)
+        await FrameStep.next()
+        await FrameStep.next()
+        await StallRecorder.flush()
+        let record = StallRecorder.recent.last
+        let saved = StallRecorder.loadRecent(5).first
+        DevelopmentDiagnostics.setEnabled(false, for: .mainThreadStall)
+        let countOff = StallRecorder.recent.count
+        usleep(150_000)
+        await FrameStep.next()
+        await FrameStep.next()
+        check(!offRunning && onRunning && (record?.ms ?? 0) >= 150 && record?.after == "回归测试" && saved?.ms == record?.ms && saved?.after == record?.after
+                && !StallRecorder.isRunning && StallRecorder.recent.count == countOff,
+              "fast open: the stall recorder is off by default, records a 180 ms block with what came before it and saves it, and stops when switched off (record \(record.map { "\($0.ms)ms after \($0.after ?? "-") +\($0.afterMS ?? -1)" } ?? "nil"), saved \(saved != nil)) (282)")
+        StallRecorder.clear()
+        await StallRecorder.flush()
+        previous.forEach { DevelopmentDiagnostics.setEnabled(true, for: $0) }
+    }
+
+    /// 第 272 条（11-28 用户"12 你看着改吧"）：没截到图时（App 在后台等）自查不再只说"没发现问题"，说清只查了排版、画面没看到。
+    static func selfCheckWordingChecks() {
+        check(JSToolExecutor.selfCheckPayload([], hasPicture: true) as? String == "没发现问题"
+              && JSToolExecutor.selfCheckPayload([], hasPicture: false) as? String == JSToolExecutor.selfCheckWithoutPicture
+              && (JSToolExecutor.selfCheckPayload(["画布太虚"], hasPicture: false) as? [String]) == ["画布太虚"],
+              "widget self check: with no picture it says only the layout was checked, not \"没发现问题\" (272)")
+    }
+
     static func widgetFitChecks() async {
         let card = JavaScriptSandbox.chatCardWidth()
         let windowWidth = JavaScriptSandbox.hostWindow()?.bounds.width ?? 0
-        check(abs(card - (windowWidth - 52)) < 1 && card >= 260, "widget fit: the card width is the window width minus 52 (\(card) of \(windowWidth))")
+        // 第 296 条：卡片最宽 = 回答正文宽 − 8，按聊天区实际宽度算。iPhone 竖屏四种宽和原来"窗口宽 − 52"一样；
+        // 聊天区宽了（iPad、横屏）不超过正文最宽 760 − 8；还没量到聊天区时照旧按窗口宽。
+        let chatWidths: [CGFloat] = [390, 402, 430, 440, 700, 1032, 1366]
+        let cards = chatWidths.map { JavaScriptSandbox.chatCardWidth(chatWidth: $0) }
+        let savedChatWidth = JavaScriptSandbox.measuredChatWidth
+        JavaScriptSandbox.measuredChatWidth = 700
+        let measuredCard = JavaScriptSandbox.chatCardWidth()
+        JavaScriptSandbox.measuredChatWidth = 0
+        let fallbackCard = JavaScriptSandbox.chatCardWidth()
+        JavaScriptSandbox.measuredChatWidth = savedChatWidth
+        check(cards == [338, 350, 378, 388, 648, 752, 752] && measuredCard == 648 && abs(fallbackCard - (windowWidth - 52)) < 1 && card >= 260,
+              "widget fit: the card is the answer body width minus 8, from the measured chat width — iPhone widths unchanged, never wider than the 760 body (\(cards), measured 700 → \(measuredCard), not measured → \(fallbackCard) of window \(windowWidth)) (296)")
         func run(_ html: String, code: String = "return 1") async -> JavaScriptSandbox.RunResult {
             var request = JavaScriptSandbox.RunRequest(code: code)
             request.html = html
@@ -16388,6 +17085,10 @@ extension StreamingInteractionRegression {
         }
         _ = await SessionLoadingRegression.waitVisible(session.id, after: 0)
         await pause(300)
+        // 第 296 条：聊天页画出来后，小部件卡片用的就是这一页量到的聊天区宽度，不是另外按窗口算的。
+        check(abs(JavaScriptSandbox.measuredChatWidth - window.bounds.width) < 1
+              && JavaScriptSandbox.chatCardWidth() == JavaScriptSandbox.chatCardWidth(chatWidth: window.bounds.width),
+              "svg box: the chat page measured its width for widget cards (measured \(JavaScriptSandbox.measuredChatWidth), page \(window.bounds.width), card \(JavaScriptSandbox.chatCardWidth())) (296)")
 
         /// 列表区里最长的一段整行空白（点）。每行的底色取这一行最左边那一点（行两边留着边，总是底色）。
         func longestBlank(_ list: UIView) -> (points: Int, image: UIImage) {
@@ -17176,11 +17877,11 @@ extension StreamingInteractionRegression {
         sol.reasoningEffort = ReasoningEffort.none.rawValue
         let offBody = await body(sol, store.resolveParameterPlan(for: sol))
         let offSummary = summary(sol)
-        check(kind == .unconfirmed && levels == [.none, .minimal, .low, .medium, .high, .xhigh, .max, .ultra]
+        check(kind == .unconfirmed && levels == [.none, .minimal, .low, .medium, .high, .xhigh, .max, .ultra, .extra]
                 && autoBody["reasoning"] == nil && autoSummary == "未确认/false"
                 && defaultPlan.reasoningEffort == "medium" && effort(defaultBody) == "medium"
                 && effort(highBody) == "high" && highSummary == "强制 · high/true"
-                && effort(offBody) == "none" && offSummary == "强制 · 关闭/false",
+                && effort(offBody) == "none" && offSummary == "强制 · 不思考/false",
               "reasoning forced: Responses, not detected — auto sends nothing; forced starts at medium and sends what is picked "
                 + "(kind \(kind), levels \(levels.map(\.rawValue)), auto \(autoBody["reasoning"] == nil ? "none" : "sent") \(autoSummary), "
                 + "default \(effort(defaultBody) ?? "-"), high \(effort(highBody) ?? "-") \(highSummary), off \(effort(offBody) ?? "-") \(offSummary))")
@@ -17220,14 +17921,135 @@ extension StreamingInteractionRegression {
                 && ParameterOverride.forced.title == "强制",
               "reasoning forced: only thinking-only and not-detected offer 强制; the choice is saved and old values still load (\(offersForced))")
 
-        // 5. 截两张思考强度页（没探测出来选了强制、只能思考选了强制），看字和档位菜单；结果目录里 streaming-reasoning-forced-*.png。
+        // 6. 第 285 条（11-28 用户："强制的话就改成 1.开关 2.强度"、"开关应该改成两个 开/自适应"、"加一个强度 叫extra"）：
+        //    Anthropic Messages 格式没探测过默认"自适应"，选"开"就发 enabled（跟着模型存）；探测确认"开"能用的默认"开"、打勾；
+        //    强度里有 extra，原样发；最下面那行小字照实写出发的字段。别的格式没有开关这一行。
+        func thinkingType(_ body: [String: Any]) -> String? { (body["thinking"] as? [String: Any])?["type"] as? String }
+        func outputEffort(_ body: [String: Any]) -> String? { (body["output_config"] as? [String: Any])?["effort"] as? String }
+        var claude = offline("offline-claude", .anthropicMessages)
+        store.setParameterOverride(.forced, for: claude, parameter: .reasoningEffort)
+        claude.reasoningEffort = ReasoningEffort.extra.rawValue
+        let claudeLevels = ReasoningRequestResolver.forcedLevels(for: claude.providerCompatibleConfiguration, feature: feature(claude))
+        let adaptivePlan = store.resolveParameterPlan(for: claude)
+        let adaptiveBody = await body(claude, adaptivePlan)
+        store.setForcedReasoningSwitch(.anthropicThinkingWithEffort, for: claude)
+        let enabledBody = await body(claude, store.resolveParameterPlan(for: claude))
+        let chosenSwitch = ReasoningRequestResolver.forcedSwitch(feature: feature(claude))
+        let probed = offline("offline-claude-probed", .anthropicMessages)
+        store.parameterSupport.recordFeatureProbe(
+            reasoningRequestStrategy: .anthropicThinkingWithEffort,
+            reasoningStrategyProbeStates: [
+                .anthropicAdaptiveEffort: [.medium: .unsupported],
+                .anthropicThinkingWithEffort: [.low: .supported, .medium: .supported, .high: .supported, .extra: .unsupported]
+            ],
+            reasoningEffortLevels: [.low: .supported, .medium: .supported, .high: .supported, .extra: .unsupported],
+            reasoningProbeCompleted: true,
+            ModelKey(configID: probed.id, baseURL: probed.baseURL, protocolMode: probed.protocolMode, model: probed.model)
+        )
+        store.setParameterOverride(.forced, for: probed, parameter: .reasoningEffort)
+        let probedFeature = feature(probed)
+        let probedSwitch = ReasoningRequestResolver.forcedSwitch(feature: probedFeature)
+        let ticks = [
+            probedFeature.isReasoningStrategyConfirmed(.anthropicThinkingWithEffort),
+            probedFeature.isReasoningStrategyConfirmed(.anthropicAdaptiveEffort),
+            probedFeature.isReasoningEffortConfirmed(.high, strategy: .anthropicThinkingWithEffort),
+            probedFeature.isReasoningEffortConfirmed(.extra, strategy: .anthropicThinkingWithEffort)
+        ]
+        let responsesSwitch = ReasoningRequestResolver.offersForcedSwitch(sol)
+        check(claudeLevels.contains(.extra) && thinkingType(adaptiveBody) == "adaptive" && outputEffort(adaptiveBody) == "extra"
+                && ReasoningRequestResolver.forcedSwitchTitle(.anthropicThinkingWithEffort) == "enabled"
+                && ReasoningRequestResolver.forcedSwitchTitle(.anthropicAdaptiveEffort) == "adaptive"
+                && chosenSwitch == .anthropicThinkingWithEffort && thinkingType(enabledBody) == "enabled" && outputEffort(enabledBody) == "extra"
+                && probedSwitch == .anthropicThinkingWithEffort && ticks == [true, false, true, false]
+                && !responsesSwitch && ReasoningRequestResolver.offersForcedSwitch(claude),
+              "reasoning forced: Anthropic format — not probed defaults to adaptive (\(thinkingType(adaptiveBody) ?? "-") + \(outputEffort(adaptiveBody) ?? "-")); "
+                + "the switch options read enabled / adaptive (11-29); picking enabled sends enabled (\(thinkingType(enabledBody) ?? "-")); a probe that confirmed enabled makes it the default "
+                + "with ticks \(ticks); other formats have no switch row (285)")
+
+        // 7. 第 284 条（11-29 用户："claude格式的开/自适应 那个按钮动画有问题 还卡顿"，"开始改 一起改 不用量了"）：点"开 / 自适应"、
+        //    点"强制"或换一档时只存这一个模型的能力文件（原来每点一下把所有模型的文件都过一遍，强度那边还把所有对话、设置全存一遍）。
+        //    真的设置仓库放临时目录：两个模型在内存里都改了，只存 A，读回来 A 是新的、B 还是旧的；再全存一次 B 也跟上。
+        let saveRoot = FileManager.default.temporaryDirectory.appendingPathComponent("forced-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: saveRoot) }
+        let modelA = offline("offline-save-a", .anthropicMessages), modelB = offline("offline-save-b", .anthropicMessages)
+        func modelKey(_ configuration: APIConfiguration) -> ModelKey {
+            let normalized = configuration.providerCompatibleConfiguration
+            return ModelKey(configID: normalized.id, baseURL: normalized.baseURL, protocolMode: normalized.protocolMode, model: normalized.model)
+        }
+        var twoModels = AppSettings.defaults
+        twoModels.configurations = [modelA, modelB]
+        twoModels.activeConfigurationID = modelA.id
+        var support = ModelParameterSupport()
+        support.setOverride(.forced, modelKey(modelA), .reasoningEffort)
+        support.setOverride(.forced, modelKey(modelB), .reasoningEffort)
+        let writer = ProviderSettingsFileRepository(rootDirectory: saveRoot)
+        let settingsSaved = writer.saveSettings(twoModels).succeeded
+        let fullSaved = writer.saveParameterSupport(support).succeeded
+        support.setForcedReasoningSwitch(.anthropicThinkingWithEffort, modelKey(modelA))
+        support.setForcedReasoningSwitch(.anthropicThinkingWithEffort, modelKey(modelB))
+        let oneSaved = writer.saveParameterSupport(support, onlyModel: modelKey(modelA)).succeeded
+        func reread() -> ModelParameterSupport? {
+            if case .success(let snapshot) = ProviderSettingsFileRepository(rootDirectory: saveRoot).loadSnapshot() { return snapshot.parameterSupport }
+            return nil
+        }
+        let afterOne = reread()
+        let laterFullSaved = writer.saveParameterSupport(support).succeeded
+        let afterAll = reread()
+        let switches = [afterOne?.featureCapability(modelKey(modelA)).forcedReasoningSwitch,
+                        afterOne?.featureCapability(modelKey(modelB)).forcedReasoningSwitch,
+                        afterAll?.featureCapability(modelKey(modelB)).forcedReasoningSwitch]
+        check(settingsSaved && fullSaved && oneSaved && laterFullSaved
+                && switches == [.anthropicThinkingWithEffort, nil, .anthropicThinkingWithEffort]
+                && afterOne?.capability(modelKey(modelB), .reasoningEffort).override == .forced,
+              "reasoning forced: tapping 开/自适应 or a level saves only that model's capability file; the other model's file is left alone "
+                + "until a full save (A, B after the one-model save, B after a full save: \(switches.map { $0.map(\.rawValue) ?? "nil" })) (284)")
+
+        // 第 293 条（11-29 用户："其他的思考也这么做 就是强度改成 不思考 /乱七八糟的字段"、"行"）：能关思考的模型、手动选档也是"强度"一行菜单。
+        //    造三个探测过的模型：能关、有 low / high 两档；只能开关；只能思考、手动选了 high。
+        func probedKey(_ c: APIConfiguration) -> ModelKey {
+            ModelKey(configID: c.id, baseURL: c.baseURL, protocolMode: c.protocolMode, model: c.model)
+        }
+        var toggleEffort = offline("offline-toggle-effort", .chatCompletions)
+        store.parameterSupport.recordFeatureProbe(
+            reasoningRequestStrategy: .thinkingTypeWithEffort, reasoningDisabledRequestStrategy: .thinkingTypeWithEffort,
+            reasoningEffortLevels: [.none: .supported, .low: .supported, .high: .supported],
+            reasoningProbeCompleted: true, probedKey(toggleEffort)
+        )
+        toggleEffort.reasoningEffort = ReasoningEffort.high.rawValue
+        var toggleOnly = offline("offline-toggle-only", .chatCompletions)
+        store.parameterSupport.recordFeatureProbe(
+            reasoningRequestStrategy: .thinkingTypeToggle, reasoningDisabledRequestStrategy: .thinkingTypeToggle,
+            reasoningEffortLevels: [.none: .supported, .on: .supported],
+            reasoningProbeCompleted: true, probedKey(toggleOnly)
+        )
+        toggleOnly.reasoningEffort = ReasoningEffort.none.rawValue
+        var manual = offline("offline-only-manual", .responses)
+        store.parameterSupport.recordFeatureProbe(
+            reasoningRequestStrategy: .openAIResponsesEffort,
+            reasoningEffortLevels: [.low: .supported, .high: .supported],
+            reasoningProbeCompleted: true, probedKey(manual)
+        )
+        store.setParameterOverride(.manual, for: manual, parameter: .reasoningEffort)
+        manual.reasoningEffort = ReasoningEffort.high.rawValue
+        let menuKinds = [feature(toggleEffort), feature(toggleOnly), feature(manual)].map(\.reasoningControlKind)
+        let menuSummaries = [summary(toggleEffort), summary(toggleOnly), summary(manual)]
+        check(menuKinds == [.toggleWithEffort, .toggle, .thinkingOnly]
+                && menuSummaries == ["high/true", "不思考/false", "high/true"] && ReasoningEffort.none.title == "不思考",
+              "reasoning menus: the turn-off choice reads 不思考 everywhere, levels keep their field names (\(menuKinds), \(menuSummaries)) (293)")
+
+        // 5. 截六张思考强度页（没探测出来选了强制、只能思考选了强制、Anthropic 格式的开关 + 强度，第 293 条的三种"强度"菜单），
+        //    看字和档位菜单；结果目录里 streaming-reasoning-forced-*.png。
         if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
             let window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: 393, height: 520)
             var rendered = 0
-            for (name, configuration, style) in [("unconfirmed", sol, UIUserInterfaceStyle.light), ("thinking-only-dark", only, .dark)] {
+            var switchPage: [String] = []
+            var menuPages: [String: [String]] = [:]
+            for (name, configuration, style) in [("unconfirmed", sol, UIUserInterfaceStyle.light), ("thinking-only-dark", only, .dark),
+                                                 ("anthropic-switch", probed, .light), ("menu-toggle-effort", toggleEffort, .light),
+                                                 ("menu-toggle-only-dark", toggleOnly, .dark), ("menu-thinking-manual", manual, .light)] {
                 var shown = configuration
-                if name == "unconfirmed" { shown.reasoningEffort = ReasoningEffort.high.rawValue }
+                if name == "unconfirmed" || name == "anthropic-switch" { shown.reasoningEffort = ReasoningEffort.high.rawValue }
                 let page = Form {
                     ParameterControlGroup(configuration: .constant(shown), parameterSupport: store.parameterSupport,
                                           scope: .reasoning) { _, _, _ in }
@@ -17238,12 +18060,180 @@ extension StreamingInteractionRegression {
                 window.isHidden = false
                 await pause(450)
                 screenshot(window, "reasoning-forced-\(name)")
+                let labels = accessibilityElements(in: window) { _ in true }
+                    .map { "\($0.accessibilityLabel ?? "")=\($0.accessibilityValue ?? "")" }
+                if name == "anthropic-switch" {
+                    switchPage = labels
+                } else if name.hasPrefix("menu-") {
+                    menuPages[name] = labels
+                }
                 rendered += 1
             }
             window.isHidden = true
             window.rootViewController = nil
-            check(rendered == 2, "reasoning forced: rendered \(rendered) screenshots of the thinking page")
+            check(rendered == 6, "reasoning forced: rendered \(rendered) screenshots of the thinking page")
+            // 第 293 条：三种页面都只有一行"强度"菜单、右边是当前选的；能关思考的没有原来那排"关闭 | 开启"，也没有"开启时的等级""手动选择等级"。
+            func menuPage(_ name: String, shows value: String) -> Bool {
+                let page = menuPages[name] ?? []
+                let joined = page.joined(separator: " ")
+                // 菜单按钮读出来是"强度、当前选的"（左边那个"强度"字是单独一项）。
+                return page.filter { $0.hasPrefix("强度、") }.count == 1 && page.contains { $0.hasPrefix("强度、\(value)=") }
+                    && !page.contains { $0.hasPrefix("关闭=") || $0.hasPrefix("开启=") }
+                    && !joined.contains("开启时的等级") && !joined.contains("手动选择等级")
+            }
+            check(menuPage("menu-toggle-effort", shows: "high") && menuPage("menu-toggle-only-dark", shows: "不思考")
+                    && menuPage("menu-thinking-manual", shows: "high"),
+                  "reasoning menus: toggle-with-levels, toggle-only and manual each show one 强度 menu with the current pick, no 关闭/开启 segments (293) "
+                    + "(\(menuPages.mapValues { $0.filter { $0.contains("强度") || $0.contains("关闭") || $0.contains("开启") || $0.contains("等级") } }))")
+            // 11-29 用户（"改成enable和ad啥的""不要展示请求头""两个都改成…点击展开更多的选项"）：开关、强度两行都是点开选的菜单，
+            // 开关写 enabled / adaptive，没有"实际发送"那行。
+            let joined = switchPage.joined(separator: " ")
+            check(joined.contains("enabled") && !joined.contains("自适应") && !joined.contains("实际发送") && joined.contains("强度"),
+                  "reasoning forced: the Anthropic switch row reads enabled/adaptive, both rows are menus and the 实际发送 line is gone (\(switchPage.filter { $0.contains("开关") || $0.contains("强度") || $0.contains("enabled") }))")
         }
+    }
+
+    /// 11-29 22:0x 用户："这个 思考强度 从自动改成强制 总是会卡一下""这个改的时候 会先回去一下 然后才变成正确的"（第 297 条）。
+    /// 按需跑（22:0x 先用它查出"点完先跳回自动"，22:3x 改完后改成检查不再跳回）：在真的对话设置里点进思考强度页，按一下"强制"那一段，每 8 毫秒记一次分段控件选中的是哪段，看会不会先跳回"自动"。
+    static func reasoningFlickerProbe() async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "reasoning flicker: no window scene"); return
+        }
+        func segmented(in view: UIView) -> [UISegmentedControl] {
+            var found: [UISegmentedControl] = []
+            if let control = view as? UISegmentedControl { found.append(control) }
+            for sub in view.subviews { found += segmented(in: sub) }
+            return found
+        }
+        func titles(_ control: UISegmentedControl) -> [String] {
+            (0..<control.numberOfSegments).map { control.titleForSegment(at: $0) ?? "?" }
+        }
+        typealias Case = (label: String, model: String, mode: APIProtocolMode, probe: ReasoningRequestStrategy?)
+        // 顺序故意排成：先 Responses、再 Anthropic 两次，分清"开关"那行是每次都慢还是只是第一次建菜单慢。
+        let cases: [Case] = [
+            ("responses-probed", "offline-responses-flicker", .responses, .openAIResponsesEffort),
+            ("anthropic-probed", "offline-claude-flicker", .anthropicMessages, .anthropicAdaptiveEffort),
+            ("anthropic-probed-2", "offline-claude-flicker-2", .anthropicMessages, .anthropicAdaptiveEffort),
+            ("unconfirmed", "offline-unconfirmed-flicker", .responses, nil)
+        ]
+        for item in cases {
+            let session = ChatSession(title: "闪", messages: [ChatMessage(role: .user, text: "问")])
+            let store = ChatStore(regressionSessions: [session])
+            let configuration = APIConfiguration(name: "offline", baseURL: "https://replay.invalid/v1", model: item.model, instructions: "",
+                protocolMode: item.mode, memoryMode: .manualTranscript, streamResponses: true, temperature: 1)
+            store.regressionBindConfiguration(configuration, sessionID: session.id)
+            let normalized = store.currentConversationConfiguration.providerCompatibleConfiguration
+            let key = ModelKey(configID: normalized.id, baseURL: normalized.baseURL, protocolMode: normalized.protocolMode, model: normalized.model)
+            if let strategy = item.probe {
+                store.parameterSupport.recordFeatureProbe(
+                    reasoningRequestStrategy: strategy,
+                    reasoningEffortLevels: [.low: .supported, .medium: .supported, .high: .supported],
+                    reasoningProbeCompleted: true,
+                    key
+                )
+            }
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 900)
+            window.rootViewController = UIHostingController(rootView: ConversationQuickSettingsSheet(store: store))
+            window.makeKeyAndVisible()
+            await pause(900)
+            var opened = false
+            for element in accessibilityElements(in: window, where: { $0.contains("思考强度") }) where !opened {
+                opened = element.accessibilityActivate()
+            }
+            await pause(1_200)
+            let kind = ParameterControlGroup.featureCapability(configuration: store.currentConversationConfiguration,
+                                                               parameterSupport: store.parameterSupport).reasoningControlKind
+            guard let control = segmented(in: window).first(where: { titles($0).contains("强制") }),
+                  let forced = titles(control).firstIndex(of: "强制") else {
+                check(false, "reasoning flicker [\(item.label)]: no segmented control with 强制 (kind \(kind), opened \(opened), controls \(segmented(in: window).map(titles)))")
+                window.isHidden = true
+                continue
+            }
+            let segmentTitles = titles(control)
+            let before = control.selectedSegmentIndex
+            var samples: [String] = []
+            func sample(_ start: CFTimeInterval) {
+                let current = segmented(in: window).first { titles($0).contains("强制") }
+                let index = current?.selectedSegmentIndex ?? -9
+                let name = (current != nil && index >= 0) ? titles(current!)[index] : "无(\(index))"
+                if samples.last.map({ $0.hasSuffix(":" + name) }) != true {
+                    samples.append("\(Int((CACurrentMediaTime() - start) * 1000))ms:\(name)")
+                }
+            }
+            let start = CACurrentMediaTime()
+            control.selectedSegmentIndex = forced
+            control.sendActions(for: .valueChanged)
+            let handlerMS = (CACurrentMediaTime() - start) * 1000
+            sample(start)
+            while CACurrentMediaTime() - start < 1.5 {
+                await pause(8)
+                sample(start)
+            }
+            screenshot(window, "reasoning-flicker-\(item.label)")
+            let override = store.parameterSupport.capability(key, .reasoningEffort).override
+            // 第 297 条改后：点完第一下就是"强制"，之后再没回到原来那段。
+            let wentBack = samples.contains { $0.hasSuffix(":" + segmentTitles[before]) }
+            let firstShown = samples.first.map { String($0.split(separator: ":").last ?? "") } ?? ""
+            check(firstShown == "强制" && !wentBack && override == .forced,
+                  "reasoning flicker [\(item.label)]: right after tapping 强制 the control shows 强制 and never jumps back (297) — kind \(kind), segments \(segmentTitles), before \(segmentTitles[before]); "
+                    + "handler \(String(format: "%.1f", handlerMS))ms; selection over time \(samples); override now \(override.rawValue)")
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        // 手机上改对话设置时还会存一遍所有对话：`persistConversations` 对每个没变的对话都算一遍 `persistenceSignature`（把每条消息全文过一遍）。
+        // 按真机上一份库的量造假数据（97 个对话、1040 条消息，消息正文合计约 600 万字节；工具记录没算，所以是下限），量算一遍要多久。
+        let sessionCount = 97, messageCount = 1_040
+        let line = String(repeating: "这是一段用来量校验值耗时的中文正文，内容随便写写。", count: 80)   // 约 2 千字、6 千字节
+        var fakeSessions: [ChatSession] = []
+        for index in 0..<sessionCount {
+            let perSession = messageCount / sessionCount + (index < messageCount % sessionCount ? 1 : 0)
+            fakeSessions.append(ChatSession(title: "量\(index)", messages: (0..<perSession).map { number in
+                ChatMessage(role: number % 2 == 0 ? .user : .assistant, text: line + "\(index)-\(number)")
+            }))
+        }
+        let bytes = fakeSessions.reduce(0) { $0 + $1.messages.reduce(0) { $0 + $1.text.utf8.count } }
+        let signatureStore = ChatStore(regressionSessions: fakeSessions)
+        var rounds: [String] = []
+        for _ in 0..<3 {
+            let begin = CACurrentMediaTime()
+            var sink = 0
+            for session in signatureStore.sessions { sink &+= signatureStore.persistenceSignature(for: session) }
+            rounds.append(String(format: "%.0fms", (CACurrentMediaTime() - begin) * 1000) + (sink == 42 ? "!" : ""))
+        }
+        check(true, "reasoning flicker: hashing every conversation once like persistConversations does — \(sessionCount) conversations, "
+                + "\(fakeSessions.reduce(0) { $0 + $1.messages.count }) messages, \(bytes / 1_000_000) MB text: \(rounds) (simulator on this Mac; phone is slower)")
+    }
+
+    /// 第 285 条（11-29 用户："应该先确定哪一个开关支持 在测试不同的"）：Anthropic Messages 格式探测思考时，两种开关写法（自适应 / 开）
+    /// 先各发一个 medium 请求看哪种能用，再只在能用的那种上把各档挨个试（medium 不重发）；extra 也试。假服务商只认"自适应"、
+    /// 只认 low～max 五档，回放不连外网。
+    static func reasoningSwitchProbeChecks() async {
+        URLProtocol.registerClass(ReasoningProbeStubURLProtocol.self)
+        defer { URLProtocol.unregisterClass(ReasoningProbeStubURLProtocol.self) }
+        ReasoningProbeStubURLProtocol.reset()
+        let configuration = APIConfiguration(name: "probe-stub", baseURL: "https://probe-stub.invalid/v1", model: "stub-claude",
+            instructions: "", protocolMode: .anthropicMessages, memoryMode: .manualTranscript, streamResponses: true, temperature: 1)
+        let result = await ParameterProbeEngine().probe(configuration: configuration, apiKey: "offline-unused", parameters: [.reasoningEffort])
+        let bodies = ReasoningProbeStubURLProtocol.bodies()
+        func thinking(_ body: [String: Any]) -> String? { (body["thinking"] as? [String: Any])?["type"] as? String }
+        func effort(_ body: [String: Any]) -> String? { (body["output_config"] as? [String: Any])?["effort"] as? String }
+        let withThinking = bodies.filter { thinking($0) != nil }
+        let firstTwo = withThinking.prefix(2).map { "\(thinking($0) ?? "-")+\(effort($0) ?? "-")" }
+        let enabledWithEffort = withThinking.filter { thinking($0) == "enabled" && effort($0) != nil }.count
+        let adaptiveMedium = withThinking.filter { thinking($0) == "adaptive" && effort($0) == "medium" }.count
+        let adaptiveExtra = withThinking.filter { thinking($0) == "adaptive" && effort($0) == "extra" }.count
+        let adaptive = result.reasoningStrategyProbeStates[.anthropicAdaptiveEffort] ?? [:]
+        let enabled = result.reasoningStrategyProbeStates[.anthropicThinkingWithEffort] ?? [:]
+        check(firstTwo == ["adaptive+medium", "enabled+medium"] && enabledWithEffort == 1 && adaptiveMedium == 1 && adaptiveExtra == 1
+                && result.reasoningRequestStrategy == .anthropicAdaptiveEffort
+                && enabled == [.medium: .unsupported]
+                && [ReasoningEffort.low, .medium, .high, .xhigh, .max].allSatisfy { adaptive[$0] == .supported }
+                && adaptive[.extra] == .unsupported,
+              "reasoning switch probe: Anthropic format tries one request per switch first (\(firstTwo)), then all levels only on the one that works "
+                + "(enabled+effort sent \(enabledWithEffort)×, adaptive+medium \(adaptiveMedium)×, extra tried \(adaptiveExtra)×; "
+                + "picked \(result.reasoningRequestStrategy?.rawValue ?? "-"); enabled \(enabled.map { "\($0.key.rawValue):\($0.value.rawValue)" })) (285)")
     }
 
     static func probeModesChecks() async {
@@ -18225,6 +19215,14 @@ extension StreamingInteractionRegression {
         check(marks.count == 2 && notesShown && alert.contains("为什么停了") && alert.contains { $0.contains("内存小的手机停得更早") }
                 && alert.contains("去看后台与提醒") && alert.contains("知道了"),
               "background answer: only the two background-stop notes get the exclamation mark, and it explains why with a button to 后台与提醒 (marks \(marks.count), notes \(notesShown), alert \(alert.filter { $0.count < 12 }))")
+        // 第 273 条（11-28 用户："改成ipad"）：给人看的字在 iPad 上把"手机"换成"iPad"，挨着中文留空格；iPhone 上原样。
+        check(DeviceWording.padText("内存小的手机停得更早。") == "内存小的 iPad 停得更早。"
+                && DeviceWording.padText("手机上没有能打开它的 App") == "iPad 上没有能打开它的 App"
+                && DeviceWording.padText("设置只存在这台手机上，API Key") == "设置只存在这台 iPad 上，API Key"
+                && DeviceWording.padText("由手机直接发给，内容存在手机上") == "由 iPad 直接发给，内容存在 iPad 上"
+                && DeviceWording.padText("没有那两个字") == "没有那两个字"
+                && DeviceWording.local("只读这台手机上的旧对话") == (UIDevice.current.userInterfaceIdiom == .pad ? "只读这台 iPad 上的旧对话" : "只读这台手机上的旧对话"),
+              "iPad wording: 手机 becomes iPad with a space next to Chinese; on iPhone the text is unchanged")
         window.rootViewController?.dismiss(animated: false)
         window.isHidden = true
     }
@@ -20605,4 +21603,69 @@ extension StreamingInteractionRegression {
         }
         check(load.recovered || report["ok"] as? Bool == true, "crash check: the database opens and recovers after the app was killed")
     }
+}
+
+/// 第 285 条：思考探测用的假服务商（只接 probe-stub.invalid）。按请求体回话：thinking.type = enabled 一律 400（说只认 adaptive）；
+/// output_config.effort 不是 low～max 五档之一的 400；其余 200、回一句 OK。
+final class ReasoningProbeStubURLProtocol: URLProtocol, @unchecked Sendable {
+    private final class State: @unchecked Sendable {
+        let lock = NSLock()
+        var bodies: [[String: Any]] = []
+    }
+    private static let state = State()
+
+    static func reset() {
+        state.lock.lock(); defer { state.lock.unlock() }
+        state.bodies = []
+    }
+
+    static func bodies() -> [[String: Any]] {
+        state.lock.lock(); defer { state.lock.unlock() }
+        return state.bodies
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "probe-stub.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return
+        }
+        var data = request.httpBody ?? Data()
+        if data.isEmpty, let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 16_384)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                guard count > 0 else { break }
+                data.append(buffer, count: count)
+            }
+            stream.close()
+        }
+        let body = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+        Self.state.lock.lock()
+        Self.state.bodies.append(body)
+        Self.state.lock.unlock()
+        let thinking = (body["thinking"] as? [String: Any])?["type"] as? String
+        let effort = (body["output_config"] as? [String: Any])?["effort"] as? String
+        let status: Int
+        let reply: String
+        if thinking == "enabled" {
+            status = 400
+            reply = #"{"type":"error","error":{"type":"invalid_request_error","message":"thinking.type enabled is not supported for this model; use adaptive thinking."}}"#
+        } else if let effort, !["low", "medium", "high", "xhigh", "max"].contains(effort) {
+            status = 400
+            reply = #"{"type":"error","error":{"type":"invalid_request_error","message":"output_config.effort: Input should be low, medium, high, xhigh or max."}}"#
+        } else {
+            status = 200
+            reply = #"{"id":"msg_stub","type":"message","role":"assistant","model":"stub-claude","content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":2}}"#
+        }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
