@@ -1,302 +1,289 @@
 # Hesper
 
-**用 Swift 原生实现的 iOS 本地 Agent。** [English](#english)
+<p align="center">
+  <img src="文档/截图/icon.png" alt="Hesper 图标" width="128" height="128">
+</p>
 
-iPhone 或 iPad 直接请求你配置的模型服务。模型提出工具调用，设备上的 Swift 代码检查权限、执行工具、保存结果，再把结果交给模型。整个流程无需部署 Hesper 服务器。
+<p align="center">
+  <strong>用 Swift 原生实现的 iOS 本地 Agent</strong><br>
+  A local agent for iPhone and iPad, built in Swift
+</p>
 
-这里的「本地」指 Agent 的调度、工具执行和状态管理。推理在哪里运行，由你配置的模型端点决定。可以用云端 API，也可以连到局域网内运行模型的电脑。消息、文件片段和工具结果可能随请求发往该端点。
+<p align="center">
+  <a href="https://apps.apple.com/cn/app/id6830583336">App Store 中国大陆</a> ·
+  <a href="../../releases">开源版本</a> ·
+  <a href="#实现细节">实现细节</a> ·
+  <a href="#本地编译">本地编译</a> ·
+  <a href="#english">English</a>
+</p>
 
-[工具执行](#工具执行) · [中断恢复](#中断恢复) · [模型协议](#模型协议) · [上下文](#上下文) · [流式排版](#流式排版) · [编译与测试](#编译与测试)
+Hesper 让模型服务和设备上的 Agent 分开。你可以配置 OpenAI、Anthropic、Gemini、百炼、中转服务，或者局域网里的模型端点。模型提出下一步，iPhone 或 iPad 上的 Swift 代码负责检查权限、执行工具、保存结果，再把结果交回模型。对话、文件夹和工具记录保存在本机，不需要部署 Hesper 后端。推理在哪运行，由你配置的端点决定，发送给端点的内容也由你的模型配置决定。
 
-## 工具执行
+<p align="center">
+  <img src="文档/截图/widget-island.png" width="260" alt="Agent 生成可拖动旋转的 SVG 小岛">
+  <img src="文档/截图/file-excel-chat.png" width="260" alt="Agent 处理 Excel 并在对话中展示表格">
+</p>
 
-**如果模型已经建好了提醒，但最后一句“已完成”没收到，重试时还该再建一次吗？**
+<p align="center"><sub>可以运行代码和交互组件，也可以在对话里处理真实文件。</sub></p>
 
-在 Hesper 里，一次回答可以跨越多次模型请求。工具有自己的调用 ID、执行状态和持久化结果。要追踪一次操作，先看 [ChatStore.sendWithMemoryTools](ios开发/Wenxia/Services/ChatStore.swift)，再看 [工具过程记录](ios开发/Wenxia/Services/ChatStore+ToolProcess.swift)。
+## 你可以拿它做什么
 
-```text
-App → 模型    发送上下文和当前可用的工具定义
-模型 → App    流式返回文字、调用 ID、工具名和参数
-App 本机      记录计划 → 检查权限 → 按需确认 → 执行 → 保存结果
-App → 模型    按调用 ID 回传结果
-模型 → App    继续回答，或提出下一次调用
+### 一次完整的 Agent 任务
+
+> 帮我下载 11 月消费明细，按类别汇总成 Excel，上传之前让我看一眼。
+
+Hesper 可以依次完成这些步骤。它在浏览器里打开网页并读取明细，把下载文件放进当前对话的文件夹，在设备上的隔离 JavaScript 环境中处理 CSV，再把生成的 Excel 保存回同一个文件夹。上传前会显示权限卡片，登录、密码、验证码和付款步骤由你自己接手。
+
+<p align="center">
+  <img src="文档/截图/browser-takeover.png" width="260" alt="浏览器输入密码时交给用户接手">
+  <img src="文档/截图/file-folder.png" width="260" alt="每个对话自己的文件夹">
+  <img src="文档/截图/ask-before-upload.png" width="260" alt="上传文件前请求用户选择权限">
+</p>
+
+### 代码、图表和交互内容
+
+代码工具在手机上的 WebKit 沙箱里运行，默认断网，数学库和图表库随 App 提供。模型可以生成回归图、SVG 插画、可拖动的 SVG 小岛或五子棋，结果直接出现在回答中。
+
+<p align="center">
+  <img src="文档/截图/code-regression.png" width="260" alt="用代码做线性回归">
+  <img src="文档/截图/svg-pelican.png" width="260" alt="SVG 鹈鹕骑自行车">
+  <img src="文档/截图/widget-gomoku.png" width="260" alt="一台手机上的双人五子棋">
+</p>
+
+### 对话、记忆和系统工具
+
+长期记忆可以查看、修改和删除。对话支持跨对话搜索，也可以创建系统提醒事项和闹钟。长对话压缩时，原始记录仍然留在本机。
+
+<p align="center">
+  <img src="文档/截图/memory.png" width="260" alt="长期记忆管理">
+  <img src="文档/截图/search-history.png" width="260" alt="跨对话搜索">
+  <img src="文档/截图/reminders-alarm.png" width="260" alt="创建提醒和系统闹钟">
+</p>
+
+## 实现细节
+
+这些部分是 Hesper 里比较值得从源码看的设计。它们都对应实际的用户行为和回归用例。
+
+### 1. SSE 流式输出，接收、排版和滚动各自工作
+
+模型输出不是一段完整文字。一次网络回调可能只到达半个汉字，也可能同时包含多条 SSE 事件。Hesper 的 `HTTPTransport` 先按字节缓存到完整换行，再用 UTF-8 解码，把同一事件的多行 `data:` 合并后交给协议客户端。正文和思考内容分开累计，工具调用到达时先交付之前积压的文字。
+
+显示层又是另一条时间线。最近输入速度和屏幕上的积压量决定每次发布多少字，第一段尽快出现，突发输出时平滑追赶。Markdown 不会在每个 token 到达时把全文重新解析。活动尾部先以纯文本显示，等列表、代码块、公式或表格的边界确定后，再把稳定块交给富文本渲染器，已经排好的块继续复用。
+
+滚动也不跟着网络回调硬跳。你开始拖动或列表进入惯性滚动时，App 停止写入自动滚动位置，但继续提交新行的高度。这样手指负责阅读位置，回答仍然可以继续增长。
+
+- [SSE 字节与事件解析](ios开发/Wenxia/Services/HTTPTransport.swift)
+- [流式增量与工具边界](ios开发/Wenxia/Services/OpenAIClient.swift)
+- [Markdown 安全边界](ios开发/Wenxia/Views/MessageBubble.swift)
+- [滚动位置与行高提交](ios开发/Wenxia/Views/PreparedConversationList.swift)
+- [流式回归用例](ios开发/tests/StreamingPipelineRegression.swift) · [边界用例](ios开发/tests/StreamingBoundaryRegression.swift)
+
+### 2. 每个对话一个虚拟文件夹，文件权限由调用参数决定
+
+Agent 模式下，发送到对话里的文件会进入这个对话自己的文件夹。模型可以先列出文件，再用 `read_file`、`write_file` 或 `process_files` 处理。不同对话的文件默认互相看不到，设置里单独开启后才允许跨对话读写。浏览器上传和下载继续限制在当前对话文件夹。
+
+`process_files` 不是把文件路径直接交给 JavaScript。Swift 先根据 `read_files` 准备输入，再根据 `write_files` 检查允许写出的名字和覆盖规则，脚本通过 `wx.files` 读写。脚本尝试写一个没有声明的文件时，整次执行失败，已经声明的第一份文件也不会落盘。代码运行成功后才写回文件，Office 文件还会做基本的压缩包和 XML 完整性检查。覆盖已有文件必须显式指定，旧版本进入回收站，七天内可以恢复。
+
+```js
+// write_files 只允许“先写的.txt”
+wx.files.write("先写的.txt", "1")
+wx.files.write("没声明.txt", "2") // 这次执行失败，前一个文件也不写回
 ```
 
-### 设备上的工具能访问什么
+- [虚拟文件夹与路径校验](ios开发/Wenxia/Services/ConversationFiles.swift)
+- [文件工具与写回规则](ios开发/Wenxia/Services/ConversationFileTools.swift)
+- [未声明读写的回归用例](ios开发/tests/StreamingInteractionRegression.swift)
+- [Agent 工具权限界面](ios开发/Wenxia/Views/SettingsView.swift)
 
-| 工具 | 执行方式 | 源码入口 |
-| --- | --- | --- |
-| 文件 | 从系统「文件」导入副本。默认在当前对话的虚拟文件夹里读写，跨对话访问需要单独开启。 | [路径解析与权限](ios开发/Wenxia/Services/ConversationFileTools.swift) · [文件管理](ios开发/Wenxia/Services/ConversationFiles.swift) |
-| 计算与图表 | 用非持久化的 `WKWebView` 执行 JavaScript，内容规则和 CSP 限制网络访问。math.js、simple-statistics、Chart.js 等库随 App 提供。 | [JavaScriptSandbox](ios开发/Wenxia/Services/JavaScriptSandbox.swift) · [交互组件](ios开发/Wenxia/Views/JSWidgetViews.swift) |
-| 网页 | WebKit 加载真实页面，Agent 可读取页面内容、点击或填写表单。需要用户操作时可以接手同一页面，完成后交回。 | [网页工具](ios开发/Wenxia/Services/WebBrowserTool.swift) · [接手界面](ios开发/Wenxia/Views/WebBrowserTakeoverController.swift) |
-| 系统操作 | 经授权后创建提醒事项。系统闹钟需要 iOS 26 或更高版本。 | [提醒事项](ios开发/Wenxia/Services/RemindersTool.swift) · [闹钟](ios开发/Wenxia/Services/AlarmsTool.swift) |
-| 历史与记忆 | 从本机查找旧对话。长期记忆有独立条目，可以查看、修改和删除。 | [历史搜索](ios开发/Wenxia/Services/ConversationSearch.swift) · [记忆存储](ios开发/Wenxia/Services/MemoryStore.swift) |
+### 3. 同一段对话保留两种上下文视图
 
-文件和网页采用不同的隔离方式。互联网和局域网各用一个持久化的 `WKWebsiteDataStore`。同一环境下，不同对话可以复用网站登录状态。新建对话会得到新的文件夹，但打开同一网站时可能仍然处于登录状态。[浏览环境策略](ios开发/Wenxia/Services/WebBrowserPolicy.swift)
+Hesper 同时维护两套东西。
 
-### 一份 PDF 如何进入模型上下文
+**本地完整档案**保留原始消息、附件、回答分支、工具参数、工具结果和图片。上下文压缩不会删除它们，SQLite 负责保存记录，文件夹保存附件原文。
 
-假设第三页同时有正文和一张图。把整份文档的文字放在前面、所有图片堆在最后，会丢掉图文之间的位置关系。
+**发给模型的轻量上下文**按照当前回答分支组织内容。压缩后，最近三轮对话原样保留，较早内容变成摘要，并附上工具编号、状态和简要说明。工具输出过长时，模型先看到开头、结尾、总行数和查询提示，需要中间内容时再用 `retrieve_tool_history` 按编号分段取回。压缩前的对话片段由 `retrieve_context` 查询，压缩过的图片用编号按需取回。
 
-[PDFDocumentExtractor](ios开发/Wenxia/Services/PDFDocumentExtractor.swift) 在设备上按页提取文字和视觉内容。视觉内容带有页码和页内序号，扫描页也有对应的页面记录。组装多模态消息时，可以把图放回第三页文字旁边。普通对话的 PDF 解析路径保留原文件，发给模型的是提取后的内容。网页上传是另一项独立操作。
+因此，一段 JavaScript 打印 300 行时，模型第一次可以只收到截断结果和 `tool_001`。它需要第 150 行时再查完整档案。重新生成回答后，旧分支的工具编号也不能拿到新分支的数据。
 
-## 中断恢复
+- [上下文构建](ios开发/Wenxia/Services/ModelContext.swift)
+- [压缩策略](ios开发/Wenxia/Services/CompactionEngine.swift)
+- [工具记录查询与分支校验](ios开发/Wenxia/Services/ToolCalling.swift)
+- [300 行工具输出回归用例](ios开发/tests/StreamingInteractionRegression.swift)
 
-回到提醒的例子。网络中断只说明回答没有完整送达，无法据此推断系统是否已经创建提醒。Hesper 分开记录模型生成和工具执行。
+<p align="center">
+  <img src="文档/截图/context-compression.png" width="260" alt="长对话压缩后继续讨论">
+</p>
 
-| 中断时能查到的记录 | 恢复时能做的判断 |
-| --- | --- |
-| 只记录了执行计划 | 可以标记为未执行，无需猜测工具结果。 |
-| 工具已经开始，但没有最终结果 | 把中断或状态不明告知后续流程，避免把缺失结果当成重新执行的许可。 |
-| 同一次调用已经保存结果 | 可以把已有结果交回模型，让回答继续。 |
+### 4. 浏览器搜索、网页内核和用户接手分成三层
 
-[ConversationDatabase+Tools](ios开发/Wenxia/Services/ConversationDatabase+Tools.swift) 的 `finishToolAndSession` 在 SQLite 事务中处理工具结果和会话更新。即使数据库已经提交、调用方却没收到成功回执，再次提交时也能核对 `generation_id`、`call_id`、最终状态和结果。[ChatStore](ios开发/Wenxia/Services/ChatStore.swift) 的 `replayedToolResult` 负责为已记录的调用构造返回值。
+浏览器里的“搜索引擎选择”和“网页渲染内核”是两件事。
 
-**保证范围止于可核对的记录。** 如果系统已经创建提醒，App 却在写回结果前中断，本地数据库无法替系统证明结果。此时先去「提醒事项」里核对，再决定是否重新执行。新的调用 ID 也可能代表相同意图。
+- **搜索引擎由任务决定。** 用户可以在设置里选择必应、百度、谷歌、搜狗、360 搜索或 DuckDuckGo。模型调用 `open_web_page(search:)` 时只给关键词，App 按当前设置打开结果页；如果结果不合适，Agent 也可以在当前任务里改用另一个搜索网址交叉核对。
+- **网页在原生 WebKit 里运行。** Hesper 使用系统 `WKWebView` 加载真实页面，返回标题、正文和带编号的可交互元素。互联网和局域网使用分开的 `WKWebsiteDataStore`，登录状态不会互相带过去。
+- **你可以随时接手。** 页面遇到密码、验证码、付款或需要你判断的步骤时，Agent 停下，把网页交给你。你点“好了，交还”后，App 重新读取你最后看到的页面，旧的按钮编号和剩余操作作废，模型根据新的页面决定下一步。
 
-### 迟到的结果属于哪一版回答
+- [搜索引擎与网页工具定义](ios开发/Wenxia/Services/WebBrowserToolDefinitions.swift)
+- [WebKit 页面、沙箱和登录数据](ios开发/Wenxia/Services/WebBrowserTool.swift)
+- [浏览器设置](ios开发/Wenxia/Views/Settings/BrowserSettingsPage.swift)
+- [接手与交还回归用例](ios开发/tests/StreamingInteractionRegression.swift)
 
-用户编辑消息或重新生成时，同一个对话里可以有多条回答分支。只检查对话 ID，会漏掉“对话还在，但答案已经换了”的情况。
+## 本地编译
 
-工具循环开始时，`makeToolLoopBranchLease` 记录会话、锚点消息、分支指纹和当前回答版本。恢复异步工作时，`refreshedToolLoopSession` 检查取消状态并重新匹配这些信息。分支已经变化就退出这次处理，避免把旧任务的结果接到新答案上。[分支核对](ios开发/Wenxia/Services/ChatStore.swift) · [取消与版本切换](ios开发/Wenxia/Services/ChatStore+Cancellation.swift)
+1. 在 macOS 上用 Xcode 打开 [Wenxia.xcodeproj](ios开发/Wenxia.xcodeproj/)。`Wenxia` 是工程内部名称，最低支持 iOS 17。等待 Swift Package Manager 解析依赖，仓库里的 `FormulaEngine` 会一起使用。
+2. 在 Signing & Capabilities 里选择自己的开发团队并设置唯一的 Bundle ID，选择 iPhone 或模拟器运行。
+3. 在「设置 → 模型配置」填写服务地址、请求格式、模型 ID 和 API Key。先测试普通对话，再选择支持工具调用的模型试用 Agent。
 
-## 模型协议
+仓库默认是开发配置，Agent 可以直接使用。App Store 版 [Hesper Agent](https://apps.apple.com/cn/app/id6830583336) 由同一份代码构建，通过一次性内购解锁 Agent。开发版有诊断和后台保活选项，正式版不包含这些开发功能。
 
-同一个模型名可能出现在多个服务地址上。有的接口支持图片，有的只接收文字，还有的把思考强度放在不同字段里。Hesper 把服务地址、请求格式和模型一起纳入能力判断。[配置探测](ios开发/Wenxia/Services/ChatStore+Probes.swift) · [参数探测](ios开发/Wenxia/Services/ParameterProbeEngine.swift)
-
-| 协议 | 请求与事件解析 |
-| --- | --- |
-| OpenAI | [Responses](ios开发/Wenxia/Services/ResponsesAPIClient.swift) · [Chat Completions](ios开发/Wenxia/Services/ChatCompletionsAPIClient.swift) |
-| Anthropic | [Messages](ios开发/Wenxia/Services/AnthropicAPIClient.swift) |
-| Gemini | [GenerateContent](ios开发/Wenxia/Services/GeminiAPIClient.swift) |
-| 百炼 | [DashScope 文本与多模态](ios开发/Wenxia/Services/DashScopeAPIClient.swift) · [图片生成](ios开发/Wenxia/Services/DashScopeImageAPIClient.swift) |
-
-### 一个汉字被拆到两次网络回调里怎么办
-
-UTF-8 中的“中”占三个字节 `E4 B8 AD`。如果一次回调止于 `E4 B8`，下一次才收到 `AD`，分别解码两段数据可能产生替换字符。
-
-[HTTPTransport](ios开发/Wenxia/Services/HTTPTransport.swift) 的 SSE 读取路径先把字节追加到 `pendingLineData`，读到换行再解码。它也处理被拆开的 CRLF，把同一事件的多行 `data:` 用换行拼起来，遇到空行再交给协议客户端。一次网络回调可以只含半行，也可以包含多个事件。
-
-## 上下文
-
-### 压缩对话以后，旧图片还在吗
-
-[CompactionEngine](ios开发/Wenxia/Services/CompactionEngine.swift) 在这一版保留最近三轮原文，较早内容可以压缩为摘要。压缩改变后续请求携带的内容，本机原始消息仍然保留。生成摘要需要模型请求。
-
-图片还有单独的规则。在支持图片输入的配置下，未压缩消息中的可用图片可以继续随请求发送。已经压缩的图片可通过 `img_` 编号和 `view_earlier_image` 工具按需取回。最近三轮是文本压缩策略的一部分，不能用它推断第四轮起就移除图片。[历史图片策略](ios开发/Wenxia/Services/ImageHistoryContextPolicy.swift) · [请求上下文](ios开发/Wenxia/Services/ModelContext.swift)
-
-### 缓存命中率为什么不能直接求平均
-
-对话中的命中率按输入 token 数加权。假设两次回答的输入分别是 1,000 和 9,000 个 token，命中量分别是 500 和 9,000。累计命中率是 `9,500 / 10,000 = 95%`。把两次百分比直接平均会得到 75%。
-
-[UsageLedger](ios开发/Wenxia/Services/UsageLedger.swift) 在这个指标里统计回答和工具调用，排除起标题、压缩、整理记忆等请求。只合计提供命中量的请求。一次都没提供时，界面显示「-」，以区分未知和零命中。
-
-## 流式排版
-
-网络收到数据、界面发布新文字、富文本布局和屏幕绘制各有自己的时机。比如一段回答可以已经收到完整代码块，而用户眼前刚显示到代码块的一半。
-
-### 出字速度与发布门槛
-
-[MessageBubble.swift](ios开发/Wenxia/Views/MessageBubble.swift) 里的 `StreamingRevealModel` 根据近期输入和积压调整播放速度。`publicationGate()` 再决定常规更新需要等待多少新字符。1.7（2）的计算可以简写为：
-
-```swift
-min(24, max(4, Int(ceil(smoothedRevealRate / 30))))
-```
-
-每秒播放 300 字时，门槛是 10 字。检查时如果已经积累 13 字，这 13 字都可以发布。公式中的 24 只限制等待门槛，不能拿来推算单次更新的最大长度或设备帧率。
-
-### 半张表格和一条还没写完的公式
-
-输出第一行 `| 商品 | 数量 |` 时，竖线可能只是正文。下一行 `| --- | --- |` 到达后，才有足够信息识别表格。Hesper 先用纯文本显示尚未确定的尾部，复用前面已经就绪的块，等结构稳定再进行富文本排版。思考内容始终按纯文本显示。
-
-- **Markdown** 由 swift-markdown 与 cmark-gfm 解析。[语法树转换](ios开发/Wenxia/Views/RichMarkdownASTConverter.swift)和[原生渲染](ios开发/Wenxia/Views/RichMarkdownRenderer.swift)分开处理。SwiftUI 组织页面，UIKit 和 TextKit 2 负责长文本等内容的分块显示。
-- **公式** 由本地 Swift 包 [FormulaEngine](ios开发/FormulaEngine/) 处理。例如 `\frac{x_i^2}{1+y}`，分子里的上下标先决定分子高度，分数布局再据此计算分母位置和整式基线。行内排版可直接使用上伸、下伸和基线指标。绘制使用 Core Text 与 Core Graphics。[解析器](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaParser.swift) · [布局与测量](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaLayout.swift)
-- **滚动** 由[手势控制](ios开发/Wenxia/Views/ChatScrollSupport.swift)和[消息列表](ios开发/Wenxia/Views/PreparedConversationList.swift)协调。手指开始拖动或列表仍在惯性滚动时，自动跟随暂停，行高继续更新。恢复时以可见内容为锚点，吸收上方内容高度变化。
-
-### 为什么排版缓存可以丢，对话不能丢
-
-[SQLite](ios开发/Wenxia/Services/ConversationDatabase.swift) 保存对话，[Keychain](ios开发/Wenxia/Services/KeychainStore.swift) 保存 API Key。[PresentationArchiveStore](ios开发/Wenxia/Services/PresentationArchiveStore.swift) 单独保存可以重新生成的呈现结果。缓存目录带有格式版本和系统版本，写入采用原子替换。升级渲染器后可以重建排版，原始消息仍从对话库读取。
-
-## 编译与测试
-
-对应 [1.7（2）](https://github.com/nmzqe/hesper-agent-for-ios/releases/tag/v1.7.0-build.2)，最低部署目标为 iOS 17。App 界面和仓库内的开发文档以中文为主。
-
-1. 在 macOS 上用 Xcode 打开 [Wenxia.xcodeproj](ios开发/Wenxia.xcodeproj/)。`Wenxia` 是内部工程名。等待 Swift Package Manager 解析依赖，本地公式包已随仓库提供。
-2. 选择 `Wenxia` 和模拟器运行。装真机时，在 Signing & Capabilities 选择自己的开发团队并设置唯一的 Bundle ID。
-3. 在「设置 → 模型配置」中填写服务地址、请求格式、模型 ID 和所需的 API Key。先测试普通对话，再选择支持工具调用的模型试用 Agent。服务商可能收取调用费用。
-
-仓库默认开发配置可直接使用 Agent，包含诊断选项。Debug 构建的「后台与提醒」里有默认开启的定位保活开关，生成期间切到后台时会请求低精度定位更新。App Store 版不含该功能，Agent 通过一次性内购解锁。[版本配置](ios开发/Wenxia/Services/AgentPurchase.swift)
-
-**从一个行为读到对应测试**
-
-| 想核对的行为 | 回归源码 |
-| --- | --- |
-| 未闭合的 Markdown 什么时候可以排版 | [StreamingBoundaryRegression](ios开发/tests/StreamingBoundaryRegression.swift) |
-| 网络分包与文字发布 | [StreamingPipelineRegression](ios开发/tests/StreamingPipelineRegression.swift) |
-| 拖动和惯性期间如何保持阅读位置 | [ScrollStabilityRegression](ios开发/tests/ScrollStabilityRegression.swift) |
-| 公式的实际绘制效果 | [FormulaScreenshotProbe](ios开发/tests/FormulaScreenshotProbe.swift) |
-
-[测试目录](ios开发/tests/)包含回归源码与夹具。部分脚本依赖作者的本机路径和设备配置。查设计取舍可读[架构](文档/架构.md)、[流式显示技术约定](文档/流式显示技术约定.md)和[决策目录](文档/决策目录.md)。历史记录中提到的本机测试产物和备份未随仓库公开。
+- [开源版本说明](文档/开源说明.md)
+- [架构说明](文档/架构.md)
+- [流式显示技术约定](文档/流式显示技术约定.md)
+- [回归测试](ios开发/tests/)
+- [Issues](https://github.com/nmzqe/hesper-agent-for-ios/issues)
 
 ## 参与
 
-- 欢迎通过 [Issues](https://github.com/nmzqe/hesper-agent-for-ios/issues) 提问、报告问题或提出建议。
-- 目前不合并外部代码（Pull Request）。这个项目是我按自己心里理想的样子做的，很多细节都带着我自己的想法和风格，我想让它一直保持这样；而且我一个人开发，也没有精力看 PR。有想法欢迎在 Issues 里提。
+欢迎通过 [Issues](https://github.com/nmzqe/hesper-agent-for-ios/issues) 提问、报告问题或提出建议。目前不合并外部 Pull Request。这个项目由作者独立维护，很多细节带着明确的产品取舍，希望继续保持一致。
 
 ## 许可证与致谢
 
-作者编写的代码和文档采用 [GPL-3.0-or-later](LICENSE)。发布修改版时请更换 Hesper、Hesper Agent 名称和 App 图标。感谢 swift-markdown、swift-cmark、math.js、Chart.js 等项目的维护者。第三方组件各自的版权和许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+作者编写的代码和文档采用 [GPL-3.0-or-later](LICENSE)。发布修改版时请更换名称和图标。感谢 swift-markdown、swift-cmark、math.js、Chart.js 等项目的维护者。第三方组件的版权和许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ---
 
 # English
 
-**Hesper is a local agent built in Swift for iOS.** [中文](#hesper)
+<p align="center">
+  <strong>Hesper is a native Swift local agent for iOS.</strong><br>
+  It runs on iPhone and iPad and connects to the model service you choose.
+</p>
 
-Your iPhone or iPad calls the model endpoint you configure. The model requests an action. Swift code on the device checks permissions, executes the tool, stores the result and sends it back to the model. There is no Hesper server to deploy.
+Hesper separates the model service from the Agent that runs on the device. You can configure OpenAI, Anthropic, Gemini, DashScope, a relay, or a model endpoint on your local network. The model proposes the next step, while Swift code on the device checks permissions, runs the tool, stores the result, and sends it back. Conversations, conversation folders, and tool records stay on the device. The inference endpoint is your choice, and so is the data sent to it. API keys are stored in the iOS Keychain.
 
-“Local” describes orchestration, tool execution and state. Inference runs wherever you host or access the model, from a cloud API to a computer on your LAN. Requests can include messages, file excerpts and tool results.
+<p align="center">
+  <img src="文档/截图/widget-island.png" width="260" alt="A draggable SVG island generated by the Agent">
+  <img src="文档/截图/file-excel-chat.png" width="260" alt="The Agent processing an Excel file in a conversation">
+</p>
 
-[Tools](#tools) · [Recovery](#recovery) · [Protocols](#protocols) · [Context](#context) · [Streaming](#streaming) · [Build and tests](#build-and-tests)
+## What you can do with it
 
-## Tools
+### One complete Agent task
 
-**A reminder was created, but the connection dropped before the final confirmation. Should a retry create it again?**
+> Download the November expenses, group them by category in an Excel file, and ask me before uploading it.
 
-One answer can span multiple model requests. Each tool call has an ID, an execution state and a durable result. Follow [ChatStore.sendWithMemoryTools](ios开发/Wenxia/Services/ChatStore.swift) and the [tool activity log](ios开发/Wenxia/Services/ChatStore+ToolProcess.swift) to trace a call.
+Hesper can open the page in its built-in browser, download the source file into the current conversation folder, process the CSV in an isolated JavaScript environment on the device, and save the generated workbook back into the same folder. Before an upload, it shows a permission card. You take over for login, passwords, verification codes, and payments.
 
-```text
-Model service                     iPhone / iPad
-     |  <--- context and tool definitions --- |
-     |  --- text deltas and tool calls -----> |
-     |                                        | record plan, check permissions
-     |                                        | ask the user when required
-     |                                        | execute and persist the result
-     |  <--- call ID and result ------------- |
-     |  --- answer or another call ---------> |
+<p align="center">
+  <img src="文档/截图/browser-takeover.png" width="260" alt="The browser handing a password step to the user">
+  <img src="文档/截图/file-folder.png" width="260" alt="A folder belonging to one conversation">
+  <img src="文档/截图/ask-before-upload.png" width="260" alt="A permission card before uploading a file">
+</p>
+
+### Code, charts, and interactive content
+
+The code tool runs in a WebKit sandbox with network access blocked by default. Math and chart libraries ship with the app. The model can create a regression chart, an SVG illustration, a draggable SVG island, or a Gomoku board, and the result appears in the answer.
+
+<p align="center">
+  <img src="文档/截图/code-regression.png" width="260" alt="A linear regression made with code">
+  <img src="文档/截图/svg-pelican.png" width="260" alt="An SVG pelican riding a bicycle">
+  <img src="文档/截图/widget-gomoku.png" width="260" alt="A two-player Gomoku game on one phone">
+</p>
+
+### Conversations, memory, and system tools
+
+Long-term memory can be viewed, edited, and deleted. Conversations can be searched across sessions. Native tools can create Reminders and alarms. When a long conversation is compacted, the original records remain on the device.
+
+<p align="center">
+  <img src="文档/截图/memory.png" width="260" alt="Long-term memory management">
+  <img src="文档/截图/search-history.png" width="260" alt="Searching across conversations">
+  <img src="文档/截图/reminders-alarm.png" width="260" alt="Creating a reminder and an alarm">
+</p>
+
+## Implementation details
+
+These are the parts worth reading in the source because they correspond to visible product behavior and regression cases.
+
+### 1. SSE streaming keeps receiving, rendering, and scrolling independent
+
+A model response is not one complete string. A network callback can end in the middle of a UTF-8 character or contain several SSE events. `HTTPTransport` buffers bytes through a complete line before decoding UTF-8, joins multiple `data:` lines belonging to one event, and then hands the event to the protocol client. Text and reasoning are accumulated separately. When a tool call arrives, pending text is delivered before the tool event.
+
+Rendering has its own clock. Recent input speed and visible backlog determine how much text is revealed at a time. The first delta appears quickly, while a burst catches up smoothly. Markdown is not reparsed from the beginning for every token. The unfinished tail is shown as plain text until a list, code block, formula, or table has a safe boundary. Stable blocks are reused.
+
+Scrolling has its own ownership. When you drag or the list is decelerating, the app stops writing automatic offsets while it continues to commit new row heights. Your gesture controls the reading position while the answer continues to grow.
+
+- [SSE byte and event parser](ios开发/Wenxia/Services/HTTPTransport.swift)
+- [Streaming delta buffer](ios开发/Wenxia/Services/OpenAIClient.swift)
+- [Markdown streaming boundary](ios开发/Wenxia/Views/MessageBubble.swift)
+- [Row heights and scroll ownership](ios开发/Wenxia/Views/PreparedConversationList.swift)
+- [Streaming regressions](ios开发/tests/StreamingPipelineRegression.swift) · [boundary cases](ios开发/tests/StreamingBoundaryRegression.swift)
+
+### 2. One virtual folder per conversation, with declared file access
+
+Files sent in Agent mode are copied into the current conversation's folder. The model can list them and use `read_file`, `write_file`, or `process_files`. Files from other conversations are hidden by default and require a separate setting to access. Browser uploads and downloads stay within the current conversation folder.
+
+`process_files` does not hand file paths directly to JavaScript. Swift prepares the inputs declared in `read_files`, validates output names and overwrite rules declared in `write_files`, and exposes the files through `wx.files`. If a script tries to write an undeclared file, the run fails and even the first declared file is not written. Successful runs are written back afterward. Office files receive a basic archive and XML integrity check. Overwriting requires an explicit flag, and the old version goes to a seven-day trash area.
+
+```js
+// Only “先写的.txt” is declared in write_files
+wx.files.write("先写的.txt", "1")
+wx.files.write("没声明.txt", "2") // the run fails and neither file is written back
 ```
 
-### What a tool can access
+- [Conversation folders and path validation](ios开发/Wenxia/Services/ConversationFiles.swift)
+- [File tools and write-back rules](ios开发/Wenxia/Services/ConversationFileTools.swift)
+- [Undeclared access regression](ios开发/tests/StreamingInteractionRegression.swift)
+- [Agent permission settings](ios开发/Wenxia/Views/SettingsView.swift)
 
-| Tool | Execution | Source |
-| --- | --- | --- |
-| Files | Import a copy from Files. Operations default to the current conversation folder. Cross-conversation access is opt-in. | [Path resolution](ios开发/Wenxia/Services/ConversationFileTools.swift) · [Storage](ios开发/Wenxia/Services/ConversationFiles.swift) |
-| Calculations and charts | A nonpersistent `WKWebView` runs JavaScript. Content rules and CSP restrict network access. math.js, simple-statistics and Chart.js ship with the app. | [Sandbox](ios开发/Wenxia/Services/JavaScriptSandbox.swift) · [Widgets](ios开发/Wenxia/Views/JSWidgetViews.swift) |
-| Web | WebKit loads the page. The agent can read, click and fill forms. Take over the same page and hand it back when ready. | [Browser](ios开发/Wenxia/Services/WebBrowserTool.swift) · [Handoff](ios开发/Wenxia/Views/WebBrowserTakeoverController.swift) |
-| System actions | Create reminders with permission. System alarms require iOS 26 or later. | [Reminders](ios开发/Wenxia/Services/RemindersTool.swift) · [Alarms](ios开发/Wenxia/Services/AlarmsTool.swift) |
-| History and memory | Search local conversations. View, edit or delete individual long-term memories. | [Search](ios开发/Wenxia/Services/ConversationSearch.swift) · [Memory](ios开发/Wenxia/Services/MemoryStore.swift) |
+### 3. Two context views for one conversation
 
-Internet and LAN browsing each use a persistent `WKWebsiteDataStore`. Conversations in the same environment can share website sessions. A new conversation gets its own folder, but you may still be signed in to a website. [Browser policy](ios开发/Wenxia/Services/WebBrowserPolicy.swift)
+Hesper keeps two views of the same conversation.
 
-### How a PDF reaches the model
+The **local complete archive** keeps original messages, attachments, answer variants, tool arguments, tool results, and images. Compaction does not delete them. SQLite stores the records, and the conversation folder stores file bytes.
 
-Suppose page three contains text and a chart. Sending all the text first and every image at the end would lose that relationship.
+The **model-facing lightweight context** is assembled for the active answer branch. After compaction, the last three rounds remain verbatim. Earlier content becomes a summary with a tool directory and image references. Long tool output is sent with its beginning, end, total size, and a lookup hint. If the model needs the middle, `retrieve_tool_history` reads it by reference in chunks. `retrieve_context` searches raw conversation material covered by a compaction. Compressed images can be fetched by reference.
 
-[PDFDocumentExtractor](ios开发/Wenxia/Services/PDFDocumentExtractor.swift) extracts content locally, page by page. Visual items carry a page number and a sequence number. Scanned pages get page records too. A multimodal request can place the chart beside the text from page three. The chat attachment path keeps the source PDF locally and sends extracted content. Uploading a file to a website is a separate action.
+So a JavaScript call that prints 300 lines can first return a capped result and `tool_001`. When the model needs line 150, it asks for the archived output. After regenerating an answer, a tool reference from the old branch cannot read data from the new branch.
 
-## Recovery
+- [Context construction](ios开发/Wenxia/Services/ModelContext.swift)
+- [Compaction policy](ios开发/Wenxia/Services/CompactionEngine.swift)
+- [Tool history lookup and branch checks](ios开发/Wenxia/Services/ToolCalling.swift)
+- [300-line tool output regression](ios开发/tests/StreamingInteractionRegression.swift)
 
-Losing the final reply tells us little about whether the system created the reminder. Hesper tracks generation and execution separately.
+<p align="center">
+  <img src="文档/截图/context-compression.png" width="260" alt="Continuing after context compaction">
+</p>
 
-| Last known state | What the app can infer |
-| --- | --- |
-| Planned only | The call can be marked as unexecuted. |
-| Started without a terminal result | Report the interruption. A missing result alone does not authorize another execution. |
-| Result already recorded for this call | Return the stored result to the model and continue the reply. |
+### 4. Search engine choice, WebKit rendering, and user takeover are separate layers
 
-In [ConversationDatabase+Tools](ios开发/Wenxia/Services/ConversationDatabase+Tools.swift), `finishToolAndSession` handles the tool result and conversation update in a SQLite transaction. If the commit succeeds but the caller misses the acknowledgment, a repeated write can check `generation_id`, `call_id`, terminal status and result. [ChatStore](ios开发/Wenxia/Services/ChatStore.swift) uses `replayedToolResult` to construct a response for a recorded call.
+The browser's search-engine choice and its rendering engine have different responsibilities.
 
-**The record has limits.** A reminder can be created before the app persists the outcome. In that window, check Reminders before retrying. A new call ID can also represent the same intent.
+- **The search engine follows the task.** Settings include Bing, Baidu, Google, Sogou, 360 Search, and DuckDuckGo. When the Agent calls `open_web_page(search:)`, the app opens a result page using the selected engine. The Agent can also open another search URL in the current task to cross-check results.
+- **Pages run in native WebKit.** Hesper uses the system `WKWebView` for real pages, returning the title, readable text, and numbered interactive elements. Internet and local-network pages use separate `WKWebsiteDataStore` instances, so their login data stays separated.
+- **You can take over at any point.** When a page reaches a password, verification code, payment, or another step that needs your judgment, the Agent stops and gives you the page. After you tap “Done, hand back”, Hesper rereads the page you last saw. Old element references and remaining actions are discarded, and the model chooses the next step from the new page.
 
-### Which answer owns a late result?
+- [Search and browser tool definitions](ios开发/Wenxia/Services/WebBrowserToolDefinitions.swift)
+- [WebKit pages, sandboxes, and login data](ios开发/Wenxia/Services/WebBrowserTool.swift)
+- [Browser settings](ios开发/Wenxia/Views/Settings/BrowserSettingsPage.swift)
+- [Takeover regression](ios开发/tests/StreamingInteractionRegression.swift)
 
-Editing or regenerating can create several branches within a conversation. Checking only the conversation ID would miss a change of answer.
+## Local build
 
-At the start of a tool loop, `makeToolLoopBranchLease` records the session, anchor message, branch fingerprint and selected answer variant. When asynchronous work resumes, `refreshedToolLoopSession` checks cancellation and matches those values again. A stale branch stops processing so its result cannot be appended to the new answer through this path. [Branch checks](ios开发/Wenxia/Services/ChatStore.swift) · [Cancellation and variants](ios开发/Wenxia/Services/ChatStore+Cancellation.swift)
+1. On macOS, open [Wenxia.xcodeproj](ios开发/Wenxia.xcodeproj/). `Wenxia` is the internal project name. The minimum deployment target is iOS 17. Swift Package Manager resolves the dependencies, and `FormulaEngine` is included in the repository.
+2. Choose your development team in Signing & Capabilities, set a unique Bundle ID, and run on an iPhone or simulator.
+3. In Settings → Model configuration, enter the endpoint, request format, model ID, and API key. Test a normal chat first, then choose a model with tool calling for Agent mode.
 
-## Protocols
+The repository uses the development configuration. [Hesper Agent on the App Store](https://apps.apple.com/cn/app/id6830583336) is built from the same code, and Agent mode is unlocked by a one-time purchase. The development build includes diagnostics and a background keep-alive option. The App Store build does not include those development features.
 
-An identical model name can appear on endpoints with different image support or reasoning controls. Hesper considers the endpoint, request format and model together. [Configuration probes](ios开发/Wenxia/Services/ChatStore+Probes.swift) · [Parameter probes](ios开发/Wenxia/Services/ParameterProbeEngine.swift)
-
-| Protocol | Request and event adapters |
-| --- | --- |
-| OpenAI | [Responses](ios开发/Wenxia/Services/ResponsesAPIClient.swift) · [Chat Completions](ios开发/Wenxia/Services/ChatCompletionsAPIClient.swift) |
-| Anthropic | [Messages](ios开发/Wenxia/Services/AnthropicAPIClient.swift) |
-| Gemini | [GenerateContent](ios开发/Wenxia/Services/GeminiAPIClient.swift) |
-| DashScope | [Text and multimodal](ios开发/Wenxia/Services/DashScopeAPIClient.swift) · [Image generation](ios开发/Wenxia/Services/DashScopeImageAPIClient.swift) |
-
-### What if a character spans two network callbacks?
-
-The UTF-8 representation of 中 is `E4 B8 AD`. Decoding `E4 B8` and `AD` separately can introduce replacement characters.
-
-The SSE reader in [HTTPTransport](ios开发/Wenxia/Services/HTTPTransport.swift) accumulates bytes in `pendingLineData` and decodes a complete line. It handles split CRLF pairs, joins multiple `data:` lines with newlines and emits an event at the blank line. A single callback might contain half a line or multiple events.
-
-## Context
-
-### Where do earlier images go after compression?
-
-In this version [CompactionEngine](ios开发/Wenxia/Services/CompactionEngine.swift) keeps the most recent three rounds verbatim. Earlier content can be summarized through a model request. This changes future requests while preserving the original messages locally.
-
-For models with image support, eligible images in uncompressed messages can travel with the request. The model can retrieve a compressed-out image by its `img_` identifier via `view_earlier_image`. The three-round rule governs compression. It does not discard an image just because the conversation reached round four. [Image history](ios开发/Wenxia/Services/ImageHistoryContextPolicy.swift) · [Model context](ios开发/Wenxia/Services/ModelContext.swift)
-
-### Why weight cache hits by input size?
-
-Suppose two replies use 1,000 and 9,000 input tokens, with 500 and 9,000 cache hits. The combined hit rate is `9,500 / 10,000 = 95%`. Averaging the two percentages would give 75%.
-
-[UsageLedger](ios开发/Wenxia/Services/UsageLedger.swift) includes replies and tool calls in this metric and excludes title generation, compression and memory maintenance. Only requests with reported cache data contribute. A dash means no request supplied the field.
-
-## Streaming
-
-Network arrival, text publication, rich text layout and drawing happen at different times. A complete code block may have arrived while the reader can still see only half of it.
-
-### Reveal speed and the publication threshold
-
-In [MessageBubble.swift](ios开发/Wenxia/Views/MessageBubble.swift), `StreamingRevealModel` adjusts the reveal speed to recent input and backlog. The regular update threshold in `publicationGate()` for 1.7 (build 2) simplifies to:
-
-```swift
-min(24, max(4, Int(ceil(smoothedRevealRate / 30))))
-```
-
-At 300 characters per second the threshold is 10. If 13 characters are ready at the next check, all 13 can appear together. The upper bound of 24 applies to the waiting threshold. It says nothing about the maximum update size or display frame rate.
-
-### Half a table and an unfinished equation
-
-A line such as `| Item | Count |` might be ordinary text. The next line, `| --- | --- |`, can establish a table. Hesper shows the uncertain tail in plain text, reuses earlier blocks and typesets the new structure when ready. Reasoning stays in plain text throughout.
-
-- **Markdown.** swift-markdown and cmark-gfm parse the source. [AST conversion](ios开发/Wenxia/Views/RichMarkdownASTConverter.swift) and [native rendering](ios开发/Wenxia/Views/RichMarkdownRenderer.swift) are separate. SwiftUI organizes the interface. UIKit and TextKit 2 present long text in blocks.
-- **Math.** In `\frac{x_i^2}{1+y}`, the scripts affect the numerator’s height, which affects the fraction’s layout. The local [FormulaEngine](ios开发/FormulaEngine/) package exposes ascent, descent and baseline metrics for inline layout and draws with Core Text and Core Graphics. [Parser](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaParser.swift) · [Measurement](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaLayout.swift)
-- **Scrolling.** The [scroll controller](ios开发/Wenxia/Views/ChatScrollSupport.swift) and [message list](ios开发/Wenxia/Views/PreparedConversationList.swift) suspend automatic following during a drag and deceleration while row heights continue to update. A visible anchor helps account for changes above the reader when following resumes.
-
-### Disposable layout, durable messages
-
-[SQLite](ios开发/Wenxia/Services/ConversationDatabase.swift) stores conversations. The [Keychain](ios开发/Wenxia/Services/KeychainStore.swift) stores API keys. [PresentationArchiveStore](ios开发/Wenxia/Services/PresentationArchiveStore.swift) writes replaceable layout artifacts atomically in a separate directory keyed by format and OS version. A renderer upgrade can rebuild the layout from the original messages.
-
-## Build and tests
-
-This guide covers [1.7 (build 2)](https://github.com/nmzqe/hesper-agent-for-ios/releases/tag/v1.7.0-build.2). The deployment target is iOS 17. The app and project documentation are primarily in Chinese.
-
-1. Open [Wenxia.xcodeproj](ios开发/Wenxia.xcodeproj/) in Xcode on macOS. `Wenxia` is the internal project name. Allow Swift Package Manager to resolve dependencies. The formula package is included.
-2. Select `Wenxia` and a simulator. For a device build, choose your team and set a unique bundle identifier in Signing & Capabilities.
-3. In Settings → Model configuration (设置 → 模型配置), enter the endpoint, protocol, model ID and API key as required. Test a plain message before trying Agent mode with a tool-capable model. Your provider may charge for requests.
-
-The development configuration includes Agent mode and diagnostics. Debug builds include a location-based background option under Background & Notifications, on by default. It requests low-accuracy updates during background generation. The App Store edition omits it and unlocks Agent mode through a one-time purchase. [Edition settings](ios开发/Wenxia/Services/AgentPurchase.swift)
-
-**Trace a behavior to a regression case**
-
-| Behavior | Test source |
-| --- | --- |
-| Finding a safe Markdown boundary | [StreamingBoundaryRegression](ios开发/tests/StreamingBoundaryRegression.swift) |
-| Delivering packets and publishing text | [StreamingPipelineRegression](ios开发/tests/StreamingPipelineRegression.swift) |
-| Reading position during a drag or deceleration | [ScrollStabilityRegression](ios开发/tests/ScrollStabilityRegression.swift) |
-| Inspecting rendered formulas | [FormulaScreenshotProbe](ios开发/tests/FormulaScreenshotProbe.swift) |
-
-The [tests](ios开发/tests/) include source and fixtures. Some scripts depend on local paths or device settings. See the [architecture](文档/架构.md), [streaming notes](文档/流式显示技术约定.md) and [decision log](文档/决策目录.md) for design history. Local test artifacts and backups mentioned in historical records are omitted.
+- [Open-source release notes](文档/开源说明.md)
+- [Architecture](文档/架构.md)
+- [Streaming conventions](文档/流式显示技术约定.md)
+- [Regression tests](ios开发/tests/)
+- [Issues](https://github.com/nmzqe/hesper-agent-for-ios/issues)
 
 ## Contributing
 
-- Questions, bug reports and suggestions are welcome in [Issues](https://github.com/nmzqe/hesper-agent-for-ios/issues).
-- Pull requests are not merged. This project is built the way I picture it, and many details reflect my own ideas and taste, which I'd like to keep. I also work on it alone and don't have time to review pull requests. Ideas and suggestions are welcome in [Issues](https://github.com/nmzqe/hesper-agent-for-ios/issues).
+Questions, bug reports, and suggestions are welcome in [Issues](https://github.com/nmzqe/hesper-agent-for-ios/issues). Pull requests are not merged at this time. The project is maintained independently, and many details reflect deliberate product choices.
 
 ## License and acknowledgements
 
-The author's code and documentation are available under [GPL-3.0-or-later](LICENSE). Please use a different name and icon when publishing a modified build. Thanks to the maintainers of swift-markdown, swift-cmark, math.js, Chart.js and the other projects listed with their licenses in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The author's code and documentation are available under [GPL-3.0-or-later](LICENSE). Please use a different name and icon when publishing a modified build. Thanks to the maintainers of swift-markdown, swift-cmark, math.js, Chart.js, and the other projects listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
