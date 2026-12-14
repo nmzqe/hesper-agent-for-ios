@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 660" width="960" height="660" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#9A5B1E"/>
+    </marker>
+    <style>
+      .t{font-size:15px;font-weight:600;fill:#2B2620}
+      .s{font-size:12.5px;fill:#6F665B}
+      .l{font-size:13px;font-weight:600;fill:#9A5B1E}
+      .box{fill:#FFFFFF;stroke:#E2D9C8;stroke-width:1.2}
+      .soft{fill:#F6F1E7;stroke:#E2D9C8;stroke-width:1.2}
+      .ln{stroke:#9A5B1E;stroke-width:1.6;fill:none}
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="658" rx="18" fill="#FBF8F2" stroke="#E8DFCF"/>
+
+  <!-- 顶部：你 和 模型服务 -->
+  <rect class="box" x="40" y="30" width="260" height="66" rx="12"/>
+  <text class="t" x="60" y="58">你 · iPhone / iPad</text>
+  <text class="s" x="60" y="80">说一句话；要动东西时点允许，或接手</text>
+
+  <rect class="box" x="660" y="30" width="260" height="66" rx="12"/>
+  <text class="t" x="680" y="58">模型服务</text>
+  <text class="s" x="680" y="80">你自己配置的端点（云端或局域网）</text>
+
+  <text class="s" x="480" y="58" text-anchor="middle">没有 Hesper 后端</text>
+  <text class="s" x="480" y="78" text-anchor="middle">请求直接发给你配置的模型服务</text>
+
+  <!-- App 容器 -->
+  <rect x="40" y="126" width="880" height="508" rx="16" fill="#FFFFFF" stroke="#D9CDB8" stroke-width="1.4"/>
+  <text class="l" x="60" y="154">Hesper App · Swift 原生</text>
+
+  <!-- 第一行：界面 + 流式管线 -->
+  <rect class="soft" x="60" y="170" width="300" height="78" rx="10"/>
+  <text class="t" x="76" y="196">对话界面</text>
+  <text class="s" x="76" y="217">SwiftUI 搭框架；长文、表格、代码块</text>
+  <text class="s" x="76" y="236">用 UIKit + TextKit 2 分块绘制</text>
+
+  <rect class="soft" x="380" y="170" width="520" height="78" rx="10"/>
+  <text class="t" x="396" y="196">流式管线</text>
+  <text class="s" x="396" y="217">SSE 按字节切出完整事件 → 按输入速度和积压出字</text>
+  <text class="s" x="396" y="236">→ Markdown 块闭合后才排版 → FormulaEngine 自己画公式</text>
+
+  <!-- 第二行：Agent 循环 -->
+  <text class="l" x="60" y="284">Agent 循环</text>
+  <rect class="box" x="60" y="296" width="190" height="66" rx="10"/>
+  <text class="t" x="76" y="322">模型要调工具</text>
+  <text class="s" x="76" y="345">先写一句要干什么</text>
+
+  <rect class="box" x="276" y="296" width="190" height="66" rx="10"/>
+  <text class="t" x="292" y="322">权限检查</text>
+  <text class="s" x="292" y="345">询问卡 / 始终允许</text>
+
+  <rect class="box" x="492" y="296" width="190" height="66" rx="10"/>
+  <text class="t" x="508" y="322">在手机上执行</text>
+  <text class="s" x="508" y="345">每一步都显示出来</text>
+
+  <rect class="box" x="708" y="296" width="192" height="66" rx="10"/>
+  <text class="t" x="724" y="322">结果交回模型</text>
+  <text class="s" x="724" y="345">长输出按编号分段取回</text>
+
+  <path class="ln" d="M250 329 H272" marker-end="url(#a)"/>
+  <path class="ln" d="M466 329 H488" marker-end="url(#a)"/>
+  <path class="ln" d="M682 329 H704" marker-end="url(#a)"/>
+  <path class="ln" d="M804 362 V376 H155 V366" marker-end="url(#a)" stroke-dasharray="4 4"/>
+  <text class="s" x="480" y="392" text-anchor="middle">模型看完结果，决定下一步，直到回答完</text>
+
+  <!-- 第三行：工具 -->
+  <text class="l" x="60" y="424">工具（都在手机上跑）</text>
+  <rect class="box" x="60" y="436" width="152" height="92" rx="10"/>
+  <text class="t" x="74" y="462">JS 沙箱</text>
+  <text class="s" x="74" y="484">WKWebView 独立进程</text>
+  <text class="s" x="74" y="503">断网 · 随包 11 个库</text>
+
+  <rect class="box" x="232" y="436" width="152" height="92" rx="10"/>
+  <text class="t" x="246" y="462">对话文件夹</text>
+  <text class="s" x="246" y="484">每个对话一个</text>
+  <text class="s" x="246" y="503">读写先声明再执行</text>
+
+  <rect class="box" x="404" y="436" width="152" height="92" rx="10"/>
+  <text class="t" x="418" y="462">内置浏览器</text>
+  <text class="s" x="418" y="484">WKWebView 真网页</text>
+  <text class="s" x="418" y="503">密码、付款交给你</text>
+
+  <rect class="box" x="576" y="436" width="152" height="92" rx="10"/>
+  <text class="t" x="590" y="462">提醒与闹钟</text>
+  <text class="s" x="590" y="484">EventKit</text>
+  <text class="s" x="590" y="503">AlarmKit（iOS 26）</text>
+
+  <rect class="box" x="748" y="436" width="152" height="92" rx="10"/>
+  <text class="t" x="762" y="462">记忆与检索</text>
+  <text class="s" x="762" y="484">长期记忆</text>
+  <text class="s" x="762" y="503">跨对话搜索</text>
+
+  <!-- 第四行：本机存储 -->
+  <rect class="soft" x="60" y="548" width="840" height="66" rx="10"/>
+  <text class="t" x="76" y="574">本机存储</text>
+  <text class="s" x="76" y="597">SQLite 对话库（原文、回答分支、工具记录） · 钥匙串（API Key） · 对话文件夹（附件原文） · 回收站 7 天</text>
+
+  <!-- 连线 -->
+  <path class="ln" d="M270 96 V166" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path class="ln" d="M790 96 V166" marker-start="url(#a)" marker-end="url(#a)"/>
+  <text class="s" x="800" y="140">HTTPS · SSE</text>
+</svg>
