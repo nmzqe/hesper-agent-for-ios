@@ -70,8 +70,9 @@ struct SettingsNavRow: View {
                 .frame(width: 32, height: 32)
                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
+                // 12-14 用户嫌"Agent 模式"字大：同样字号下加粗的英文显得更重，标题改成不加粗（和系统"设置"一样）。
                 Text(title)
-                    .font(.body.weight(.semibold))
+                    .font(.body)
                     .foregroundStyle(.primary)
                 if !subtitle.isEmpty {
                     Text(subtitle)

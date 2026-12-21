@@ -258,9 +258,13 @@ struct MemoryContextSettingsPage: View {
 }
 
 /// Agent 模式：最上面"完全权限"，下面各组工具的权限、浏览器（登录、网站数据、不再询问的动作）。
+/// 设置 → Agent 模式。12-14 用户（"工具权限单开一页 还有这个有的设计的太廉价了 字体我咋感觉都不一样呢"）：
+/// 这页只留完全权限开关、工具权限入口、跨对话文件夹开关和几个二级页入口；入口和设置首页一个样子（`SettingsNavRow`）。
 struct AgentSettingsPage: View {
     @ObservedObject var store: ChatStore
     @State private var isShowingFullPermissionNotice = false
+    /// 第 346 条（12-15 用户："警告最好可以后续继续浏览"）：从"完全权限说明"那行点开的只能看（没有倒数、没有"打开"）。
+    @State private var isFullPermissionNoticeReadOnly = false
 
     var body: some View {
         Form {
@@ -270,6 +274,7 @@ struct AgentSettingsPage: View {
                     store.settings.fullAgentPermission
                 } set: { enabled in
                     if enabled {
+                        isFullPermissionNoticeReadOnly = false
                         isShowingFullPermissionNotice = true
                     } else {
                         store.setFullAgentPermission(false)
@@ -278,80 +283,156 @@ struct AgentSettingsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(AdvancedTools.fullPermissionTitle)
                         Text(AdvancedTools.fullPermissionSubtitle)
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                }
+                NavigationLink(value: SettingsRoute.toolPermissions) {
+                    SettingsNavRow(title: "工具权限", subtitle: permissionSummary, systemImage: "checklist")
+                }
+                Button {
+                    isFullPermissionNoticeReadOnly = true
+                    isShowingFullPermissionNotice = true
+                } label: {
+                    SettingsNavRow(title: AdvancedTools.fullPermissionNoticeRowTitle, subtitle: "打开前显示的说明，可随时查看", systemImage: "doc.text")
+                        // 按钮会把字染成主题色；和旁边几行一样用黑字灰字。
+                        .foregroundStyle(Color.primary)
                 }
             } footer: {
                 Text(store.settings.fullAgentPermission
                      ? AdvancedTools.fullPermissionFooterOn : AdvancedTools.fullPermissionFooterOff)
             }
 
-            // 2026-10-21 第 52 条④：用户定两档。浏览器默认"询问"，代码执行、搜旧对话默认"始终"（第 68 条：第一次用也先问）。
-            // 第 255 条：打开完全权限时各组变灰、写"完全权限"，不能改；各组原来的设置留着，关掉完全权限就回来。
+            // 第 327 条：和高级设置"文件"里是同一个开关，这里也放一个，从 Agent 这边也找得到。
             Section {
-                ForEach(AdvancedTools.PermissionGroup.visibleCases) { group in
-                    if store.settings.fullAgentPermission {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(group.title)
-                                Text(Self.note(for: group))
-                                    .font(.caption)
-                            }
-                            Spacer()
-                            Text(AdvancedTools.fullPermissionGroupValue)
-                        }
-                        .foregroundStyle(.secondary)
-                    } else {
-                    Picker(selection: Binding {
-                        store.settings.permissionLevel(for: group)
-                    } set: { level in
-                        store.updateToolPermission(level, for: group)
-                    }) {
-                        ForEach(ToolPermissionLevel.allCases) { level in
-                            Text(level.title).tag(level)
-                        }
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.title)
-                            Text(Self.note(for: group))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    }
-                }
+                Toggle(AdvancedTools.crossConversationFoldersTitle, isOn: Binding {
+                    store.settings.allConversationFilesAccessible
+                } set: { isOn in
+                    store.updateAllConversationFilesAccessible(isOn)
+                })
             } header: {
-                Text("工具权限")
+                Text("文件")
             } footer: {
-                Text("询问：每次用之前先问你（“读附件”每个对话只问一次）。始终：直接用，只在第一次用时问一次。输密码、银行卡、验证码、付款永远由你自己来，网页要打开别的 App 每次都问。这些工具只在对话里打开“\(AdvancedTools.displayName)”时才给 AI 用。")
+                Text(AdvancedTools.crossConversationFoldersNote)
             }
 
             Section {
                 // 浏览器页：先登录各网站、看哪些站存着登录数据、按站点清、"不再问"的改回。
                 NavigationLink(value: SettingsRoute.browser) {
-                    Label("浏览器：登录、网站数据、不再询问的动作", systemImage: "safari")
+                    SettingsNavRow(title: "浏览器", subtitle: "登录、网站数据、不再询问的操作", systemImage: "safari")
                 }
                 // 第 117 条：App 定的闹钟不在"时钟"App 里，在这里看、删。
                 if PhoneTools.alarmsSupported {
                     NavigationLink(value: SettingsRoute.alarms) {
-                        Label("闹钟：AI 定的闹钟", systemImage: "alarm")
+                        SettingsNavRow(title: "闹钟", subtitle: "AI 定的闹钟", systemImage: "alarm")
                     }
                 }
+                // 第 329 条（2.0）：子代理用哪些模型。
+                NavigationLink(value: SettingsRoute.subagents) {
+                    SettingsNavRow(title: "子代理", subtitle: "能用哪些模型", systemImage: "person.2")
+                }
+                // 第 329 条（2.0，第 82 条）：SSH 服务器、权限。
+                NavigationLink(value: SettingsRoute.ssh) {
+                    SettingsNavRow(title: "SSH", subtitle: sshSummary, systemImage: "terminal")
+                }
+            } header: {
+                Text("更多")
             }
         }
         .navigationTitle(AdvancedTools.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $isShowingFullPermissionNotice) {
-            FullAgentPermissionNotice {
-                store.setFullAgentPermission(true)
+            FullAgentPermissionNotice(onConfirm: isFullPermissionNoticeReadOnly ? nil : { store.setFullAgentPermission(true) })
+        }
+    }
+
+    /// "工具权限"那一行的灰字：开了完全权限就写完全权限，不然数一下几项问、几项直接用。
+    private var permissionSummary: String {
+        if store.settings.fullAgentPermission { return "已开完全权限" }
+        let groups = AdvancedTools.PermissionGroup.visibleCases
+        let asking = groups.filter { store.settings.permissionLevel(for: $0) == .ask }.count
+        return "询问 \(asking) 项 · 始终 \(groups.count - asking) 项"
+    }
+
+    private var sshSummary: String {
+        let count = store.settings.sshServers.count
+        if !store.settings.sshNoticeAccepted { return "未接受使用须知" }
+        return count == 0 ? "未添加服务器" : "\(count) 台服务器"
+    }
+}
+
+/// 设置 → Agent 模式 → 工具权限（12-14 从 Agent 模式页拆出来）。每行标题正常颜色、下面一行灰字；
+/// 第 255 条：开了完全权限时右边写"完全权限"（灰），不能改；各组原来的设置留着，关掉完全权限就回来。
+struct ToolPermissionsPage: View {
+    @ObservedObject var store: ChatStore
+
+    var body: some View {
+        Form {
+            // 2026-10-21 第 52 条④：用户定两档。浏览器默认"询问"，代码执行、搜旧对话默认"始终"（第 68 条：第一次用也先问）。
+            Section {
+                ForEach(AdvancedTools.PermissionGroup.visibleCases) { group in
+                    if store.settings.fullAgentPermission {
+                        HStack {
+                            label(for: group)
+                            Spacer()
+                            Text(AdvancedTools.fullPermissionGroupValue)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    } else {
+                        Picker(selection: Binding {
+                            store.settings.permissionLevel(for: group)
+                        } set: { level in
+                            store.updateToolPermission(level, for: group)
+                        }) {
+                            ForEach(ToolPermissionLevel.allCases) { level in
+                                Text(level.title).tag(level)
+                            }
+                        } label: {
+                            label(for: group)
+                        }
+                        .pickerStyle(.menu)
+                    }
+                }
+                // 第 333 条（12-15 用户："放到这一页 然后默认不受完全权限影响"）：开了完全权限这一行也照常能改，默认"询问"。
+                Picker(selection: Binding {
+                    store.settings.sshHighRiskAlwaysAllowed
+                } set: { allowed in
+                    store.setSSHHighRiskAlwaysAllowed(allowed)
+                }) {
+                    Text(ToolPermissionLevel.ask.title).tag(false)
+                    Text(ToolPermissionLevel.always.title).tag(true)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AdvancedTools.sshHighRiskRowTitle)
+                            .foregroundStyle(.primary)
+                        Text(AdvancedTools.sshHighRiskRowNote)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .pickerStyle(.menu)
+            } footer: {
+                Text(store.settings.fullAgentPermission
+                     ? AdvancedTools.toolPermissionsFooterOn : AdvancedTools.toolPermissionsFooterOff)
             }
+        }
+        .navigationTitle("工具权限")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func label(for group: AdvancedTools.PermissionGroup) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(group.title)
+                .foregroundStyle(.primary)
+            Text(Self.note(for: group))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 
     /// 每组工具一句话说清它能碰到什么（原来挤在一大段说明里）。
-    private static func note(for group: AdvancedTools.PermissionGroup) -> String {
+    static func note(for group: AdvancedTools.PermissionGroup) -> String {
         switch group {
         case .javaScript: return DeviceWording.local("在手机上算数、画图，不联网")
         case .browser: return "会联网，会在网页上点按、填表"
@@ -363,6 +444,7 @@ struct AgentSettingsPage: View {
         case .fileWrite: return "在文件夹里写文件、改文件、删文件"
         case .reminders: return "在“提醒事项”里查看、新建、修改、删除"
         case .alarms: return "定闹钟、改、删，到点像系统闹钟一样响"
+        case .ssh: return "在你配置的服务器上运行命令"
         }
     }
 }
@@ -825,7 +907,8 @@ struct AdvancedSettingsPage: View {
                     LabeledContent("文件编码", value: store.settings.textEncodingSettings.summary)
                 }
                 // 第 81 条⑦（10-26 用户定）：默认每个对话只用自己的文件夹。
-                Toggle("所有对话可读可编辑", isOn: Binding {
+                // 第 327 条（12-13 用户："我没有找到跨对话搜索文件夹的选项"）：原名"所有对话可读可编辑"，改成看得出是什么的名字；Agent 页也放一个。
+                Toggle(AdvancedTools.crossConversationFoldersTitle, isOn: Binding {
                     store.settings.allConversationFilesAccessible
                 } set: { isOn in
                     store.updateAllConversationFilesAccessible(isOn)
@@ -833,7 +916,7 @@ struct AdvancedSettingsPage: View {
             } header: {
                 Text("文件")
             } footer: {
-                Text("文件编码：读文本附件时怎么认编码，一般不用改。所有对话可读可编辑：打开后，开着\(AdvancedTools.displayName)的对话里 AI 也能读写别的对话的文件夹；关着时每个对话只用自己的。读、改照样先按“\(AdvancedTools.displayName)”里的权限问你。")
+                Text("文件编码：读文本附件时怎么认编码，一般不用改。" + AdvancedTools.crossConversationFoldersTitle + "：" + AdvancedTools.crossConversationFoldersNote)
             }
 
             // 第 104 条④（10-29 用户："显式缓存也是 加上这个开关 默认开"；说明："只对an请求和百炼请求生效 应该这么说"）。
@@ -1061,10 +1144,15 @@ struct BackgroundKeepAlivePage: View {
 
 /// 第 255 条：打开"完全权限"前的说明（11-24 用户看过三版设计稿定的：分"不再询问 / 仍需询问 / 始终由你本人完成 / 风险提示"四块，
 /// 书面写；"打开"前 5 秒是灰的、写着倒数，"取消"一直能点；下拉关掉等于取消）。
+/// 第 346 条（12-15 用户："警告最好可以后续继续浏览"）：`onConfirm` 为 nil 是"只看"——同一份内容，底下只有"关闭"，不倒数。
 struct FullAgentPermissionNotice: View {
-    let onConfirm: () -> Void
+    let onConfirm: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var remaining = AdvancedTools.fullPermissionReadSeconds
+
+    init(onConfirm: (() -> Void)? = nil) {
+        self.onConfirm = onConfirm
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1086,20 +1174,28 @@ struct FullAgentPermissionNotice: View {
                 .padding(.bottom, 12)
             }
             HStack(spacing: 12) {
-                Button {
-                    dismiss()
-                } label: {
-                    Text("取消").frame(maxWidth: .infinity)
+                if let onConfirm {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("取消").frame(maxWidth: .infinity)
+                    }
+                    Button {
+                        onConfirm()
+                        dismiss()
+                    } label: {
+                        Text(remaining > 0 ? "打开（\(remaining)）" : "打开")
+                            .monospacedDigit()
+                            .frame(maxWidth: .infinity)
+                    }
+                    .disabled(remaining > 0)
+                } else {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("关闭").frame(maxWidth: .infinity)
+                    }
                 }
-                Button {
-                    onConfirm()
-                    dismiss()
-                } label: {
-                    Text(remaining > 0 ? "打开（\(remaining)）" : "打开")
-                        .monospacedDigit()
-                        .frame(maxWidth: .infinity)
-                }
-                .disabled(remaining > 0)
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
@@ -1109,6 +1205,7 @@ struct FullAgentPermissionNotice: View {
         }
         .presentationDragIndicator(.visible)
         .task {
+            guard onConfirm != nil else { return }
             while remaining > 0 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled else { return }

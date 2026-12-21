@@ -12,12 +12,14 @@ struct ModelListContent: View {
     @AppStorage("modelPickerCollapsedProviderIDs") private var collapsedProviderIDList = ""
     @State private var collapsedProviders: Set<UUID> = []
     @State private var didScrollInitialTarget = false
+    @StateObject private var catalogCache = ModelCatalogCache()
 
-    private var groups: [ProviderModelGroup] {
+    /// 按"只看当前"和搜索词过滤（很快）；分组本身从缓存拿。
+    private func filteredGroups(_ catalog: [ProviderModelGroup]) -> [ProviderModelGroup] {
         let currentConfigurationID = store.currentConversationConfiguration.id
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        return ModelCatalog.groupedConfigurations(store.settings.configurations).compactMap { group in
+        return catalog.compactMap { group in
             guard !currentProviderOnly || group.configurationID == currentConfigurationID else {
                 return nil
             }
@@ -43,11 +45,12 @@ struct ModelListContent: View {
         }
     }
 
-    private var providerIDs: [UUID] {
-        ModelCatalog.groupedConfigurations(store.settings.configurations).map(\.configurationID)
-    }
-
     var body: some View {
+        // 第 342 条（12-14 用户："这个选择切换模型也会卡"）：所有配置的所有模型分组、查资料，原来一次画界面算 5 遍
+        //（是否为空、列表、onChange、滚到当前那个、收起的供应商），后台出字时每次刷新又全算，手机上打开卡 0.19～0.26 秒。
+        // 现在模型配置没变就用上次的结果。
+        let catalog = catalogCache.groups(for: store.settings.configurations)
+        let groups = filteredGroups(catalog)
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 12, pinnedViews: []) {
@@ -66,6 +69,7 @@ struct ModelListContent: View {
                                 if !collapsedProviders.contains(group.configurationID) {
                                     ForEach(group.models) { option in
                                         Button {
+                                            StallRecorder.mark("选模型")
                                             select(group: group, option: option)
                                         } label: {
                                             ModelPickerRow(
@@ -96,20 +100,21 @@ struct ModelListContent: View {
                 .padding(.vertical, 16)
             }
             .onAppear {
-                scrollInitialTargetIfNeeded(proxy)
+                scrollInitialTargetIfNeeded(proxy, groups: groups)
             }
             .onChange(of: groups.map(\.configurationID)) { _, _ in
-                scrollInitialTargetIfNeeded(proxy)
+                scrollInitialTargetIfNeeded(proxy, groups: groups)
             }
         }
-        .onAppear(perform: loadCollapsedProviders)
-        .onChange(of: providerIDs) { _, _ in
-            loadCollapsedProviders()
+        .onAppear { loadCollapsedProviders(catalog.map(\.configurationID)) }
+        .onChange(of: catalog.map(\.configurationID)) { _, providerIDs in
+            loadCollapsedProviders(providerIDs)
         }
     }
 
     private func providerHeader(_ group: ProviderModelGroup) -> some View {
         Button {
+            StallRecorder.mark("展开收起供应商")
             if collapsedProviders.contains(group.configurationID) {
                 collapsedProviders.remove(group.configurationID)
             } else {
@@ -152,7 +157,7 @@ struct ModelListContent: View {
         .buttonStyle(.plain)
     }
 
-    private func scrollInitialTargetIfNeeded(_ proxy: ScrollViewProxy) {
+    private func scrollInitialTargetIfNeeded(_ proxy: ScrollViewProxy, groups: [ProviderModelGroup]) {
         guard !didScrollInitialTarget,
               let initialScrollTargetID,
               groups.contains(where: { $0.configurationID == initialScrollTargetID }) else {
@@ -165,7 +170,7 @@ struct ModelListContent: View {
         }
     }
 
-    private func loadCollapsedProviders() {
+    private func loadCollapsedProviders(_ providerIDs: [UUID]) {
         let validProviderIDs = Set(providerIDs)
         let stored = Self.providerIDSet(from: collapsedProviderIDList)
         let validCollapsedProviders = stored.intersection(validProviderIDs)
@@ -307,5 +312,20 @@ private struct ModelOptionBody: View {
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
+    }
+}
+
+/// 第 342 条：模型分组的缓存。模型配置（数组）没变就直接给上次的结果；没变时数组比较走同一块内存的快路，不逐个比。
+@MainActor
+final class ModelCatalogCache: ObservableObject {
+    private var configurations: [APIConfiguration]?
+    private var cached: [ProviderModelGroup] = []
+
+    func groups(for configurations: [APIConfiguration]) -> [ProviderModelGroup] {
+        if configurations != self.configurations {
+            self.configurations = configurations
+            cached = ModelCatalog.groupedConfigurations(configurations)
+        }
+        return cached
     }
 }
