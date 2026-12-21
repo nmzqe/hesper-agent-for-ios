@@ -513,7 +513,7 @@ struct MessageBubble: View, Equatable {
                 // 又放回同样的三个小图标，靠右，有几个版本时版本切换在同一排。长按菜单第 157 条起挪到列表那一层（`PreparedMessageCell`）。
                 if isUser {
                     if shouldShowMessageActions {
-                        messageActions
+                        messageActions(foldsProcess: foldsProcess)
                             .padding(.top, 2)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -526,12 +526,12 @@ struct MessageBubble: View, Equatable {
                         // （叹号已经用在"被系统停掉"那里，第 138 条）。
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
-                                if actions { messageActions }
+                                if actions { messageActions(foldsProcess: foldsProcess) }
                                 Spacer(minLength: 0)
                                 if let stats { statsLabel(stats.joined(separator: " · ")) }
                             }
                             HStack(spacing: 8) {
-                                if actions { messageActions }
+                                if actions { messageActions(foldsProcess: foldsProcess) }
                                 Spacer(minLength: 0)
                                 if let stats { statsInfoButton(stats) }
                             }
@@ -562,11 +562,16 @@ struct MessageBubble: View, Equatable {
 
     /// 回答和自己的消息下面那排：复制、重试、编辑，图标小、颜色淡（有几个版本时前面是版本切换）。
     /// 按轮翻版本的回答（第 66 条）这里只翻最后一轮的版本，前面几轮的在各自那一轮下面。
-    private var messageActions: some View {
+    /// 第 305 条（12-01 用户："不知道为什么a/b不显示了"）：过程折起来时各轮下面那排不画，前面几轮的版本就哪儿都看不见了
+    /// （比如以前在你那条下面点重试存下的"整轮重来"）；这时最后一轮没有别的版本，就在这里翻最早有版本的那一轮。
+    private func messageActions(foldsProcess: Bool) -> some View {
         HStack(spacing: 2) {
             if let controls = roundControls {
-                if let choice = controls.choices[controls.finalRound], !message.isStreaming {
-                    roundNavigator(choice, round: controls.finalRound,
+                let round = controls.choices[controls.finalRound] != nil || !foldsProcess
+                    ? controls.finalRound
+                    : controls.choices.keys.min() ?? controls.finalRound
+                if let choice = controls.choices[round], !message.isStreaming {
+                    roundNavigator(choice, round: round,
                                    previousLabel: "上一个消息版本", nextLabel: "下一个消息版本")
                         .padding(.trailing, 6)
                 }
@@ -723,9 +728,15 @@ struct MessageBubble: View, Equatable {
             count: message.messageVariantCount,
             previousLabel: "上一个消息版本",
             nextLabel: "下一个消息版本",
+            anchor: navigatorAnchorID(round: 0),
             onPrevious: { onPreviousVariant(message) },
             onNext: { onNextVariant(message) }
         )
+    }
+
+    /// 第 305 条：切换钮的阅读记号。每排一个（按第几轮变出来，0 是不分轮的那个），点了先钉住它。
+    private func navigatorAnchorID(round: Int) -> UUID {
+        message.id.derivedAnchorID(0x80 | UInt8(truncatingIfNeeded: round & 0x3F))
     }
 
     /// 第 66 条：某一轮的几个版本（最下面那排翻最后一轮的也用它）。
@@ -740,21 +751,28 @@ struct MessageBubble: View, Equatable {
             count: choice.count,
             previousLabel: previousLabel,
             nextLabel: nextLabel,
+            anchor: navigatorAnchorID(round: round),
             onPrevious: { onSelectRoundVariant(message, round, -1) },
             onNext: { onSelectRoundVariant(message, round, 1) }
         )
     }
 
+    /// 第 305 条：点了切换，这一排钉在屏幕上不动（`pinAnchor`，和思考框开合一样）：回答下面那排翻版本时，
+    /// 换上的版本从最下面开始看；你那条下面那排翻时，你那条不动。版本缓存里没有时要先量块高再换，钉得久一点。
     private func navigator(
         index: Int,
         count: Int,
         previousLabel: String,
         nextLabel: String,
+        anchor: UUID,
         onPrevious: @escaping () -> Void,
         onNext: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
-            Button(action: onPrevious) {
+            Button {
+                scrollController?.pinAnchor(anchor, duration: 1.5)
+                onPrevious()
+            } label: {
                 Image(systemName: "chevron.left")
                     .font(.callout.weight(.semibold))
             }
@@ -767,7 +785,10 @@ struct MessageBubble: View, Equatable {
                 .foregroundStyle(theme.secondaryText)
                 .frame(minWidth: 46)
 
-            Button(action: onNext) {
+            Button {
+                scrollController?.pinAnchor(anchor, duration: 1.5)
+                onNext()
+            } label: {
                 Image(systemName: "chevron.right")
                     .font(.callout.weight(.semibold))
             }
@@ -775,6 +796,7 @@ struct MessageBubble: View, Equatable {
             .disabled(message.isStreaming || index + 1 >= count)
             .accessibilityLabel(nextLabel)
         }
+        .background(ChatReadingAnchorMarker(id: anchor))
     }
 
     /// 第 66 条：调工具的那一轮下面一小排：这一轮的几个版本（有两个以上才有）、从这一轮重试（浏览器那几轮没有）。
@@ -1377,7 +1399,8 @@ private struct StreamingReasoningPlainText: View {
         .onChange(of: sourceID) { _, _ in
             // 换了消息版本：整条流重新开始，相位切换要能再触发一次。
             hasFastForwardedForBody = false
-            updateSource()
+            // 第 305 条：翻到的版本已经写完，整段直接出，不再重放。
+            updateSource(immediate: !isStreaming)
         }
         .onChange(of: isStreaming) { _, _ in updateSource() }
         // 正文首字到达 = 思考阶段结束。把思考的播放游标一次性补完，
@@ -1880,7 +1903,8 @@ final class StreamingRevealModel: ObservableObject {
     private var targetText = ""
     private var targetUTF8Count = 0
     private var targetCharacters: [Character] = []
-    private var currentSourceID: UUID?
+    /// 第 305 条：正文那一层要问"是不是翻到了另一个版本"，只读。
+    private(set) var currentSourceID: UUID?
     private var lastSourceRevision: Int?
     private var sourceMutationRevision: UInt64 = 0
     /// True only when the latest source mutation is the already-released final
@@ -2028,6 +2052,9 @@ final class StreamingRevealModel: ObservableObject {
     /// attributed to the tick that produced it.
     static var frameTickOrdinal = 0
 
+    /// 第 305 条回归看：已经写完的原文换了身份（翻版本）却没整段直接出、要按出字节奏重放的次数。
+    static var regressionFinishedSourceReplays = 0
+
     #endif
 
     /// Clears only the presentation source state. Callers use this for a
@@ -2115,6 +2142,9 @@ final class StreamingRevealModel: ObservableObject {
             didAdvanceGenerationForReset = true
             self.currentSourceID = sourceID
             lastSourceRevision = nil
+            #if DEBUG
+            if isFinishing, !revealsImmediately { Self.regressionFinishedSourceReplays += 1 }
+            #endif
         } else if currentSourceID == nil {
             currentSourceID = sourceID
         }
@@ -3344,6 +3374,7 @@ private struct IncrementalStreamingMarkdownText: View {
 
         // 和正在写的尾巴来自同一个发布值，块写完的那一次两边同时换（见 `IncrementalMarkdownPresentation.pages`）。
         let pages = presentation.pages
+        let _ = armVersionMeasurement(preparation)
         let _ = primeMaterialization(presentation, preparation: preparation)
         BoundedMarkdownStack(count: pages.count, limit: 512, spacing: 9) {
             ForEach(pages) { page in
@@ -3481,14 +3512,28 @@ private struct IncrementalStreamingMarkdownText: View {
         let streaming = !(presentation.completedRenderBlocks != nil && presentation.pendingText.isEmpty && sourceIsFinishing)
         materialization.prime(blocks: presentation.renderBlocks,
             renderRevision: presentation.renderRevision, preparedCount: preparedBlockCount,
+            versionSwitch: presentation.versionSwitch,
             width: preparationWidth > 0 ? preparationWidth : MessageBubble.assistantBodyWidth(
                 rowWidth: rowViewport?.rowWidth ?? 0, showsAvatar: theme.showsAssistantAvatar),
             environment: preparation.environment, scale: displayScale, sessionID: sessionID, viewport: rowViewport,
             streaming: streaming)
     }
 
+    /// 第 305 条：翻到缓存里没有的版本时，换上之前用这一层的排版环境把块高量好（和准备阶段同一套量法，真量不估）。
+    /// 思考、还没量到宽度时不量，照旧直接换。
+    private func armVersionMeasurement(_ preparation: MarkdownPreparationContext) {
+        guard completionIdentity?.isReasoning == false, preparation.width > 0 else {
+            parseModel.measureBeforeVersionCommit = nil
+            return
+        }
+        let sessionID = sessionID
+        parseModel.measureBeforeVersionCommit = { blocks in
+            await preparation.prepare(blocks, sessionID: sessionID)
+        }
+    }
+
     private func submitDisplayedDelta() {
-        parseModel.setCompletionIdentity(completionIdentity)
+        parseModel.setCompletionIdentity(completionIdentity, finished: sourceIsFinishing)
         if !sourceIsFinishing { parseModel.discardRestoredSource() }
         parseModel.submitDisplayed(
             generation: generation,
@@ -3502,7 +3547,7 @@ private struct IncrementalStreamingMarkdownText: View {
         guard let completionSource else {
             return
         }
-        parseModel.setCompletionIdentity(completionIdentity)
+        parseModel.setCompletionIdentity(completionIdentity, finished: sourceIsFinishing)
         parseModel.submitCompletion(
             generation: generation,
             source: completionSource.text,
@@ -3996,6 +4041,12 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
     /// 进来时就已写完：第一次决定时远的块直接放占位。
     private let startsSparse: Bool
     private var primed = false
+    /// 第 305 条：上一次按"刚翻过来"决定的是第几次翻版本（`IncrementalMarkdownParseModel.versionSwitchRevision`）。
+    private var decidedVersionSwitch: UInt64 = 0
+    #if DEBUG
+    /// 第 305 条回归看：这一份最近一次决定的结果（全局事件里混着隐藏格子里的那份，分不清）。
+    var regressionLastPrime = ""
+    #endif
     /// 上一次决定用的是哪一版块、哪一份高度；一样就不再决定。
     private var decidedKey: String?
     private var lastPrime: CFTimeInterval = 0
@@ -4065,10 +4116,12 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
 
     /// 能做决定时在 body 里调用。只改内部状态、不发布，紧接着的页面 body 直接读到。
     /// `preparedCount` 变了说明又量好了一批高度，再决定一次。正在出字时每秒最多决定一次。
-    func prime(blocks: [StableMarkdownBlock], renderRevision: UInt64, preparedCount: Int, width: CGFloat,
-               environment: String, scale: CGFloat, sessionID: UUID, viewport: PreparedRowViewport?, streaming: Bool) {
+    /// `versionSwitch`：第 305 条，翻到另一个写完的版本、换上了整篇新的块，这次决定和刚进来一样，远的块直接放占位。
+    func prime(blocks: [StableMarkdownBlock], renderRevision: UInt64, preparedCount: Int, versionSwitch: UInt64 = 0,
+               width: CGFloat, environment: String, scale: CGFloat, sessionID: UUID, viewport: PreparedRowViewport?,
+               streaming: Bool) {
         guard eligible else { return }
-        let attempt = "\(renderRevision)-\(preparedCount)-\(width)-\(environment)-\(streaming)"
+        let attempt = "\(renderRevision)-\(preparedCount)-\(versionSwitch)-\(width)-\(environment)-\(streaming)"
         guard decidedKey != attempt else { return }
         let now = CACurrentMediaTime()
         if streaming, primed, isStreaming, now - lastPrime < 1 { return }
@@ -4079,7 +4132,8 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
             return
         }
         // 第一次就放占位要知道屏幕在哪；不知道就当场全排，交给预算收。
-        let sparse = !primed && startsSparse && !streaming && viewport.window != nil
+        let switched = versionSwitch != decidedVersionSwitch
+        let sparse = ((!primed && startsSparse) || switched) && !streaming && viewport.window != nil
         var built: [Entry] = []
         var y: CGFloat = 0
         var unknown = 0
@@ -4099,6 +4153,7 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
         }
         let firstDecision = !primed
         primed = true
+        if sparse { decidedVersionSwitch = versionSwitch }
         isStreaming = streaming
         entries = built
         let before = placeholders
@@ -4132,6 +4187,9 @@ private final class MarkdownBlockMaterialization: ObservableObject, PreparedRowV
         if before != placeholders, !(firstDecision && before.isEmpty) {
             DispatchQueue.main.async { [weak self] in self?.revision &+= 1 }
         }
+        #if DEBUG
+        regressionLastPrime = "blocks=\(blocks.count) placeholders=\(placeholders.count) unknown=\(unknown) sparse=\(sparse)"
+        #endif
         Self.note("prime blocks=\(blocks.count) placeholders=\(placeholders.count) cleared=\(cleared.count) unknown=\(unknown) width=\(width) window=\(viewport.window.map { "\(Int($0.lowerBound))...\(Int($0.upperBound))" } ?? "nil") row=\(Int(viewport.rowHeight)) known=\(Int(knownHeight)) sparse=\(sparse) streaming=\(streaming)")
         viewport.observe(self)
         MarkdownDrawBudget.track(self)
@@ -4621,7 +4679,8 @@ enum MarkdownDrawBudget {
             }
         }
 
-        var total = models.reduce(0) { $0 + $1.drawnBytes }
+        // 第 305 条：版本缓存（最多 50MB）也算在全 App 的 500MB 里。
+        var total = models.reduce(0) { $0 + $1.drawnBytes } + CompletedMarkdownPresentationCache.pinnedBytes
         if total > totalBytes {
             // 还没显示过的（正要切过去的）算最新，不先清。
             let background = sessions.keys.filter { $0 != currentSessionID }
@@ -4666,6 +4725,8 @@ enum MarkdownDrawBudget {
     }
 
     private static func memoryWarning() {
+        // 第 305 条：内存紧先清版本缓存。
+        CompletedMarkdownPresentationCache.dropPinnedVersions()
         var count = 0
         for model in live.allObjects where model.isTracked {
             let current = model.sessionID == currentSessionID
@@ -5130,41 +5191,112 @@ enum RichTextPresentationPreparation {
                 (CompletedMarkdownIdentity(sessionID: session.id, streamID: message.id, sourceID: variant), message.text)
             ]
             for (identity, source) in sources where !source.isEmpty && (messageLimit == nil || !identity.isReasoning) {
-                guard !Task.isCancelled, sessionLease == CompletedMarkdownPresentationCache.sessionEpoch(session.id) else { return }
-                await CompletedMarkdownPresentationCache.restore(identity: identity, source: source)
-                guard !Task.isCancelled, sessionLease == CompletedMarkdownPresentationCache.sessionEpoch(session.id) else { return }
-
-                if let cached = CompletedMarkdownPresentationCache.value(for: identity, source: source) {
-                    SessionSwitchDiagnostics.count(.documentHit, sessionID: session.id)
-                    // The parsed document alone is not enough: restore its
-                    // geometry and formulas before SwiftUI asks for layout.
-                    if !identity.isReasoning, width > 0 {
-                        await context.prepare(cached.presentation.renderBlocks, sessionID: session.id)
-                    }
-                    continue
-                }
-
-                SessionSwitchDiagnostics.count(.documentMiss, sessionID: session.id)
-                let parser = IncrementalMarkdownParseModel(identity: identity, initialSource: source)
-                if parser.presentation.renderBlocks.isEmpty {
-                    parser.submitCompletion(generation: 1, source: source, characterCount: source.count, sourceMutationRevision: 1)
-                    while parser.presentation.committedCharacterCount != source.count && !Task.isCancelled {
-                        try? await Task.sleep(for: .milliseconds(10))
-                    }
-                }
-                guard !Task.isCancelled else { parser.stop(); return }
-                if !identity.isReasoning, width > 0 {
-                    await context.prepare(parser.presentation.renderBlocks, sessionID: session.id)
-                } else {
-                    for item in parser.presentation.renderBlocks {
-                        guard !Task.isCancelled else { parser.stop(); return }
-                        await context.prepareFormulas(item.block)
-                    }
-                }
-                parser.stop()
-                await Task.yield()
+                guard await prepareDocument(identity, source: source, context: context, sessionLease: sessionLease) else { return }
             }
         }
+    }
+
+    /// 一篇写完的正文：整篇解析（先读内存、磁盘）、量好块高、公式画好。被打断返回 false。
+    private static func prepareDocument(_ identity: CompletedMarkdownIdentity, source: String,
+                                        context: MarkdownPreparationContext, sessionLease: UInt64) async -> Bool {
+        let sessionID = identity.sessionID
+        guard !Task.isCancelled, sessionLease == CompletedMarkdownPresentationCache.sessionEpoch(sessionID) else { return false }
+        await CompletedMarkdownPresentationCache.restore(identity: identity, source: source)
+        guard !Task.isCancelled, sessionLease == CompletedMarkdownPresentationCache.sessionEpoch(sessionID) else { return false }
+
+        if let cached = CompletedMarkdownPresentationCache.value(for: identity, source: source) {
+            SessionSwitchDiagnostics.count(.documentHit, sessionID: sessionID)
+            // The parsed document alone is not enough: restore its
+            // geometry and formulas before SwiftUI asks for layout.
+            if !identity.isReasoning, context.width > 0 {
+                await context.prepare(cached.presentation.renderBlocks, sessionID: sessionID)
+            }
+            return true
+        }
+
+        SessionSwitchDiagnostics.count(.documentMiss, sessionID: sessionID)
+        let parser = IncrementalMarkdownParseModel(identity: identity, initialSource: source)
+        if parser.presentation.renderBlocks.isEmpty {
+            parser.submitCompletion(generation: 1, source: source, characterCount: source.count, sourceMutationRevision: 1)
+            while parser.presentation.committedCharacterCount != source.count && !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        guard !Task.isCancelled else { parser.stop(); return false }
+        if !identity.isReasoning, context.width > 0 {
+            await context.prepare(parser.presentation.renderBlocks, sessionID: sessionID)
+        } else {
+            for item in parser.presentation.renderBlocks {
+                guard !Task.isCancelled else { parser.stop(); return false }
+                await context.prepareFormulas(item.block)
+            }
+        }
+        parser.stop()
+        await Task.yield()
+        return true
+    }
+
+    /// 第 305 条：版本缓存要准备的版本。当前对话最后一条回答有好几个版本时，最下面那个切换钮左右各一个
+    /// （没有右边就左边一个；分轮的回答按最后一轮的切换钮，最后一轮只有一个版本时按最早有版本的那一轮，和折起来时回答下面那排一样）。
+    /// 那条回答只有一个版本、你最后那条消息有好几个版本时，取那边左右两个版本接着的最后一条回答。有消息正在写时不准备。
+    fileprivate static func neighborVersions(of session: ChatSession) -> [(identity: CompletedMarkdownIdentity, source: String)] {
+        guard !session.messages.contains(where: \.isStreaming),
+              let answerIndex = session.messages.lastIndex(where: { $0.role == .assistant }) else { return [] }
+        let answer = session.messages[answerIndex]
+        if answer.assistantVariants.count > 1 {
+            let display = answer.assistantVariantDisplayIndex
+            var targets = [display - 1, display + 1]
+            if answer.usesAnswerRounds {
+                let tree = AnswerRoundTree(variants: answer.assistantVariants, active: display)
+                let rounds = Set(answer.processSegments.compactMap(\.batchIndex)).sorted()
+                let finalRound = (rounds.last ?? 0) + 1
+                let choice = tree.choice(at: finalRound) ?? (rounds + [finalRound]).lazy.compactMap { tree.choice(at: $0) }.first
+                targets = choice.map { choice in
+                    [choice.index - 1, choice.index + 1].filter(choice.targets.indices.contains).map { choice.targets[$0] }
+                } ?? []
+            }
+            return targets.filter { answer.assistantVariants.indices.contains($0) && $0 != display }.compactMap { index in
+                let variant = answer.assistantVariants[index]
+                guard !variant.text.isEmpty else { return nil }
+                return (CompletedMarkdownIdentity(sessionID: session.id, streamID: answer.id, sourceID: variant.id), variant.text)
+            }
+        }
+        guard let userIndex = session.messages[..<answerIndex].lastIndex(where: { $0.role == .user }),
+              case let user = session.messages[userIndex], user.userVariants.count > 1 else { return [] }
+        let display = user.userVariantDisplayIndex
+        return [display - 1, display + 1].filter(user.userVariants.indices.contains).compactMap { index in
+            guard let reply = user.userVariants[index].continuationMessages.last(where: { $0.role == .assistant }),
+                  !reply.isStreaming, !reply.text.isEmpty else { return nil }
+            return (CompletedMarkdownIdentity(sessionID: session.id, streamID: reply.id,
+                                              sourceID: reply.activeAssistantVariantID ?? reply.id), reply.text)
+        }
+    }
+
+    /// 第 305 条：要准备的是哪几个版本（聊天页据此决定要不要重新准备）。
+    static func neighborVersionIDs(of session: ChatSession) -> [UUID] {
+        neighborVersions(of: session).map(\.identity.sourceID)
+    }
+
+    /// 第 305 条：把 `neighborVersions` 那几个版本准备好、钉进版本缓存（换掉别的对话、别的版本钉着的）。
+    static func prepareNeighborVersions(_ session: ChatSession, width: CGFloat, typeSize: DynamicTypeSize,
+                                        direction: LayoutDirection, legibility: LegibilityWeight?, locale: Locale,
+                                        colorScheme: ColorScheme, scale: CGFloat,
+                                        waitForIdle: (@MainActor () async -> Bool)? = nil) async {
+        let versions = neighborVersions(of: session)
+        guard !versions.isEmpty else {
+            CompletedMarkdownPresentationCache.pinVersions([])
+            return
+        }
+        let sessionLease = CompletedMarkdownPresentationCache.sessionEpoch(session.id)
+        let context = MarkdownPreparationContext(width: width, typeSize: typeSize, direction: direction,
+            legibility: legibility, locale: locale, colorScheme: colorScheme, scale: scale, lineSpacing: 3,
+            waitForIdle: waitForIdle)
+        for version in versions {
+            if let waitForIdle, !(await waitForIdle()) { return }
+            guard await prepareDocument(version.identity, source: version.source, context: context,
+                                        sessionLease: sessionLease) else { return }
+        }
+        CompletedMarkdownPresentationCache.pinVersions(versions)
     }
 }
 
@@ -6027,6 +6159,9 @@ private struct IncrementalMarkdownPresentation {
     /// publications reuse this value, so SwiftUI can leave stable pages alone.
     var renderRevision: UInt64 = 0
     var renderBlockIDs: [UUID] = []
+    /// 第 305 条：这一份是第几次翻版本换上的（解析模型的 `versionSwitchRevision`）。跟着这份块一起交出去，
+    /// 正文那一层按它决定"刚翻过来"，不会把这个记号用到还没换下去的旧版本的块上。
+    var versionSwitch: UInt64 = 0
     /// Bounded source preview for the active, not-yet-committed tail. The full
     /// pending source remains private to the parser model.
     var pendingText = ""
@@ -6061,6 +6196,41 @@ private enum CompletedMarkdownPresentationCache {
     private static var entries: [CompletedMarkdownIdentity: Entry] = [:]
     private static var order: [CompletedMarkdownIdentity] = []
     private static var cost = 0
+
+    /// 第 305 条：版本缓存。当前对话最后一条回答左右两个版本整篇解析好的结果钉在这里，不被别的挤掉，
+    /// 切过去直接用。每个最多 25MB、一共 50MB；算进全 App 500MB（`MarkdownDrawBudget`），手机内存紧时最先清。
+    /// 字节是估的：原文 UTF-16 两字节，连同解析出的块和属性一共按这个的 4 倍算（没量过）。
+    static let versionBytesLimit = 25 * 1_048_576
+    static let versionTotalBytesLimit = 50 * 1_048_576
+    private static var pinned: [CompletedMarkdownIdentity: Int] = [:]
+    static var pinnedBytes: Int { pinned.values.reduce(0, +) }
+    static func estimatedBytes(_ source: String) -> Int { source.utf16.count * 2 * 4 }
+
+    /// 换成这几个版本（按先后，前面的先占名额）；只钉已经在缓存里、原文对得上的，没钉上的照常可以被挤掉。
+    static func pinVersions(_ versions: [(identity: CompletedMarkdownIdentity, source: String)]) {
+        pinned = [:]
+        var total = 0
+        for version in versions {
+            guard let entry = entries[version.identity], entry.source == version.source else { continue }
+            let bytes = estimatedBytes(entry.source)
+            guard bytes <= versionBytesLimit, total + bytes <= versionTotalBytesLimit else { continue }
+            pinned[version.identity] = bytes
+            total += bytes
+        }
+    }
+
+    /// 手机内存紧：钉着的版本连同整篇结果一起扔掉（正在看的版本不在里面）。
+    static func dropPinnedVersions() {
+        for identity in pinned.keys {
+            if let entry = entries.removeValue(forKey: identity) { cost -= entry.cost }
+            order.removeAll { $0 == identity }
+        }
+        pinned = [:]
+    }
+
+    #if DEBUG
+    static var regressionPinnedIdentities: Set<CompletedMarkdownIdentity> { Set(pinned.keys) }
+    #endif
 
     static func restore(identity: CompletedMarkdownIdentity, source: String) async {
         guard !deletingSessions.contains(identity.sessionID), entries[identity]?.source != source else { return }
@@ -6100,8 +6270,9 @@ private enum CompletedMarkdownPresentationCache {
         if let old = entries.removeValue(forKey: identity) { cost -= old.cost }
         order.removeAll { $0 == identity }
         while order.count >= 512 || cost + newCost > 12_000_000 {
-            guard !order.isEmpty else { break }
-            if let old = entries.removeValue(forKey: order.removeFirst()) { cost -= old.cost }
+            // 第 305 条：钉着的版本不挤。
+            guard let index = order.firstIndex(where: { pinned[$0] == nil }) else { break }
+            if let old = entries.removeValue(forKey: order.remove(at: index)) { cost -= old.cost }
         }
         entries[identity] = Entry(source: source, presentation: presentation, cost: newCost)
         order.append(identity)
@@ -6113,11 +6284,13 @@ private enum CompletedMarkdownPresentationCache {
         entries.removeAll()
         order.removeAll()
         cost = 0
+        pinned = [:]
     }
 
     static func removeSession(_ id: UUID) {
         sessionEpochs[id, default: 0] &+= 1
         deletingSessions.insert(id)
+        pinned = pinned.filter { $0.key.sessionID != id }
         for key in order.filter({ $0.sessionID == id }) {
             if let entry = entries.removeValue(forKey: key) { cost -= entry.cost }
         }
@@ -6143,6 +6316,20 @@ private func blocksOrPlainTextFallback(
 private final class IncrementalMarkdownParseModel: ObservableObject {
     private var completionIdentity: CompletedMarkdownIdentity?
     private var restoredSource: String?
+    /// 第 305 条：翻到了另一个已经写完的版本（身份变的时候原文已经写完），还没换上。出字时换身份（重试）不算。
+    private var switchingVersion = false
+    /// 第 305 条：每换上一个翻过来的版本加一，记在换上的那份结果上（`IncrementalMarkdownPresentation.versionSwitch`）。
+    private var versionSwitchRevision: UInt64 = 0
+    /// 第 305 条：翻到的版本缓存里没有时，整篇解析完、换上之前先把块高从下往上量好（旧版本先留着）。
+    /// 正文那一层每次 body 交进来（宽度、排版环境跟着变）；没有宽度时是 nil，照旧直接换。
+    var measureBeforeVersionCommit: (@MainActor ([StableMarkdownBlock]) async -> Void)?
+
+    #if DEBUG
+    /// 第 305 条回归看：翻版本时直接用了缓存里整篇解析好的结果几次。
+    static var regressionVersionCacheAdoptions = 0
+    /// 第 305 条回归看：翻到缓存里没有的版本、换上前先量块高几次。
+    static var regressionVersionMeasures = 0
+    #endif
 
     init(identity: CompletedMarkdownIdentity? = nil, initialSource: String? = nil) {
         completionIdentity = identity
@@ -6154,8 +6341,12 @@ private final class IncrementalMarkdownParseModel: ObservableObject {
         }
     }
 
-    func setCompletionIdentity(_ identity: CompletedMarkdownIdentity?) {
-        if completionIdentity != identity { restoredSource = nil }
+    /// `finished`：原文已经写完。写完以后身份变了 = 翻版本（第 305 条）。
+    func setCompletionIdentity(_ identity: CompletedMarkdownIdentity?, finished: Bool = false) {
+        if completionIdentity != identity {
+            restoredSource = nil
+            switchingVersion = finished && completionIdentity != nil && identity?.isReasoning == false
+        }
         completionIdentity = identity
     }
 
@@ -6759,6 +6950,23 @@ private final class IncrementalMarkdownParseModel: ObservableObject {
     ) {
         if let currentGeneration, generation < currentGeneration { return }
         let authoritativeCharacterCount = source.count
+        // 第 305 条：翻版本先读缓存。这个版本以前整篇解析过（看过、或者提前准备过），直接换上存着的结果：
+        // 块的身份和量好的高度对得上，不再整篇重新解析、重新编号（重新编号以后块高全对不上，长回答要整篇重排）。
+        // 换上不算"整段替换"，块不淡入。
+        if switchingVersion, restoredSource == nil, completedSource != source, let completionIdentity,
+           let entry = CompletedMarkdownPresentationCache.value(for: completionIdentity, source: source) {
+            var cached = entry.presentation
+            cached.replacementCommitRevision = presentation.replacementCommitRevision
+            switchingVersion = false
+            versionSwitchRevision &+= 1
+            cached.versionSwitch = versionSwitchRevision
+            publish(cached)
+            restoredSource = source
+            PresentationDiagnostics.event("markdown.completed.versionCacheHit")
+            #if DEBUG
+            Self.regressionVersionCacheAdoptions += 1
+            #endif
+        }
         if restoredSource == source {
             resetStorage(for: generation, sourceMutationRevision: sourceMutationRevision,
                          preservingPresentation: true)
@@ -7286,8 +7494,11 @@ private final class IncrementalMarkdownParseModel: ObservableObject {
         }
 
         let latestCached = identity.flatMap { CompletedMarkdownPresentationCache.value(for: $0, source: request.source) }
-        let oldRenderBlocks = presentation.renderBlocks.isEmpty
-            ? latestCached?.presentation.renderBlocks ?? archived?.blocks ?? [] : presentation.renderBlocks
+        // 第 305 条：翻版本时屏幕上的是别的版本的块，身份先按这个版本存过的来（磁盘上的整篇结果、块高都按它记）。
+        let switchesVersion = switchingVersion
+        let ownBlocks = latestCached?.presentation.renderBlocks ?? archived?.blocks
+        let oldRenderBlocks = presentation.renderBlocks.isEmpty || (switchesVersion && ownBlocks != nil)
+            ? ownBlocks ?? [] : presentation.renderBlocks
         // Matching runs with the parser work off the UI executor. Equal blocks
         // retain their identity even if a reference definition changes a sibling.
         let reconciledBlocks = await Task.detached(priority: .userInitiated) {
@@ -7301,7 +7512,22 @@ private final class IncrementalMarkdownParseModel: ObservableObject {
         }.value
         guard completionRequestIsCurrent(request) else { return }
 
+        // 第 305 条：翻到的版本缓存里没有：换上之前先把块高从下往上量好，旧版本先留着。换上以后和刚进来一样
+        // 只排眼前的块，其余放同高占位（高度是真量的，不估），不会一下子把整篇排一遍。
+        if switchesVersion, let measure = measureBeforeVersionCommit {
+            #if DEBUG
+            Self.regressionVersionMeasures += 1
+            #endif
+            await measure(reconciledBlocks.reversed())
+            guard completionRequestIsCurrent(request) else { return }
+        }
+        if switchesVersion {
+            switchingVersion = false
+            versionSwitchRevision &+= 1
+        }
+
         var next = presentation
+        next.versionSwitch = switchesVersion ? versionSwitchRevision : presentation.versionSwitch
         // 整篇结果和分页一起先换上：内容对上的块沿用了原来的身份，分页也沿用原来每一页的起点，只重排有变化的
         // 那几页；下面追加或清空出字时的段落都不再动分页，整篇只分这一遍。
         next.complete(with: reconciledBlocks, keepingStartsOf: presentation.pages)
@@ -8538,6 +8764,7 @@ private struct StreamingMarkdownMessageText: View {
             model.update(
                 target: newValue,
                 isFinishing: isFinishing,
+                revealsImmediately: switchesToFinishedVersion,
                 sourceID: sourceID,
                 sourceRevision: sourceRevision
             )
@@ -8546,6 +8773,7 @@ private struct StreamingMarkdownMessageText: View {
             model.update(
                 target: text,
                 isFinishing: isFinishing,
+                revealsImmediately: switchesToFinishedVersion,
                 sourceID: sourceID,
                 sourceRevision: sourceRevision
             )
@@ -8562,6 +8790,12 @@ private struct StreamingMarkdownMessageText: View {
         .onDisappear {
             if keepAlive?.isOn != true { model.stop() }
         }
+    }
+
+    /// 第 305 条：翻到另一个已经写完的版本（身份变了），整段直接出，不再按出字的节奏重放一遍。
+    /// 原文和身份同一次变，两个 `onChange` 谁先跑都一样：先跑的那次换身份，后跑的身份已对上、不再算。
+    private var switchesToFinishedVersion: Bool {
+        isFinishing && model.currentSourceID != nil && model.currentSourceID != sourceID
     }
 
     /// 思考框展开着就问"思考放完没有"，收起了就不挡；变了以后能出就接着出。

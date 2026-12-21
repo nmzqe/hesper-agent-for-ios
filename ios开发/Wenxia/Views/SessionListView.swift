@@ -9,21 +9,20 @@ import UniformTypeIdentifiers
 /// （11-28 用户在 iPad 上找不到收藏入口；原来这里是一个只有拖动排序和左滑删除的 `List`）。
 struct SessionListView: View {
     let store: ChatStore
+    /// 第 303 条：左栏底下"设置"一行（原来在系统顶栏左上的齿轮）。
+    let onOpenSettings: () -> Void
     /// 第 282 条：左栏一直开着，store 每次有变化照旧都传过来（不像手机侧栏关上时攒着）。
     @StateObject private var updates: SessionListUpdates
 
-    init(store: ChatStore) {
+    init(store: ChatStore, onOpenSettings: @escaping () -> Void = {}) {
         self.store = store
+        self.onOpenSettings = onOpenSettings
         _updates = StateObject(wrappedValue: SessionListUpdates(store: store))
     }
 
     var body: some View {
-        SessionSidebar(store: store, updates: updates) {
-            EmptyView()
-        } footer: {
-            EmptyView()
-        }
-        .background(Color(.systemGroupedBackground))
+        SessionSidebar(store: store, updates: updates, onOpenSettings: onOpenSettings)
+            .background(Color(.systemGroupedBackground))
     }
 }
 
@@ -38,7 +37,7 @@ struct SessionListView: View {
 final class SessionListUpdates: ObservableObject {
     /// 再打开的那一下（侧栏回到最上面、清掉没收尾的拖动）。
     let reopened = PassthroughSubject<Void, Never>()
-    private(set) var isLive = true
+    private(set) var isLive: Bool
     private(set) var missed = false
     #if DEBUG
     /// 回归用：传过去几次、藏着时攒下几次（技术原则第 49 条，证明"藏着不传"这条路走到过）。
@@ -47,7 +46,9 @@ final class SessionListUpdates: ObservableObject {
     #endif
     private var subscription: AnyCancellable?
 
-    init(store: ChatStore) {
+    /// `live`：第 307 条起手机侧栏打开 App 时就先建好藏着（`ContentView`），那时传 false，一开始就攒着不传。
+    init(store: ChatStore, live: Bool = true) {
+        isLive = live
         subscription = store.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.storeWillChange() }
         }
@@ -208,20 +209,20 @@ enum FrameStep {
 
 // MARK: - 侧边栏（手机、iPad 共用）
 
-/// 第 275、277、278 条（2026-11-28）：侧边栏的对话列表。从上到下：
-/// 顶上单独一栏"新建对话分组 / 选择"（不跟着滑；用户："我想的是在最上面单独加一个栏 出现新建对话分组"；
-/// 第 286 条加过"选择"左边一个全部收起的小圆钮，11-29 用户"这个不用 去掉吧"去掉了，整块收起点两行小字标题）→
-/// 对话分组（能收起的文件夹，组里有＋）→ 收藏夹（第 286 条起和分组一个做法）→ 其他对话（既没分组也没收藏的）。
-/// 几段同一个底色，只用小灰字和间距分开（用户："不同的底色硬隔离开吧 太不好看了"）。
-struct SessionSidebar<Header: View, Footer: View>: View {
+/// 第 275、277、278 条（2026-11-28）：侧边栏的对话列表。
+/// 第 303 条（11-30 用户照原型改："主要是侧边 设置的问题 还有统计"）从上到下：
+/// 顶上 Hesper 图标和名字、右边"选择"（用户："b留着"），下面一条整宽的"新对话"（这两样不跟着滑）→
+/// 对话分组（标题右边＋新建分组；原来顶上单独一个"新建对话分组"按钮，去掉了）→ 收藏夹（标题右边＋新建收藏夹）→
+/// 其他对话（既没分组也没收藏的；新对话默认在这里）→ 最下面"设置"一行。
+/// 三段一直都在（没有分组时也留着标题和＋）；行直接铺在侧栏底色上，不再一张张卡片（第 131 条的卡片 → 原型的平铺）。
+struct SessionSidebar: View {
     /// 第 282 条：不直接盯 store（那样输入框每打一个字整列都要重新对一遍），改盯 `updates`：
     /// 手机侧栏藏着时它先攒着，iPad 左栏它照旧每次都传。
     let store: ChatStore
     @ObservedObject var updates: SessionListUpdates
-    /// 点开了一个对话（手机上收起侧边栏）。
+    /// 点开了一个对话、开了新对话（手机上收起侧边栏）。
     let onOpenSession: () -> Void
-    let header: Header
-    let footer: Footer
+    let onOpenSettings: () -> Void
     @StateObject private var drag = SessionDragState()
     /// 第 282 条：这次画到第几行（`.max` = 都画了）。
     @State private var rowLimit = SessionRowQuota.firstScreen
@@ -242,14 +243,12 @@ struct SessionSidebar<Header: View, Footer: View>: View {
         store: ChatStore,
         updates: SessionListUpdates,
         onOpenSession: @escaping () -> Void = {},
-        @ViewBuilder header: () -> Header,
-        @ViewBuilder footer: () -> Footer
+        onOpenSettings: @escaping () -> Void
     ) {
         self.store = store
         self.updates = updates
         self.onOpenSession = onOpenSession
-        self.header = header()
-        self.footer = footer()
+        self.onOpenSettings = onOpenSettings
     }
 
     private var collapse: SessionBlockCollapse {
@@ -269,6 +268,10 @@ struct SessionSidebar<Header: View, Footer: View>: View {
                     quota: quota,
                     groupsCollapsed: $groupsCollapsed,
                     favoritesCollapsed: $favoritesCollapsed,
+                    flat: true,
+                    onAddFolder: { favorite in
+                        groupNaming = .create(moving: [], favorite: favorite)
+                    },
                     dragIDs: { [$0.id] }
                 ) { session in
                     menuRow(session)
@@ -277,18 +280,16 @@ struct SessionSidebar<Header: View, Footer: View>: View {
                 }
                 // 第 131 条：左右 20 → 10，铺满一些（用户："左右两边可以铺的更满一些"）。
                 .padding(.horizontal, 10)
-                .padding(.vertical, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 20)
                 .id(sessionSidebarTop)
             }
             .background { SessionIdleDropArea(drag: drag) }
             // 第 131 条：列表从标题栏和底下按钮底下滚过去，边缘不再一刀切（用户："上下边界是否可以不那么硬"）。
             .drawerBars {
-                VStack(spacing: 0) {
-                    header
-                    actionBar
-                }
+                brandBar
             } bottom: {
-                footer
+                settingsRow
             }
             // 手机侧栏关上是藏起来、不再拆掉（第 282 条），原来每次打开都从最上面开始、拖动收尾，这里照旧：
             // 再打开时回到最上面（侧栏这时还在屏幕左边外面，看不见这一下）、清掉没收尾的拖动。
@@ -348,38 +349,84 @@ struct SessionSidebar<Header: View, Footer: View>: View {
         }
     }
 
-    /// 顶上一栏：左"新建对话分组"，右"选择"（第 277 条）。
-    private var actionBar: some View {
-        HStack(spacing: 10) {
+    /// 顶上：Hesper 图标和名字，右边"选择"（第 277 条，第 303 条从原来顶上那一栏挪来）；下面"新对话"一行。
+    /// 第 307 条（12-02 用户照 Codex 的"会话侧栏"稿）：图标小一点、名字大一点不那么粗，"选择"灰字；
+    /// "新对话"不再是整宽浅底块，改成一行：主题色的笔 + 粗字、靠左，下面一条细线。颜色跟主题（11-30 用户"颜色按照当前的不改"）。
+    private var brandBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                // 第 307 条：小图另放一张（96 像素），不用每次把 960 的那张缩成 31 点。
+                Image("HesperMark")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 31, height: 31)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
+
+                Text(AboutPage.appName)
+                    .font(.system(.title, design: .serif).weight(.medium))
+                    .foregroundStyle(.primary)
+
+                Spacer(minLength: 8)
+
+                Button {
+                    showingSelection = true
+                } label: {
+                    Text("选择")
+                        .font(.subheadline)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+            // 图标、新对话的笔、下面各行的字左边对齐（稿子里都在一条线上）。
+            .padding(.leading, 10)
+
             Button {
-                groupNaming = .create(moving: [])
+                store.createSession()
+                onOpenSession()
             } label: {
-                Label("新建对话分组", systemImage: "folder.badge.plus")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                HStack(spacing: 12) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                    Text("新对话")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
-
-            Spacer()
-
-            Button {
-                showingSelection = true
-            } label: {
-                Text("选择")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .frame(height: 34)
-                    .background(Color.accentColor.opacity(0.14), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
+            .accessibilityLabel("新会话")
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 2)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
+        // 第 303 条（11-30 用户："有的重叠了"）：上下两栏不透明，行从底下滚过去时看不见字叠在一起；往上铺到状态栏后面。
+        .background(Color(.systemGroupedBackground).ignoresSafeArea(edges: .top))
+        .overlay(alignment: .bottom) { Divider().padding(.horizontal, 14) }
+    }
+
+    /// 最下面"设置"一行（第 303 条：原来是整宽的实心大按钮；第 307 条照稿子改灰字）。
+    private var settingsRow: some View {
+        Button(action: onOpenSettings) {
+            Label("设置", systemImage: "gearshape")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 14)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(.systemGroupedBackground).ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Divider().padding(.horizontal, 14) }
     }
 
     private func menuRow(_ session: ChatSession) -> some View {
@@ -432,8 +479,8 @@ struct SessionSidebar<Header: View, Footer: View>: View {
                 }
             } label: {
                 Image(systemName: "plus")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
                     .frame(width: 34, height: 40)
                     .contentShape(Rectangle())
             }
@@ -453,8 +500,9 @@ struct SessionSidebar<Header: View, Footer: View>: View {
                     Label("删除\(kind)", systemImage: "trash")
                 }
             } label: {
+                // 第 307 条：和对话行的"…"一样小。
                 Image(systemName: "ellipsis")
-                    .font(.body.weight(.bold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 34, height: 40)
                     .contentShape(Rectangle())
@@ -484,6 +532,10 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
     /// 第 286 条：两整块收没收起；点"对话分组""收藏夹"那两行小字切换。
     @Binding var groupsCollapsed: Bool
     @Binding var favoritesCollapsed: Bool
+    /// 第 303 条：侧栏照原型平铺（不画卡片、行间不画线，分组里的行往里缩一点）；"选择"页照旧一张张卡片。
+    let flat: Bool
+    /// 第 303 条：侧栏"对话分组""收藏夹"标题右边的＋（参数：是不是收藏夹）。有它时两段一直留着，空的也有标题。
+    let onAddFolder: ((Bool) -> Void)?
     /// 按住这一行拖起来时带走哪些对话（"选择"里勾了的一起走）。
     let dragIDs: (ChatSession) -> [UUID]
     let row: (ChatSession) -> Row
@@ -496,6 +548,8 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
         quota: SessionRowQuota,
         groupsCollapsed: Binding<Bool>,
         favoritesCollapsed: Binding<Bool>,
+        flat: Bool = false,
+        onAddFolder: ((Bool) -> Void)? = nil,
         dragIDs: @escaping (ChatSession) -> [UUID],
         @ViewBuilder row: @escaping (ChatSession) -> Row,
         @ViewBuilder groupAccessory: @escaping (FavoriteFolder) -> GroupAccessory
@@ -506,6 +560,8 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
         self.quota = quota
         _groupsCollapsed = groupsCollapsed
         _favoritesCollapsed = favoritesCollapsed
+        self.flat = flat
+        self.onAddFolder = onAddFolder
         self.dragIDs = dragIDs
         self.row = row
         self.groupAccessory = groupAccessory
@@ -515,24 +571,28 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
         let groups = store.conversationGroups
         let favorites = store.favoriteFolders
         let others = store.ungroupedSessions
+        // 第 303 条：侧栏三段一直都在（有＋的话），"选择"页照旧有才列。
+        let keepsBlocks = onAddFolder != nil
         let hasFolders = !groups.isEmpty || !favorites.isEmpty
+        let labelsOthers = hasFolders || keepsBlocks
         // 第 282 条：其他对话这一段还没轮到画（前面几段先把第一屏占满了）就先不出，轮到了再出。
         let shownOthers = others.isEmpty ? 0 : quota.otherRows
 
-        VStack(alignment: .leading, spacing: 18) {
-            if !groups.isEmpty {
-                folderBlock(title: "对话分组", folders: groups, collapsed: $groupsCollapsed)
+        // 第 307 条（照 Codex 的"会话侧栏"稿）：侧栏"对话分组""收藏夹"两行挨着，"其他对话"上面一条细线隔开。
+        VStack(alignment: .leading, spacing: flat ? 0 : 18) {
+            if !groups.isEmpty || keepsBlocks {
+                folderBlock(title: "对话分组", folders: groups, favorite: false, collapsed: $groupsCollapsed)
             }
 
-            if !favorites.isEmpty {
-                folderBlock(title: "收藏夹", folders: favorites, collapsed: $favoritesCollapsed)
+            if !favorites.isEmpty || keepsBlocks {
+                folderBlock(title: "收藏夹", folders: favorites, favorite: true, collapsed: $favoritesCollapsed)
             }
 
-            // 没有分组、收藏夹时和以前一样，只有一段、不写小字；有的话写"其他对话"，拖到这几个字上就移出分组、取消收藏。
-            if shownOthers > 0 || (hasFolders && !drag.ids.isEmpty) {
-                VStack(alignment: .leading, spacing: 10) {
-                    if hasFolders {
-                        SessionSectionLabel(title: "其他对话", highlighted: drag.slot == .into(group: nil))
+            // 只有一段时不写小字；有分组、收藏夹（或侧栏）时写"其他对话"，拖到这几个字上就移出分组、取消收藏。
+            if shownOthers > 0 || (labelsOthers && (keepsBlocks || !drag.ids.isEmpty)) {
+                VStack(alignment: .leading, spacing: flat ? 2 : 10) {
+                    if labelsOthers {
+                        SessionSectionLabel(title: "其他对话", highlighted: drag.slot == .into(group: nil), small: flat)
                             .onDrop(of: [SessionDragState.type], delegate: SessionIntoDropDelegate(groupID: nil, drag: drag, store: store))
                     }
 
@@ -540,36 +600,65 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
                         VStack(spacing: 0) {
                             rows(others, groupID: nil, shown: shownOthers)
                         }
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                        .background(flat ? Color.clear : Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                     }
                 }
+                // 第 307 条：侧栏"其他对话"上面一条细线（和"新对话"下面那条一样宽）。
+                .padding(.top, flat ? 12 : 0)
+                .overlay(alignment: .top) {
+                    if flat {
+                        Divider().padding(.horizontal, 4)
+                    }
+                }
+                .padding(.top, flat ? 12 : 0)
             }
         }
     }
 
-    /// 一整块（对话分组或收藏夹）：上面一行小字能点着收起整块（收起后只剩这一行：名字、几个），下面一张卡片列各个文件夹。
+    /// 一整块（对话分组或收藏夹）：上面一行小字能点着收起整块（收起后只剩这一行），右边＋新建（侧栏）；
+    /// 下面列各个文件夹（"选择"页是一张卡片，侧栏平铺）。
     @ViewBuilder
-    private func folderBlock(title: String, folders: [FavoriteFolder], collapsed: Binding<Bool>) -> some View {
+    private func folderBlock(title: String, folders: [FavoriteFolder], favorite: Bool, collapsed: Binding<Bool>) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SessionBlockTitle(title: title, count: folders.count, collapsed: collapsed.wrappedValue) {
+            SessionBlockTitle(
+                title: title,
+                collapsed: collapsed.wrappedValue,
+                // 第 307 条：侧栏标题前面加图标（稿子：文件夹 / 星），"选择"页照旧没有。
+                systemImage: flat ? (favorite ? "star" : "folder") : nil,
+                onAdd: onAddFolder.map { add in { add(favorite) } }
+            ) {
                 withAnimation(SessionFoldMotion.animation) {
                     collapsed.wrappedValue.toggle()
                 }
             }
 
-            SessionFoldContainer(isOpen: !collapsed.wrappedValue) {
-                VStack(spacing: 0) {
-                    ForEach(folders) { folder in
-                        folderSection(folder)
+            if !folders.isEmpty {
+                SessionFoldContainer(isOpen: !collapsed.wrappedValue) {
+                    VStack(spacing: 0) {
+                        ForEach(folders) { folder in
+                            if flat {
+                                // 第 307 条（稿子）：侧栏里各个分组 / 收藏夹往里缩，左边一条竖细线。
+                                VStack(spacing: 0) {
+                                    folderSection(folder)
+                                }
+                                .padding(.leading, 12)
+                                .overlay(alignment: .leading) {
+                                    HStack(spacing: 0) { Divider() }
+                                }
+                                .padding(.leading, 14)
+                            } else {
+                                folderSection(folder)
 
-                        if folder.id != folders.last?.id {
-                            Divider()
-                                .padding(.leading, 48)
+                                if folder.id != folders.last?.id {
+                                    Divider()
+                                        .padding(.leading, 48)
+                                }
+                            }
                         }
                     }
+                    .background(flat ? Color.clear : Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                    .padding(.top, flat ? 2 : 10)
                 }
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-                .padding(.top, 10)
             }
         }
     }
@@ -582,6 +671,7 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
             group: folder,
             count: members.count,
             highlighted: drag.slot == .into(group: folder.id),
+            flat: flat,
             accessory: groupAccessory(folder)
         ) {
             withAnimation(SessionFoldMotion.animation) {
@@ -597,14 +687,17 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
                     Text("还没有对话")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .padding(.leading, 48)
-                        .padding(.bottom, 12)
+                        // 第 307 条：侧栏这里已经整块往里缩了，和组里各行的字对齐。
+                        .padding(.leading, flat ? 14 : 48)
+                        .padding(.bottom, flat ? 8 : 12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     let shown = quota.rows(inFolder: folder.id)
                     if shown > 0 {
-                        Divider()
-                            .padding(.leading, 48)
+                        if !flat {
+                            Divider()
+                                .padding(.leading, 48)
+                        }
                         rows(members, groupID: folder.id, shown: shown)
                     }
                 }
@@ -618,13 +711,15 @@ struct SessionSections<Row: View, GroupAccessory: View>: View {
     private func rows(_ list: [ChatSession], groupID: UUID?, shown: Int) -> some View {
         ForEach(Array(list.prefix(shown).enumerated()), id: \.element.id) { index, session in
             VStack(spacing: 0) {
-                if index > 0 {
+                if !flat, index > 0 {
                     Divider()
                         .padding(.leading, 48)
                 }
                 row(session)
                     // 第 278 条：拖起来以后原来那一行变淡，看得出是从哪拿起来的。
                     .opacity(drag.ids.contains(session.id) ? 0.35 : 1)
+                // 第 307 条（12-02 用户照 Codex 的"会话侧栏"稿）：侧栏各行不再一块块浅底（第 303 条 11-30 加的），
+                // 直接铺在底色上，只有当前那行有浅底和左边短线（`SessionMenuRow`）；分组里的往里缩改在整组上（`folderBlock`）。
             }
             // 第 281 条：落点画成一条线，盖在两行交界上，不挪任何一行（原来撑开 14 点的缝会把手指下的行推走，落点来回跳）。
             .overlay(alignment: .top) {
@@ -706,31 +801,55 @@ struct SessionFoldContainer<Content: View>: View {
 
 /// 第 286 条（11-28 用户："点击全部收起 而不是简单的那个小三角"）："对话分组""收藏夹"那一行小灰字：名字、有几个、箭头，
 /// 整行点一下收起 / 展开整块。收起后这一行留着（11-28 用户："留着吧"）。
+/// 第 303 条：右边＋新建分组 / 收藏夹（侧栏；用户："应该在边上改一下加一个"）；箭头在字后面，字和下面各行的字对齐（11-30 用户"错位了"）。
 struct SessionBlockTitle: View {
     let title: String
-    let count: Int
     let collapsed: Bool
+    /// 第 307 条：侧栏标题前面的图标（稿子：对话分组是文件夹、收藏夹是星）；有它时这一行和对话行一样高。
+    var systemImage: String? = nil
+    var onAdd: (() -> Void)?
     let onToggle: () -> Void
 
     var body: some View {
-        Button(action: onToggle) {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                Text("\(count)")
-                    .font(.subheadline)
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+        let rowHeight: CGFloat = systemImage == nil ? 32 : 44
+        HStack(spacing: 0) {
+            Button(action: onToggle) {
+                // 11-30 用户（"错位了"）：字和下面各行的字对齐，箭头放在字后面。
+                HStack(spacing: 11) {
+                    if let systemImage {
+                        Image(systemName: systemImage)
+                            .font(.body)
+                            .frame(width: 20)
+                    }
+                    HStack(spacing: 5) {
+                        Text(title)
+                            .font(.subheadline.weight(.semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                            .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    }
+                    Spacer(minLength: 4)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.leading, 14)
+                .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(collapsed ? "展开\(title)" : "收起\(title)")
+
+            if let onAdd {
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 40, height: rowHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title == "收藏夹" ? "新建收藏夹" : "新建对话分组")
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(collapsed ? "展开\(title)" : "收起\(title)")
     }
 }
 
@@ -738,60 +857,88 @@ struct SessionBlockTitle: View {
 struct SessionSectionLabel: View {
     let title: String
     let highlighted: Bool
+    /// 第 307 条：侧栏里是更小的灰字（稿子）；"选择"页照旧。
+    var small = false
 
     var body: some View {
         Text(title)
-            .font(.subheadline.weight(.semibold))
+            .font(small ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
             .foregroundStyle(highlighted ? Color.accentColor : .secondary)
-            .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+            .padding(.leading, 14)
+            .frame(maxWidth: .infinity, minHeight: small ? 28 : 32, alignment: .leading)
             .background(highlighted ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
     }
 }
 
-/// 分组名那一行：文件夹图标、名字、几个对话、能收起的箭头，右边接＋和"…"（侧边栏）。拖到上面时整行变色。
+/// 分组名那一行：能收起的箭头、文件夹图标（收藏夹是星）、名字、几个对话，右边接＋和"…"（侧边栏）。拖到上面时整行变色。
+/// 第 303 条：图标不再填色，箭头放在个数后面（11-30 用户"错位了"：图标和"其他对话"各行的字对齐）。
 struct SessionGroupHeader<Accessory: View>: View {
     let group: FavoriteFolder
     let count: Int
     let highlighted: Bool
+    /// 第 307 条：侧栏照稿子——前面是箭头（图标已经在整块标题上），名字灰一点小一点，个数更小；"选择"页照旧。
+    var flat = false
     let accessory: Accessory
     let onToggle: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
             Button(action: onToggle) {
-                HStack(spacing: 10) {
-                    Image(systemName: "folder.fill")
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 24)
+                if flat {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(group.isExpanded ? 90 : 0))
+                            .frame(width: 14)
 
-                    Text(group.name)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        Text(group.name)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
 
-                    Text("\(count)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        Text("\(count)")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
 
-                    Spacer(minLength: 4)
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: group.isConversationGroup ? "folder" : "star")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
 
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(group.isExpanded ? 90 : 0))
+                        Text(group.name)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+
+                        Text("\(count)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(group.isExpanded ? 90 : 0))
+
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(group.isExpanded ? "折叠\(group.name)" : "展开\(group.name)")
 
             accessory
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .frame(height: 48)
+        .padding(.leading, flat ? 2 : 14)
+        .padding(.trailing, 2)
+        .frame(height: 44)
         .background(highlighted ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 12))
         .contentShape(Rectangle())
     }
@@ -817,8 +964,9 @@ struct SessionMenuRow: View, Equatable {
     let onDelete: () -> Void
 
     /// 第 282 条：只比这一行画出来用到的值，闭包不比（闭包里用到的对话标题、编号都在比的里面）。
+    /// 第 303 条起行里不写时间，`updatedAt` 不再比。
     nonisolated static func == (lhs: SessionMenuRow, rhs: SessionMenuRow) -> Bool {
-        lhs.session.id == rhs.session.id && lhs.session.updatedAt == rhs.session.updatedAt
+        lhs.session.id == rhs.session.id
             && lhs.session.title == rhs.session.title
             && lhs.session.favoriteFolderID == rhs.session.favoriteFolderID
             && lhs.session.conversationGroupID == rhs.session.conversationGroupID
@@ -855,26 +1003,16 @@ struct SessionMenuRow: View, Equatable {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             Button(action: onSelect) {
-                HStack(spacing: 12) {
-                    Image(systemName: session.favoriteFolderID == nil ? "bubble.left" : "star.fill")
-                        .font(.body)
-                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                        .frame(width: 28)
+                // 第 303 条（照原型）：一行只写标题，不再有前面的小图标和下面的时间。
+                HStack(spacing: 10) {
+                    Text(displayTitle)
+                        .font(.body.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(displayTitle)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-
-                        SessionRelativeTimeText(date: session.updatedAt)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     if isSending {
                         ProgressView()
@@ -933,8 +1071,9 @@ struct SessionMenuRow: View, Equatable {
                     Label("删除对话", systemImage: "trash")
                 }
             } label: {
+                // 第 307 条：稿子里"…"小一点、淡一点。
                 Image(systemName: "ellipsis")
-                    .font(.body.weight(.bold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 38, height: 38)
                     .contentShape(Circle())
@@ -942,11 +1081,26 @@ struct SessionMenuRow: View, Equatable {
             .buttonStyle(.plain)
             .accessibilityLabel("对话操作")
         }
-        .padding(.horizontal, 14)
-        // 第 131 条：72 → 56，标题正文字号、时间小字。
-        .frame(height: 56)
+        .padding(.leading, 14)
+        .padding(.trailing, 2)
+        // 第 131 条：72 → 56；第 303 条只剩一行标题，56 → 44。
+        .frame(height: 44)
         .contentShape(Rectangle())
-        .background(isSelected ? Color.accentColor.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+        // 第 307 条（稿子）：各行不带底色，只有当前那行浅底 + 左边一小条主题色短线（字本来就加粗）。
+        .background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.12))
+            }
+        }
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: 2.5, height: 16)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -1024,6 +1178,8 @@ struct SessionSelectionView: View {
             .growingSessionRows($rowLimit, store: store, collapse: collapse)
             .background { SessionIdleDropArea(drag: drag) }
             .background(Color(.systemGroupedBackground))
+            // 11-30 用户："部分页面右滑退不出来只能点击按钮"：整屏盖上来的，自己接右滑。
+            .edgeSwipeBack { dismiss() }
             .navigationTitle(selectedIDs.isEmpty ? "选择对话" : "已选 \(selectedIDs.count) 个")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

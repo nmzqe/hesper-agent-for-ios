@@ -14,27 +14,28 @@ struct SettingsView: View {
             // 第 69 条（10-23 用户："设置比较乱 要求 高级设置单独提出来 … 不要一股脑全塞进去 可以设置二级菜单"）：
             // 原来的"系统设置"拆成一类一项，点进去是二级页；"关于"加回来（第 62 条以后没有入口），没入口的"默认模型"页删掉
             // （和聊天标题上点模型名弹出来的是同一个列表）。
-            // 第 213 条（11-17 用户："设置界面有空格 不太好看"，选了"小标题放在卡片之间的缝里"那版）：七组并成三组，
-            // 组间距收窄；每行一行字、状态写在右边，图标用主题色。
+            // 第 213 条（11-17 用户："设置界面有空格 不太好看"）：七组并成三组，组间距收窄。
+            // 第 303 条（11-30 用户照原型改，"a 按照现在的html改"）：每行两行字（标题 + 一行灰字说明现在的状态），
+            // 图标放在浅灰小方块里；第一组加小标题"模型与工具"；右上"完成"换成左上返回箭头。
             List {
                 Section {
                     NavigationLink(value: SettingsRoute.providers) {
-                        SettingsValueRow(title: "模型配置",
-                                         value: "\(store.settings.configurations.count) 个",
-                                         systemImage: "server.rack")
+                        SettingsNavRow(title: "模型配置", subtitle: providersSummary, systemImage: "server.rack")
                     }
                     // 第 171 条：发布版没买时点这一行弹说明（`AgentUnlockSheet`），买了才进设置页。
                     if agentPurchase.isUnlocked {
                         NavigationLink(value: SettingsRoute.agent) {
-                            SettingsValueRow(title: AdvancedTools.displayName, systemImage: AdvancedTools.composerSystemImage)
+                            SettingsNavRow(title: AdvancedTools.displayName, subtitle: "工具权限和浏览器",
+                                           systemImage: AdvancedTools.composerSystemImage)
                         }
                     } else {
                         Button {
                             isShowingAgentUnlock = true
                         } label: {
                             HStack {
-                                SettingsValueRow(title: AdvancedTools.displayName, value: "未解锁",
-                                                 systemImage: AdvancedTools.composerSystemImage)
+                                SettingsNavRow(title: AdvancedTools.displayName, subtitle: "未解锁",
+                                               systemImage: AdvancedTools.composerSystemImage)
+                                Spacer(minLength: 8)
                                 Image(systemName: "lock.fill")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -44,34 +45,32 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(AdvancedTools.displayName)，未解锁")
                     }
+                } header: {
+                    Text("模型与工具")
                 }
                 Section {
                     NavigationLink(value: SettingsRoute.appearance) {
-                        SettingsValueRow(title: "外观", value: store.settings.theme.title, systemImage: "paintpalette")
+                        SettingsNavRow(title: "外观", subtitle: appearanceSummary, systemImage: "paintpalette")
                     }
                     NavigationLink(value: SettingsRoute.homeScreen) {
-                        SettingsValueRow(title: "首页", systemImage: "house")
+                        SettingsNavRow(title: "首页", subtitle: "问候和小组件", systemImage: "house")
                     }
                     NavigationLink(value: SettingsRoute.memoryContext) {
-                        SettingsValueRow(title: "记忆与上下文",
-                                         value: store.settings.persistentMemoryMode.isOn ? "记忆开" : "记忆关",
-                                         systemImage: "books.vertical")
+                        SettingsNavRow(title: "记忆与上下文", subtitle: memorySummary, systemImage: "books.vertical")
                     }
                     // 第 86 条（10-26 用户："这个虚拟文件夹 要新加一个在设置里面出现"）。
                     NavigationLink(value: SettingsRoute.folders) {
-                        SettingsValueRow(title: "文件夹", systemImage: "folder")
+                        SettingsNavRow(title: "文件夹", subtitle: "每个对话一个文件夹", systemImage: "folder")
                     }
                     // 第 138 条（11-01 用户："单独搞一个设置 是定位保活"）；11-11 第 173 条拿掉定位保活，改叫"后台与提醒"。
                     NavigationLink(value: SettingsRoute.backgroundKeepAlive) {
-                        SettingsValueRow(title: "后台与提醒",
-                                         value: store.settings.keepScreenAwake ? "回答时不锁屏" : "",
-                                         systemImage: "bell")
+                        SettingsNavRow(title: "后台与提醒", subtitle: backgroundSummary, systemImage: "bell")
                     }
                     NavigationLink(value: SettingsRoute.usage) {
-                        SettingsValueRow(title: "用量统计", systemImage: "chart.bar")
+                        SettingsNavRow(title: "用量统计", subtitle: "每天用了多少 token", systemImage: "chart.bar")
                     }
                     NavigationLink(value: SettingsRoute.advanced) {
-                        SettingsValueRow(title: "高级设置", systemImage: "gearshape.2")
+                        SettingsNavRow(title: "高级设置", subtitle: "自动重试、文件编码和缓存", systemImage: "gearshape.2")
                     }
                 } header: {
                     Text("使用")
@@ -79,21 +78,22 @@ struct SettingsView: View {
                 Section {
                     // 10-31 用户："还有qaq问题 你随便搞几个页面"：常见问题放在隐私与协议上面。11-01 第 142 条用户定改名"Q&A"。
                     NavigationLink(value: SettingsRoute.help) {
-                        SettingsValueRow(title: "Q&A", systemImage: "questionmark.circle")
+                        SettingsNavRow(title: "Q&A", subtitle: "常见问题", systemImage: "questionmark.circle")
                     }
-                    // 第 189 条（11-14 用户："设置里面加一个更新日志 和 版本号"）：右边写当前版本。
+                    // 第 189 条（11-14 用户："设置里面加一个更新日志 和 版本号"）：写当前版本。
                     NavigationLink(value: SettingsRoute.changelog) {
-                        SettingsValueRow(title: "更新日志", value: AboutPage.displayVersion, systemImage: "clock.arrow.circlepath")
+                        SettingsNavRow(title: "更新日志", subtitle: "当前版本 \(AboutPage.displayVersion)",
+                                       systemImage: "clock.arrow.circlepath")
                     }
                     // 第 115、114 条（10-30）：隐私与协议、开源声明各一行；"关于"只留版本。
                     NavigationLink(value: SettingsRoute.privacy) {
-                        SettingsValueRow(title: "隐私与协议", systemImage: "hand.raised")
+                        SettingsNavRow(title: "隐私与协议", subtitle: "隐私政策和用户协议", systemImage: "hand.raised")
                     }
                     NavigationLink(value: SettingsRoute.openSourceNotices) {
-                        SettingsValueRow(title: "开源声明", systemImage: "doc.text")
+                        SettingsNavRow(title: "开源声明", subtitle: "用到的开源项目", systemImage: "doc.text")
                     }
                     NavigationLink(value: SettingsRoute.about) {
-                        SettingsValueRow(title: "关于", systemImage: "info.circle")
+                        SettingsNavRow(title: "关于", subtitle: "版本信息", systemImage: "info.circle")
                     }
                 } header: {
                     Text("其他")
@@ -105,7 +105,7 @@ struct SettingsView: View {
                 if !AppEdition.isRelease {
                 Section {
                     NavigationLink(value: SettingsRoute.diagnostics) {
-                        SettingsValueRow(title: "诊断开关", systemImage: "waveform.path.ecg")
+                        SettingsNavRow(title: "诊断开关", subtitle: "开发版调试开关", systemImage: "waveform.path.ecg")
                     }
                 }
                 }
@@ -114,22 +114,20 @@ struct SettingsView: View {
             }
             .listStyle(.insetGrouped)
             .listSectionSpacing(.compact)
+            // 11-30 用户："部分页面右滑退不出来只能点击按钮"：设置是整屏盖上来的，系统右滑管不到，自己接。
+            .edgeSwipeBack(enabled: navigationPath.isEmpty) { closeSettings() }
             .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") {
-                        // The parent toolbar can dismiss the entire
-                        // full-screen settings stack while a detail draft is
-                        // still on the navigation path.  Commit only complete
-                        // drafts and discard incomplete ones before the outer
-                        // presentation disappears; this keeps the no-empty-
-                        // configuration guarantee independent of navigation
-                        // callback ordering.
-                        store.finalizeConfigurationDraftsBeforeSettingsDismissal()
-                        store.saveSettings()
-                        dismiss()
+                // 第 303 条（11-30 用户："不要完成案件 要一个 回去的那个三角"）：左上返回箭头，做的事和原来的"完成"一样。
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        closeSettings()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.body.weight(.semibold))
                     }
+                    .accessibilityLabel("返回")
                 }
             }
             .sheet(isPresented: $isShowingAgentUnlock) {
@@ -217,6 +215,50 @@ struct SettingsView: View {
         } message: {
             Text(store.attachmentErrorMessage ?? "")
         }
+    }
+}
+
+private extension SettingsView {
+    /// 返回箭头、右滑都走这里（原来的"完成"）。
+    func closeSettings() {
+        // The parent toolbar can dismiss the entire
+        // full-screen settings stack while a detail draft is
+        // still on the navigation path.  Commit only complete
+        // drafts and discard incomplete ones before the outer
+        // presentation disappears; this keeps the no-empty-
+        // configuration guarantee independent of navigation
+        // callback ordering.
+        store.finalizeConfigurationDraftsBeforeSettingsDismissal()
+        store.saveSettings()
+        dismiss()
+    }
+}
+
+// 第 303 条：设置首页每行下面那行灰字。只用设置里现成的值，不去数文件、不去算用量（设置开着时 store 一变这里就重算）。
+private extension SettingsView {
+    var providersSummary: String {
+        let configurations = store.settings.configurations
+        guard !configurations.isEmpty else { return "还没有模型配置" }
+        let active = configurations.first { $0.id == store.settings.activeConfigurationID }
+        let name = active?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "\(configurations.count) 个配置" : "\(configurations.count) 个配置 · 默认 \(name)"
+    }
+
+    var appearanceSummary: String {
+        let settings = store.settings
+        return "\(settings.theme.title) · \(settings.palette.title) · 字号\(settings.fontSize.title)"
+    }
+
+    var memorySummary: String {
+        guard store.settings.persistentMemoryMode.isOn else { return "长期记忆已关闭" }
+        return "长期记忆已打开 · \(store.persistentMemories.count) 条"
+    }
+
+    var backgroundSummary: String {
+        var parts: [String] = []
+        if store.settings.keepScreenAwake { parts.append("回答时不锁屏") }
+        if store.settings.finishAlert { parts.append("写完提醒") }
+        return parts.isEmpty ? "提醒和锁屏" : parts.joined(separator: " · ")
     }
 }
 

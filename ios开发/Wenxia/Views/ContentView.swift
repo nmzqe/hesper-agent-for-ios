@@ -24,6 +24,7 @@ struct ContentView: View {
                 .disabled(showingSessionMenu)
 
             // 第 282 条：第一次打开时建、滑进来；之后关上只藏起来。宽屏用左右分栏，不留。
+            // 第 307 条：打开 App 时（"加载对话中"后面）就先建好藏着，第一下拉出来不用现建（见下面 onChange）。
             if sessionMenuKept, horizontalSizeClass == .compact {
                 SideMenuOverlay(
                     store: store,
@@ -102,6 +103,14 @@ struct ContentView: View {
             guard newState != .ready else { return }
             showingSessionMenu = false
             showingSettings = false
+        }
+        // 第 307 条（12-02 用户："左滑第一下还是卡"）：原来侧栏第一次拉的时候才建（第 282 条），第一下要现建
+        // （各视图第一次用的准备、第一屏的行、图标），之后才留着。现在数据库一读好就建、藏着（和关上以后一样：
+        // 挪到左边外面、透明、点不到、store 的变化攒着），趁"加载对话中"那会儿把行补完；第一下拉出来和第二下一样。
+        // 内存紧时放掉的（上面那段）不再预建，下次拉时再建。
+        .onChange(of: store.isConversationDatabaseReady, initial: true) { _, ready in
+            guard ready, !sessionMenuKept, horizontalSizeClass == .compact else { return }
+            sessionMenuKept = true
         }
         .onReceive(
             NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)
@@ -196,27 +205,12 @@ struct ContentView: View {
                 get: { splitColumnVisibility },
                 set: { splitColumnVisibility = $0; splitVisibilityUntouched = false }
             )) {
-                SessionListView(store: store)
-                    .navigationTitle(AboutPage.appName)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button {
-                                showingSettings = true
-                            } label: {
-                                Image(systemName: "gearshape")
-                            }
-                            .accessibilityLabel("设置")
-                        }
-
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                store.createSession()
-                            } label: {
-                                Image(systemName: "square.and.pencil")
-                            }
-                            .accessibilityLabel("新会话")
-                        }
-                    }
+                // 第 303 条：左栏和手机侧栏一样，顶上 Hesper 和"新对话"、底下"设置"都在栏里画，系统顶栏藏起来
+                // （原来系统顶栏左齿轮、右新会话；收起左栏用聊天页左上三条横线，第 273 条）。
+                SessionListView(store: store) {
+                    showingSettings = true
+                }
+                .toolbar(.hidden, for: .navigationBar)
             } detail: {
                 ChatView(
                     store: store,
@@ -284,7 +278,8 @@ struct ContentView: View {
     ContentView()
 }
 
-/// 手机侧边栏：半透明底 + 左边一栏（标题"对话记录"、新会话按钮、底下"设置"）。列表本身是 `SessionSidebar`（Views/SessionListView.swift，iPad 左栏也用它）。
+/// 手机侧边栏：半透明底 + 左边一栏。栏里的东西（第 303 条起顶上 Hesper 和"新对话"、底下"设置"）都是 `SessionSidebar`
+/// （Views/SessionListView.swift，iPad 左栏也用它）。
 /// 第 282 条（11-28 用户："可以先渲染一屏内的……我说一屏内的打开后缓存"）：第一次打开以后关上只是藏起来
 /// （挪到左边外面、透明、点不到、读屏跳过），下次打开直接拿出来，不再从头建。原来关上时那个"往左滑走 + 淡出"
 /// 用同样的位移和透明度做，看着一样。藏着时 store 的变化先攒着（`SessionListUpdates`），再打开补一次。
@@ -300,7 +295,8 @@ private struct SideMenuOverlay: View, Equatable {
         self.isOpen = isOpen
         self.onOpenSettings = onOpenSettings
         self.onDismiss = onDismiss
-        _updates = StateObject(wrappedValue: SessionListUpdates(store: store))
+        // 第 307 条：打开 App 时先建好藏着的（`isOpen` 是 false），一开始就攒着不传，拉出来时再补一次。
+        _updates = StateObject(wrappedValue: SessionListUpdates(store: store, live: isOpen))
     }
 
     /// 只看开没开：外面（`ContentView`）每次随 store 重算都不往里传，闭包也不比。
@@ -309,20 +305,20 @@ private struct SideMenuOverlay: View, Equatable {
     }
 
     var body: some View {
+        // 第 303 条（11-30 用户截图：Hesper 那一行压在时间、信号上）：外层原来整个忽略安全区，里面拿到的顶部高度是 0，
+        // 原来靠写死的 78 点躲开状态栏。现在只让半透明底和侧栏底色铺满，侧栏里的东西照安全区排。
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Color.black.opacity(0.28)
                     .ignoresSafeArea()
                     .onTapGesture(perform: onDismiss)
 
-                SideMenuPanel(store: store, updates: updates, topInset: proxy.safeAreaInsets.top,
-                              bottomInset: proxy.safeAreaInsets.bottom, width: min(proxy.size.width * 0.88, 390),
+                SideMenuPanel(store: store, updates: updates, width: min(proxy.size.width * 0.88, 390),
                               onOpenSettings: onOpenSettings, onDismiss: onDismiss)
                     .equatable()
             }
             .offset(x: isOpen ? 0 : -proxy.size.width)
         }
-        .ignoresSafeArea()
         .opacity(isOpen ? 1 : 0)
         .allowsHitTesting(isOpen)
         .accessibilityHidden(!isOpen)
@@ -336,61 +332,23 @@ private struct SideMenuOverlay: View, Equatable {
     }
 }
 
-/// 侧边栏那一栏本身。只在安全区、宽度变了时重画；store 的变化由 `SessionSidebar` 盯着 `updates` 自己取（第 282 条）。
+/// 侧边栏那一栏本身。只在宽度变了时重画；store 的变化由 `SessionSidebar` 盯着 `updates` 自己取（第 282 条）。
 private struct SideMenuPanel: View, Equatable {
     let store: ChatStore
     let updates: SessionListUpdates
-    let topInset: CGFloat
-    let bottomInset: CGFloat
     let width: CGFloat
     let onOpenSettings: () -> Void
     let onDismiss: () -> Void
 
     nonisolated static func == (lhs: SideMenuPanel, rhs: SideMenuPanel) -> Bool {
-        lhs.topInset == rhs.topInset && lhs.bottomInset == rhs.bottomInset && lhs.width == rhs.width
+        lhs.width == rhs.width
     }
 
     var body: some View {
-        SessionSidebar(store: store, updates: updates, onOpenSession: onDismiss) {
-            HStack(spacing: 12) {
-                Text("对话记录")
-                    .font(.title2.weight(.bold))
-
-                Spacer()
-
-                Button {
-                    store.createSession()
-                    onDismiss()
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.headline.weight(.semibold))
-                        .frame(width: 44, height: 44)
-                        .foregroundStyle(Color.accentColor)
-                        .background(Color.accentColor.opacity(0.14), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("新会话")
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, max(topInset + 62, 78))
-            .padding(.bottom, 12)
-        } footer: {
-            Button(action: onOpenSettings) {
-                // 第 131 条：52 → 44，和变扁的对话行一起（用户："太肥美了 ……可以扁一点点"）。
-                Label("设置", systemImage: "gearshape")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .padding(.horizontal, 10)
-            .padding(.top, 12)
-            .padding(.bottom, max(bottomInset + 12, 16))
-        }
-        .frame(width: width)
-        .frame(maxHeight: .infinity)
-        .background(Color(.systemGroupedBackground))
-        .ignoresSafeArea(edges: .vertical)
+        SessionSidebar(store: store, updates: updates, onOpenSession: onDismiss, onOpenSettings: onOpenSettings)
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+            .background(Color(.systemGroupedBackground).ignoresSafeArea())
     }
 }
 

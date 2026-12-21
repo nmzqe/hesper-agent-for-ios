@@ -497,9 +497,10 @@ final class ChatScrollController: ObservableObject {
     /// 先记下那条记号此刻在屏幕上的位置，列表接下来几次排版按它补偏移；行高可能晚一两轮才报上来，所以 0.6 秒内都按它。
     private var pinnedAnchor: (id: UUID, screenY: CGFloat, deadline: CFTimeInterval)?
 
-    func pinAnchor(_ id: UUID) {
+    /// `duration`：第 305 条翻版本时缓存里没有要先量块高再换，钉 1.5 秒。
+    func pinAnchor(_ id: UUID, duration: CFTimeInterval = 0.6) {
         guard let view = anchorViews[id]?.view, let window = view.window else { pinnedAnchor = nil; return }
-        pinnedAnchor = (id, view.convert(view.bounds, to: window).minY, CACurrentMediaTime() + 0.6)
+        pinnedAnchor = (id, view.convert(view.bounds, to: window).minY, CACurrentMediaTime() + duration)
     }
 
     /// 还有效的那条记号（窗口坐标里的原位置）。手指一碰就作废：位置归手指管。
