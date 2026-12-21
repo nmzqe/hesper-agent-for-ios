@@ -123,6 +123,11 @@
 		1A0000010000000000000065 /* AdvancedTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000158 /* AdvancedTools.swift */; };
 		1A0000010000000000000E01 /* WidgetVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E02 /* WidgetVideo.swift */; };
 		1A0000010000000000000E03 /* WidgetVideoBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E04 /* WidgetVideoBar.swift */; };
+		1A0000010000000000000E05 /* DocxWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E06 /* DocxWriter.swift */; };
+		1A0000010000000000000E07 /* PDFWordReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E08 /* PDFWordReader.swift */; };
+		1A0000010000000000000E09 /* PDFWordLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E0A /* PDFWordLayout.swift */; };
+		1A0000010000000000000E0B /* PDFWordPageBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E0C /* PDFWordPageBuilder.swift */; };
+		1A0000010000000000000E0D /* PDFWordConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E0E /* PDFWordConverter.swift */; };
 		1A0000010000000000000066 /* JSWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000159 /* JSWidgetViews.swift */; };
 		1A0000010000000000000067 /* JSLibraries in Resources */ = {isa = PBXBuildFile; fileRef = 1A000001000000000000015A /* JSLibraries */; };
 		1A0000010000000000000A01 /* AppLegal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000B01 /* AppLegal.swift */; };
@@ -159,6 +164,11 @@
 		1A0000010000000000000158 /* AdvancedTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdvancedTools.swift; sourceTree = "<group>"; };
 		1A0000010000000000000E02 /* WidgetVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetVideo.swift; sourceTree = "<group>"; };
 		1A0000010000000000000E04 /* WidgetVideoBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetVideoBar.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E06 /* DocxWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocxWriter.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E08 /* PDFWordReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFWordReader.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E0A /* PDFWordLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFWordLayout.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E0C /* PDFWordPageBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFWordPageBuilder.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E0E /* PDFWordConverter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFWordConverter.swift; sourceTree = "<group>"; };
 		1A0000010000000000000159 /* JSWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSWidgetViews.swift; sourceTree = "<group>"; };
 		1A000001000000000000015A /* JSLibraries */ = {isa = PBXFileReference; lastKnownFileType = folder; name = JSLibraries; path = Resources/JSLibraries; sourceTree = "<group>"; };
 		1A0000010000000000000B01 /* AppLegal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLegal.swift; sourceTree = "<group>"; };
@@ -409,6 +419,11 @@
 				1A0000010000000000000123 /* ToolCalling.swift */,
 				1A0000010000000000000158 /* AdvancedTools.swift */,
 				1A0000010000000000000E02 /* WidgetVideo.swift */,
+				1A0000010000000000000E06 /* DocxWriter.swift */,
+				1A0000010000000000000E08 /* PDFWordReader.swift */,
+				1A0000010000000000000E0A /* PDFWordLayout.swift */,
+				1A0000010000000000000E0C /* PDFWordPageBuilder.swift */,
+				1A0000010000000000000E0E /* PDFWordConverter.swift */,
 				1A000001000000000000015B /* WebBrowserTool.swift */,
 				1A0000010000000000000D14 /* WebBrowserToolDefinitions.swift */,
 				1A0000010000000000000D16 /* WebBrowserPolicy.swift */,
@@ -707,6 +722,11 @@
 				1A0000010000000000000065 /* AdvancedTools.swift in Sources */,
 				1A0000010000000000000E01 /* WidgetVideo.swift in Sources */,
 				1A0000010000000000000E03 /* WidgetVideoBar.swift in Sources */,
+				1A0000010000000000000E05 /* DocxWriter.swift in Sources */,
+				1A0000010000000000000E07 /* PDFWordReader.swift in Sources */,
+				1A0000010000000000000E09 /* PDFWordLayout.swift in Sources */,
+				1A0000010000000000000E0B /* PDFWordPageBuilder.swift in Sources */,
+				1A0000010000000000000E0D /* PDFWordConverter.swift in Sources */,
 				1A0000010000000000000068 /* WebBrowserTool.swift in Sources */,
 				1A0000010000000000000D13 /* WebBrowserToolDefinitions.swift in Sources */,
 				1A0000010000000000000D15 /* WebBrowserPolicy.swift in Sources */,
@@ -855,7 +875,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -871,7 +891,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.8;
+				MARKETING_VERSION = 1.9;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
@@ -891,7 +911,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -907,7 +927,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.8;
+				MARKETING_VERSION = 1.9;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
