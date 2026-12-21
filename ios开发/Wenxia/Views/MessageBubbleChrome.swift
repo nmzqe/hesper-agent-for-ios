@@ -226,9 +226,13 @@ struct AssistantProcessTimeline: View {
         case browserRun(BrowserActivityRun)
         /// AI 问你问题（一次 ask_user 的说明 + 状态）：一张折叠卡片（第 63 条）。
         case askCard(id: UUID, segments: [AssistantProcessSegment])
+        /// 第 329 条：派子代理那一次（delegate_tasks）：一行"N 个子代理干活中"，点开列出每个子代理。
+        case subagentRun(AssistantProcessSegment)
 
         var id: UUID {
             switch self {
+            case .subagentRun(let segment):
+                return segment.id
             case .segment(let segment):
                 return segment.id
             case .toolSequence(let sequence):
@@ -247,13 +251,17 @@ struct AssistantProcessTimeline: View {
     /// 第 106 条（10-30 用户："只折叠文字 不折叠别的"）：回答收起时只收字（工具行、浏览器那一行、说明），
     /// 图、小部件、文件卡片、问答卡片、压缩那一行照旧原地画——同一个位置、同一个身份，点开收起时卡片不重建。
     var foldsText = false
+    /// 第 334 条：一捆工具还在跑（前一条做完、后一条还没开始的空当）时，最后那一行照旧当"在跑"画，不闪成做完再变回来。
+    var holdsLastRunOpen = false
     @Environment(\.appThemeStyle) private var theme
 
     var body: some View {
+        let items = Self.items(for: segments)
+        let heldID = holdsLastRunOpen ? items.last?.id : nil
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Self.items(for: segments)) { item in
+            ForEach(items) { item in
                 if !foldsText || Self.keepsWhenFolded(item, sessionID: sessionID) {
-                    itemView(item)
+                    itemView(item, holdsOpen: item.id == heldID)
                 }
             }
         }
@@ -261,18 +269,18 @@ struct AssistantProcessTimeline: View {
     }
 
     @ViewBuilder
-    private func itemView(_ item: TimelineItem) -> some View {
+    private func itemView(_ item: TimelineItem, holdsOpen: Bool) -> some View {
         switch item {
         case .segment(let segment):
             segmentRow(segment)
                 .transition(MessageBubble.processFoldTransition)
         case .toolSequence(let sequence):
             // 第 62 条：连着的工具调用合成一行，点开看每一步（原来每次一句说明 + 一行状态，超过 5 次才收起）。
-            ToolActivityLine(run: BrowserActivityRun(id: sequence.id, segments: sequence.segments), sessionID: sessionID,
-                             showsLine: !foldsText)
+            ToolActivityLine(run: BrowserActivityRun(id: sequence.id, segments: sequence.segments, holdsOpen: holdsOpen),
+                             sessionID: sessionID, showsLine: !foldsText)
         case .browserRun(let run):
             BrowserActivityLine(
-                run: run,
+                run: run.holdingOpen(holdsOpen),
                 sessionID: sessionID,
                 pendingTakeover: browser.pendingTakeover.flatMap { pending in
                     pending.sessionID == sessionID && run.steps.contains { $0.toolCallID == pending.toolCallID } ? pending : nil
@@ -282,6 +290,8 @@ struct AssistantProcessTimeline: View {
         case .askCard(_, let segments):
             let key = segments.last { $0.kind == .toolActivity }?.askCardKey
             AskedQuestionsCard(segments: segments, cardKey: key)
+        case .subagentRun(let segment):
+            SubagentRunRow(segment: segment)
         }
     }
 
@@ -295,7 +305,7 @@ struct AssistantProcessTimeline: View {
             return ToolActivityLine.hasCards(BrowserActivityRun(id: sequence.id, segments: sequence.segments), sessionID: sessionID)
         case .browserRun:
             return false
-        case .askCard:
+        case .askCard, .subagentRun:
             return true
         }
     }
@@ -332,6 +342,15 @@ struct AssistantProcessTimeline: View {
         }
 
         for segment in segments {
+            // 第 329 条：派子代理那次单独一行（像压缩那一行），不和别的工具合成一串。
+            if segment.toolName == ToolDefinition.delegateTasks.name {
+                // 给用户的那句说明不单独一行，这一行自己写"几个子代理干活中"。
+                guard segment.kind == .toolActivity else { continue }
+                appendPendingToolSequence()
+                appendPendingBrowserRun()
+                items.append(.subagentRun(segment))
+                continue
+            }
             if segment.toolName == ToolDefinition.askUser.name {
                 appendPendingToolSequence()
                 appendPendingBrowserRun()
@@ -1246,8 +1265,12 @@ struct BrowserActivityRun: Identifiable, Equatable {
         segment.toolName.map(ToolDefinition.webBrowserToolNames.contains) == true
     }
 
-    init(id: UUID, segments: [AssistantProcessSegment]) {
+    /// 第 334 条：一捆工具还没跑完（见 `ChatMessage.isToolBatchRunning`）：两条之间的空当里最后一步照旧算"在做"。
+    private(set) var holdsOpen = false
+
+    init(id: UUID, segments: [AssistantProcessSegment], holdsOpen: Bool = false) {
         self.id = id
+        self.holdsOpen = holdsOpen
         var steps: [Step] = []
         var indexByCall: [String: Int] = [:]
         for segment in segments {
@@ -1280,8 +1303,21 @@ struct BrowserActivityRun: Identifiable, Equatable {
         self.steps = steps
     }
 
-    /// 还在跑的那一步（有就是"正在做"）。
-    var runningStep: Step? { steps.last { $0.status == .running } }
+    /// 还在跑的那一步（有就是"正在做"）。一捆还没跑完时，空当里最后一步也算。
+    var runningStep: Step? { steps.last { $0.status == .running } ?? (holdsOpen ? steps.last : nil) }
+
+    func holdingOpen(_ open: Bool) -> BrowserActivityRun {
+        var copy = self
+        copy.holdsOpen = open
+        return copy
+    }
+
+    /// 第 334 条（12-14 用户同意）：正在做、那一行写的是 AI 的说明（不是"等你……"这类要你看的状态）时只占一行，
+    /// 换下一条只换字、高度不变；做完照旧最多两行。
+    var keepsLineShort: Bool {
+        guard let running = runningStep, !running.explanation.isEmpty else { return false }
+        return lineText == running.explanation
+    }
 
     var isRunning: Bool { runningStep != nil }
 
@@ -1392,7 +1428,10 @@ struct BrowserActivityRun: Identifiable, Equatable {
         case ToolDefinition.loadFileSkill.name: return "读取文件技能"
         case ToolDefinition.loadPhoneSkill.name: return "读取提醒和闹钟技能"
         case ToolDefinition.loadHistorySkill.name: return "读取查记录技能"
+        case ToolDefinition.loadSSHSkill.name: return "读取 SSH 技能"
+        case ToolDefinition.sshExec.name, ToolDefinition.sshJobs.name: return "用服务器"
         case ToolDefinition.readMemory.name: return "看记忆"
+        case ToolDefinition.getCurrentTime.name: return "查时间"
         case let name? where ToolDefinition.fileToolNames.contains(name): return "用文件"
         case ToolDefinition.viewEarlierImage.name: return "看图片"
         case let name? where ToolDefinition.conversationSearchToolNames.contains(name): return "搜旧对话"
@@ -1478,6 +1517,7 @@ struct BrowserActivityLine: View {
                                               removal: .move(edge: .top).combined(with: .opacity)))
                     }
                     .clipped()
+                    .lineLimit(run.keepsLineShort ? 1 : 2)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: run.lineText)
                     // 第 110 条：正在做时字轻轻呼吸。
                     .breathing(run.isRunning)
@@ -1600,6 +1640,7 @@ struct ToolActivityLine: View {
                                                   removal: .move(edge: .top).combined(with: .opacity)))
                         }
                         .clipped()
+                        .lineLimit(run.keepsLineShort ? 1 : 2)
                         .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: run.lineID)
                         // 第 110 条：正在做时字轻轻呼吸。
                         .breathing(run.isRunning)
@@ -1898,7 +1939,9 @@ enum ToolStepDescriber {
         ToolDefinition.loadFileSkill.name,
         ToolDefinition.loadBrowserSkill.name,
         ToolDefinition.loadHistorySkill.name,
-        ToolDefinition.loadPhoneSkill.name
+        ToolDefinition.loadPhoneSkill.name,
+        ToolDefinition.loadSubagentSkill.name,
+        ToolDefinition.loadSSHSkill.name
     ]
 
     static let maxCode = 4_000

@@ -20,6 +20,9 @@ struct AgentUnlockSheet: View {
         Feature(symbol: "safari", title: "浏览器", detail: "查网页，在网页上帮你点按"),
         Feature(symbol: "folder", title: "对话文件夹", detail: "读写、整理表格、文档和 PDF"),
         Feature(symbol: "bell", title: "提醒事项和闹钟", detail: "查看、新建、改时间"),
+        // 第 335 条（2.0）：SSH、子代理。
+        Feature(symbol: "terminal", title: "SSH 服务器", detail: "在你自己的服务器上运行命令"),
+        Feature(symbol: "person.2", title: "子代理", detail: "把大任务拆开，由几个子代理同时处理"),
         Feature(symbol: "hand.raised", title: "动手前先问你", detail: "按你在设置里定的权限；密码、付款、验证码永远由你自己输")
     ]
     /// 第 173 条（16:2x 用户："应该说1.效果取决模型 2.需要模型支持工具调用 我觉得不要太口语化"、"不同设备使用同一appleid 选择恢复购买即可"）。

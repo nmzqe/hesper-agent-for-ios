@@ -260,7 +260,17 @@ struct MessageBubble: View, Equatable {
     /// chrome-14（第 169 条）：工具行分两行，第一行工具名（每个带小图标），第二行说明。
     static let chromeRevision = "chrome-14"
 
+    /// 第 337 条（12-14 用户定）：App 自动交给主 AI 的子代理汇报不显示成气泡，只显示一行小字。
     var body: some View {
+        if let note = message.subagentReport, note.isReportOnly {
+            SubagentReportLine(note: note)
+        } else {
+            bubbleBody
+        }
+    }
+
+    @ViewBuilder
+    private var bubbleBody: some View {
         let _ = PresentationDiagnostics.event("MessageBubble.body")
         let reasoningLayout = self.reasoningLayout
         let foldTitle = processFoldTitle(reasoningLayout)
@@ -323,7 +333,8 @@ struct MessageBubble: View, Equatable {
                         if !toolSegments.isEmpty,
                            !foldsProcess || AssistantProcessTimeline.keepsWhenFolded(toolSegments, sessionID: sessionID) {
                             AssistantProcessTimeline(segments: toolSegments, sessionID: sessionID,
-                                                     foldsText: foldsProcess)
+                                                     foldsText: foldsProcess,
+                                                     holdsLastRunOpen: isToolBatchOpen && round.key == reasoningLayout.rounds.last?.key)
                         }
                         // 第 66 条：这一轮下面的重试和这一轮的几个版本。
                         if !foldsProcess, let batch = round.batchIndex {
@@ -352,7 +363,7 @@ struct MessageBubble: View, Equatable {
                     if !isUser, !message.processSegments.isEmpty,
                        !foldsProcess || AssistantProcessTimeline.keepsWhenFolded(message.processSegments, sessionID: sessionID) {
                         AssistantProcessTimeline(segments: message.processSegments, sessionID: sessionID,
-                                                 foldsText: foldsProcess)
+                                                 foldsText: foldsProcess, holdsLastRunOpen: isToolBatchOpen)
                     }
                 }
 
@@ -713,8 +724,11 @@ struct MessageBubble: View, Equatable {
             || message.errorDescription != nil
     }
 
+    /// 第 334 条：一捆工具还在跑（前一条做完、后一条还没开始的空当也算）。
+    private var isToolBatchOpen: Bool { message.isStreaming && message.isToolBatchRunning }
+
     private var hasRunningToolProcess: Bool {
-        message.processSegments.contains {
+        isToolBatchOpen || message.processSegments.contains {
             ($0.kind == .toolActivity || $0.kind == .compaction) && $0.status == .running
         }
     }
@@ -4563,6 +4577,10 @@ enum MarkdownDrawBudget {
     /// 有回答正在出字时一步的名额和步与步的间隔：慢慢清，不和出字抢主线程（用户 10-27："可以缓慢的搞"）。
     static let streamingClears = 8
     static let streamingSwaps = 1
+    /// 第 329 条（12-13 用户："正在看的话 缓存上限改成50mb 别的机制完全不变"）：子代理页按 50MB 算，退出就整层拆掉。
+    static let subagentConversationBytes = 50 * 1_048_576
+    /// 是子代理的对话（`ChatStore.publishSubagent` 登记）。
+    static var subagentSessionIDs: Set<UUID> = []
     static let streamingStepMS = 250
     /// 只留块不留图时一个框还占多少：系统文字框实验每个约 0.16MB（`20261011-textkit2-research/RESULTS.md` §10）；
     /// SwiftUI 画的段落留着的视图按同样算，没单独量过。
@@ -4675,7 +4693,7 @@ enum MarkdownDrawBudget {
 
         for (session, group) in sessions {
             let streaming = group.contains(where: \.isStreaming)
-            let limit = perConversationBytes
+            let limit = subagentSessionIDs.contains(session) ? min(perConversationBytes, subagentConversationBytes) : perConversationBytes
             var counted = group.reduce(0) { $0 + $1.drawnBytes }
             if counted > limit {
                 // 这一步的名额用完了：下一步接着做，也不提前收紧。出字时屏幕上下各一屏不动，不收紧。

@@ -1135,11 +1135,11 @@ struct SessionSelectionView: View {
 
     /// 勾了的，按列表里的先后（删掉了的自动不算）。
     private var selectedIDs: [UUID] {
-        store.sessions.map(\.id).filter(selection.contains)
+        store.visibleSessions.map(\.id).filter(selection.contains)
     }
 
     private var allSelected: Bool {
-        !store.sessions.isEmpty && store.sessions.allSatisfy { selection.contains($0.id) }
+        !store.visibleSessions.isEmpty && store.visibleSessions.allSatisfy { selection.contains($0.id) }
     }
 
     var body: some View {
@@ -1185,7 +1185,7 @@ struct SessionSelectionView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        selection = allSelected ? [] : Set(store.sessions.map(\.id))
+                        selection = allSelected ? [] : Set(store.visibleSessions.map(\.id))
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")

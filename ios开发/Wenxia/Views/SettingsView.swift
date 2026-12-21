@@ -70,7 +70,7 @@ struct SettingsView: View {
                         SettingsNavRow(title: "用量统计", subtitle: "每天用了多少 token", systemImage: "chart.bar")
                     }
                     NavigationLink(value: SettingsRoute.advanced) {
-                        SettingsNavRow(title: "高级设置", subtitle: "自动重试、文件编码和缓存", systemImage: "gearshape.2")
+                        SettingsNavRow(title: "高级设置", subtitle: "自动重试、跨对话文件夹、编码和缓存", systemImage: "gearshape.2")
                     }
                 } header: {
                     Text("使用")
@@ -191,6 +191,14 @@ struct SettingsView: View {
                     if #available(iOS 26.0, *) {
                         AppAlarmsPage()
                     }
+                case .subagents:
+                    SubagentSettingsPage(store: store)
+                case .toolPermissions:
+                    ToolPermissionsPage(store: store)
+                case .ssh:
+                    SSHSettingsPage(store: store)
+                case let .sshServer(id):
+                    SSHServerEditPage(store: store, serverID: id)
                 #if DEBUG
                 case .diagnostics:
                     DiagnosticSettingsPage()
@@ -290,6 +298,13 @@ enum SettingsRoute: Hashable {
     case backgroundKeepAlive
     /// 设置 → Agent 模式 → 闹钟（第 117 条，iOS 26 起）。
     case alarms
+    /// 设置 → Agent 模式 → 子代理（第 329 条，2.0）。
+    case subagents
+    /// 设置 → Agent 模式 → 工具权限（12-14 用户："工具权限单开一页"）。
+    case toolPermissions
+    /// 第 329 条（2.0）：设置 → Agent 模式 → SSH；点进某一台（nil 是新加）。
+    case ssh
+    case sshServer(UUID?)
     #if DEBUG
     case diagnostics
     #endif

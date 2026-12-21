@@ -92,6 +92,8 @@ final class PreparedConversationPresentation: ObservableObject {
 
     /// 第 166 条：画图卡片也先按每张 300 点估进去（量到了换成准的），超过 20MB 分批准备的对话里框也先留着。
     static func estimate(_ message: ChatMessage) -> CGFloat {
+        // 第 337 条：子代理汇报只显示一行小字（正文是给主 AI 看的，不按正文长短估）。
+        if message.subagentReport?.isReportOnly == true { return 28 }
         let lines = max(1, message.text.utf16.count / 32)
         return CGFloat(min(4000, 56 + lines * 23)) + CGFloat(message.attachments.count) * 210
             + CGFloat(message.widgetCallIDs.count) * 300

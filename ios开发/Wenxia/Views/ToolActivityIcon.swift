@@ -32,14 +32,14 @@ enum ToolIconKind: Equatable {
         add(.memory, [.readMemory, .updateMemory, .replaceMemory, .deleteMemory])
         add(.browser, [.openWebPage, .webPageAct, .webPageText, .webPageScreenshot, .webPageImage,
                        .webPageReadFile, .manageWebPages, .requestUserTakeover])
-        add(.code, [.runJavaScript])
+        add(.code, [.runJavaScript, .sshExec, .sshJobs])
         add(.files, [.readFile, .writeFile, .listFiles, .deleteFile, .makeFolder, .moveFile, .copyFile, .processFiles, .convertFile, .recordWidgetVideo])
         add(.history, [.searchConversations, .readConversation, .retrieveContext, .retrieveToolHistory])
         add(.image, [.viewEarlierImage])
         add(.reminders, [.manageReminders])
         add(.alarm, [.manageAlarms])
         add(.ask, [.askUser])
-        add(.skill, [.loadBrowserSkill, .loadFileSkill, .loadHistorySkill, .loadPhoneSkill])
+        add(.skill, [.loadBrowserSkill, .loadFileSkill, .loadHistorySkill, .loadPhoneSkill, .loadSubagentSkill, .loadSSHSkill])
         return map
     }()
 }

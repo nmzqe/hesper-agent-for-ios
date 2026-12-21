@@ -677,7 +677,7 @@ struct ConversationFoldersPage: View {
                         }
                     }
                 } footer: {
-                    Text("删掉对话时，它的文件夹一起删。高级设置里打开“所有对话可读可编辑”后，可以跨对话读写。")
+                    Text("删掉对话时，它的文件夹一起删。高级设置或\(AdvancedTools.displayName)设置里打开“" + AdvancedTools.crossConversationFoldersTitle + "”后，可以跨对话读写。")
                 }
             }
         }

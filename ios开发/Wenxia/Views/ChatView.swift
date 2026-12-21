@@ -9,6 +9,8 @@ struct ChatView: View {
     /// Expensive chat rendering is disabled while a sibling page is visible.
     var isPresentationActive: Bool = true
     var onOpenMenu: (() -> Void)?
+    /// 第 332 条：当前对话显示出来（"加载对话中"没了，或者是空对话）时告诉外面，开屏据此淡出。
+    var onContentShown: (() -> Void)? = nil
     /// Optional injection point for the durable recovery coordinator.
     var interruptedToolRecovery: ((UUID) -> InterruptedToolRecovery?)? = nil
     var onRetryInterruptedTool: ((InterruptedToolRecovery) -> Bool)? = nil
@@ -70,6 +72,8 @@ struct ChatView: View {
     @StateObject private var layers = ConversationLayers()
     @State private var messageViewportWidth: CGFloat = 0
     @State private var presentedSessionID: UUID?
+    /// 第 329 条：进子代理页从右往左推进来、退出时主对话从左边稍稍滑回（12-13 用户："点击去就从右往左进入 全覆盖就行"）。
+    @State private var subagentSlide: CGFloat = 0
 
     /// 当前对话那一层（没有对话时是一份空的）。
     private var currentLayer: ConversationLayer {
@@ -159,6 +163,9 @@ struct ChatView: View {
             }
             .task(id: preparationKey) { await prepareSelectedConversation() }
             .task(id: versionCacheKey) { await prepareVersionCache() }
+            .onChange(of: isLoadingConversation, initial: true) { _, loading in
+                if !loading { onContentShown?() }
+            }
             .onChange(of: shouldRenderConversationContent, initial: true) { _, active in
                 conversationPresentation.activity.setActive(active)
                 if !active {
@@ -235,8 +242,18 @@ struct ChatView: View {
                 scrollController.resumeAutomaticFollowing()
             }
 
-            composer
-                .disabled(isLoadingConversation)
+            // 第 329 条：子代理交回以后页面只读，输入框换成一行说明。
+            if store.selectedSubagentAcceptsInput {
+                composer
+                    .disabled(isLoadingConversation)
+            } else if let info = store.selectedSession?.subagent {
+                subagentReadOnlyBar(info)
+            }
+        }
+        .offset(x: subagentSlide)
+        .clipped()
+        .onChange(of: store.selectedSession?.id) { old, new in
+            slideForSubagentPage(from: old, to: new)
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomSafeInset = $0 }
         .navigationBarTitleDisplayMode(.inline)
@@ -298,6 +315,14 @@ struct ChatView: View {
                             if #available(iOS 26.0, *) {
                                 AppAlarmsPage()
                             }
+                        case .subagents:
+                            SubagentSettingsPage(store: store)
+                        case .toolPermissions:
+                            ToolPermissionsPage(store: store)
+                        case .ssh:
+                            SSHSettingsPage(store: store)
+                        case let .sshServer(id):
+                            SSHServerEditPage(store: store, serverID: id)
                         default:
                             EmptyView()
                         }
@@ -585,7 +610,8 @@ struct ChatView: View {
     /// "选择"打开选择文本页（回答是正文，不含思考和工具；自己的消息原样），复制、分享在那页里。
     /// 自己的消息另有编辑、重试（和下面那排图标一样，生成中不能点）。
     private func messageMenu(for id: UUID) -> [UIMenuElement] {
-        guard let message = store.message(id: id) else { return [] }
+        // 第 337 条：子代理汇报那一行小字没有菜单（原文不给用户看）。
+        guard let message = store.message(id: id), message.subagentReport?.isReportOnly != true else { return [] }
         let isUser = message.role == .user
         let text = isUser ? message.text : MessageBubble.selectableText(of: message)
         var items: [UIMenuElement] = []
@@ -833,7 +859,11 @@ struct ChatView: View {
     /// 手机内存紧张时只留当前的和正在输出的。挤掉的那几层，列表随之拆掉。
     private func trimLayers(memoryPressure: Bool = false) {
         // 空对话没有列表，不占名额（当前的照样留着）。
-        let nonEmpty = Set(store.sessions.filter { !$0.messages.isEmpty || !$0.corruptionRecords.isEmpty }.map(\.id))
+        // 第 329 条：子代理页只在正在看时留着，退出就拆（12-13 用户："默认退出了就清楚所有缓存 不做保留"），在干活也拆。
+        let selectedID = store.selectedSessionID
+        let nonEmpty = Set(store.sessions.filter {
+            (!$0.messages.isEmpty || !$0.corruptionRecords.isEmpty) && (!$0.isSubagent || $0.id == selectedID)
+        }.map(\.id))
         var transaction = Transaction()
         transaction.disablesAnimations = true
         let dropped = withTransaction(transaction) {
@@ -922,7 +952,74 @@ struct ChatView: View {
     /// 标题栏（10-23 第三轮）：第二轮是两个圆底按钮夹着居中的标题、模型名（用户：不要照抄 Claude，还是一般般），
     /// 改成标题和模型名靠左、紧跟在菜单按钮后面，按钮不带底。模型名用等宽字，点了换模型。
     /// 用量是一个百分比数字（`ContextUsageRing`，第二轮起）。
+    /// 第 329 条：进出子代理页的滑动。进去：整页从右边推进来；退出回主对话：从左边稍稍滑回。开了"减弱动态效果"不滑。
+    private func slideForSubagentPage(from old: UUID?, to new: UUID?) {
+        guard !UIAccessibility.isReduceMotionEnabled, old != new else { return }
+        let wasSubagent = old.flatMap { id in store.sessions.first { $0.id == id } }?.isSubagent == true
+        let isSubagent = new.flatMap { id in store.sessions.first { $0.id == id } }?.isSubagent == true
+        guard wasSubagent != isSubagent else { return }
+        let width = max(messageViewportWidth, 320)
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { subagentSlide = isSubagent ? width : -width * 0.3 }
+        withAnimation(.easeOut(duration: 0.3)) { subagentSlide = 0 }
+    }
+
+    @ViewBuilder
     private var header: some View {
+        if let info = store.selectedSession?.subagent {
+            subagentHeader(info)
+        } else {
+            mainHeader
+        }
+    }
+
+    /// 第 329 条：子代理页的标题栏。左上角"退出"回主对话；标题是子代理名字，下面一行是它用的模型和状态（换不了模型）；
+    /// 右边是浏览器、上下文用量，没有新会话、子代理列表。
+    private func subagentHeader(_ info: SubagentInfo) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                store.exitSubagentPage()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .semibold))
+                    Text("退出")
+                        .font(.body)
+                }
+                .foregroundStyle(theme.primaryText)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("退出子代理")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(info.title)
+                    .font(.headline)
+                    .foregroundStyle(theme.primaryText)
+                    .lineLimit(1)
+                Text("\(headerModelSubtitle) · \(info.closed && info.status.isFinished ? "已关闭" : info.status.title)")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(theme.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.leading, 2)
+
+            Spacer(minLength: 8)
+
+            BrowserHeaderButton(session: store.selectedSession)
+
+            ContextUsageRing(store: store)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(theme.surface)
+    }
+
+    private var mainHeader: some View {
         HStack(spacing: 0) {
             headerButton(systemImage: "line.3.horizontal", label: "打开会话菜单") {
                 onOpenMenu?()
@@ -940,6 +1037,7 @@ struct ChatView: View {
                     .lineLimit(1)
 
                 Button {
+                    StallRecorder.mark("打开选择模型")
                     isComposerFocused = false
                     showingModelPicker = true
                 } label: {
@@ -962,6 +1060,11 @@ struct ChatView: View {
             .padding(.leading, 2)
 
             Spacer(minLength: 8)
+
+            // 第 329 条：这个对话派过子代理才有，点开看全部子代理。
+            if let id = store.selectedSessionID {
+                SubagentListButton(parentID: id)
+            }
 
             BrowserHeaderButton(session: store.selectedSession)
 
@@ -1033,8 +1136,9 @@ struct ChatView: View {
     /// 输入栏没被询问条 / 问答卡顶掉。
     private var showsComposerNote: Bool {
         guard store.settings.showsComposerNote, composerSitsLow else { return false }
-        if let pending = store.pendingToolPermission, pending.sessionID == store.selectedSessionID { return false }
-        if let questions = store.pendingUserQuestions, questions.sessionID == store.selectedSessionID { return false }
+        if let pending = store.pendingToolPermission, store.showsPendingCard(forSessionID: pending.sessionID) { return false }
+        if let questions = store.pendingUserQuestions, store.showsPendingCard(forSessionID: questions.sessionID) { return false }
+        if !store.selectedSubagentAcceptsInput { return false }
         return true
     }
 
@@ -1043,7 +1147,8 @@ struct ChatView: View {
             // 询问条（第 52 条，10-22 用户："像 codex 那样对话框上 三个选项"）：只给当前对话的；回答在这里等着，点停止商店会收掉。
             // 10-22 晚改成 Claude 问答卡的样子（用户："就类似这种"），多了"其他"：写一句话给 AI，这一步不做。
             // 第 62 条（10-22 用户："这个界面建议直接顶掉输入栏 不要他了"）：卡片出来时输入栏整个让出来，停止放进卡片里。
-            if let pending = store.pendingToolPermission, pending.sessionID == store.selectedSessionID {
+            // 第 329 条：子代理问的卡片在主对话页也出（卡片上写是哪个子代理）；主 AI 替子代理问你的，在子代理页也出。
+            if let pending = store.pendingToolPermission, store.showsPendingCard(forSessionID: pending.sessionID) {
                 ToolPermissionBar(pending: pending, onStop: { store.cancelSend() }) { choice in
                     switch choice {
                     case .allow: store.resolvePendingToolPermission(allowed: true)
@@ -1055,7 +1160,7 @@ struct ChatView: View {
                 }
                 .id(pending.id)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let questions = store.pendingUserQuestions, questions.sessionID == store.selectedSessionID {
+            } else if let questions = store.pendingUserQuestions, store.showsPendingCard(forSessionID: questions.sessionID) {
                 // AI 问你问题（10-22 晚）：选完交回去；× = 跳过，AI 自己定。
                 UserQuestionSheet(pending: questions, onStop: { store.cancelSend() }) { answers in
                     store.resolvePendingUserQuestions(answers)
@@ -1139,6 +1244,10 @@ struct ChatView: View {
 
             TextEditor(text: $store.draftText)
                 .focused($isComposerFocused)
+                // 第 325 条：点进输入框（键盘第一次弹出最容易卡）记一下，之后的卡顿带上它。
+                .onChange(of: isComposerFocused) { _, focused in
+                    if focused { StallRecorder.mark("点输入框") }
+                }
                 .frame(height: composerTextHeight)
                 .font(.body)
                 .foregroundStyle(theme.primaryText)
@@ -1170,26 +1279,34 @@ struct ChatView: View {
 
     private func composerBottomRow(spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
-            ComposerPlusMenu(
-                canAttachImage: canAttachImage,
-                canAttachFile: canAttachFile,
-                onAction: performComposerAction
-            )
-            ConversationSettingsButton {
-                performComposerAction(.conversationSettings)
+            // 第 329 条：子代理页只能打字插话：没有附件、对话设置、文件夹、Agent 这几个（设置跟着主对话）。
+            if store.selectedSession?.isSubagent != true {
+                ComposerPlusMenu(
+                    canAttachImage: canAttachImage,
+                    canAttachFile: canAttachFile,
+                    onAction: performComposerAction
+                )
+                ConversationSettingsButton {
+                    performComposerAction(.conversationSettings)
+                }
+                ConversationFolderButton(isActive: isAgentActive) {
+                    performComposerAction(.folder)
+                }
+                Button {
+                    performComposerAction(.advancedTools)
+                } label: {
+                    composerChipLabel("Agent", systemImage: AdvancedTools.composerSystemImage, isActive: isAgentActive)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Agent")
+                .accessibilityValue(isAgentActive ? "已打开" : (supportsAdvancedTools ? "已关闭" : "当前请求格式用不了"))
+                .accessibilityHint(isAgentActive ? "看说明、关闭" : "看说明")
+            } else {
+                Text("给子代理插话")
+                    .font(.caption)
+                    .foregroundStyle(theme.secondaryText)
+                    .padding(.leading, 8)
             }
-            ConversationFolderButton(isActive: isAgentActive) {
-                performComposerAction(.folder)
-            }
-            Button {
-                performComposerAction(.advancedTools)
-            } label: {
-                composerChipLabel("Agent", systemImage: AdvancedTools.composerSystemImage, isActive: isAgentActive)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Agent")
-            .accessibilityValue(isAgentActive ? "已打开" : (supportsAdvancedTools ? "已关闭" : "当前请求格式用不了"))
-            .accessibilityHint(isAgentActive ? "看说明、关闭" : "看说明")
 
             Spacer(minLength: 0)
 
@@ -1216,7 +1333,9 @@ struct ChatView: View {
     private func performComposerAction(_ action: ComposerMenuAction) {
         isComposerFocused = false
         switch action {
-        case .camera: showingCameraEditor = true
+        case .camera:
+            StallRecorder.mark("打开相机")
+            showingCameraEditor = true
         // 菜单收起和相册弹出挤在同一刻时相册偶尔出不来（原来附件菜单就这样处理）。
         case .photo: DispatchQueue.main.async { showingPhotoPicker = true }
         case .file: showingFileImporter = true
@@ -1242,9 +1361,55 @@ struct ChatView: View {
         }
     }
 
+    /// 第 329 条：子代理页在它还在干活时：输入框有字就是发送（先停下这一次、再接着发你的话），没字就是暂停（只停这一个）。
+    private var subagentSteerMode: Bool {
+        store.selectedSession?.isSubagent == true && store.isSending
+            && !store.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 第 329 条：子代理交回以后（或者还在排队）的底部：一行说明；排队中的可以不让它做了。
+    private func subagentReadOnlyBar(_ info: SubagentInfo) -> some View {
+        HStack(spacing: 12) {
+            Text(subagentReadOnlyText(info))
+                .font(.footnote)
+                .foregroundStyle(theme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if info.status == .queued, let id = store.selectedSessionID {
+                Button("不做了") { store.stopSubagent(id) }
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(theme.primaryText)
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .padding(.bottom, composerSitsLow ? 0 : 4)
+        .background(theme.surface)
+    }
+
+    private func subagentReadOnlyText(_ info: SubagentInfo) -> String {
+        switch info.status {
+        case .queued: return "排队中，前面的做完就轮到它。"
+        case .running: return ""
+        // 第 337 条：做完以后主 AI 可能正忙，等它这一轮答完才交。
+        case .done:
+            if info.closed { return "已交回，已关闭。这里只能看。" }
+            return info.hasPendingReport ? "做完了，主 AI 这一轮答完就交给它。这里只能看。" : "已交回主 AI。这里只能看。"
+        case .failed:
+            return info.hasPendingReport ? "出错了，主 AI 这一轮答完就告诉它。这里只能看。" : "出错了，已告诉主 AI。这里只能看。"
+        case .stopped: return "已停下。这里只能看。"
+        }
+    }
+
     private var sendButton: some View {
         Button {
-            if store.isSending {
+            if subagentSteerMode {
+                // 第 329 条：子代理干活时插话。
+                isComposerFocused = false
+                _ = store.steerSelectedSubagent()
+            } else if store.isSending, store.selectedSession?.isSubagent == true, let id = store.selectedSessionID {
+                // 第 329 条：子代理页的暂停只停这一个，主 AI 会被告知"用户停了这个"。
+                store.stopSubagent(id)
+            } else if store.isSending {
                 store.cancelSend()
             } else if store.isCompacting {
                 store.stopCompaction()
@@ -1270,7 +1435,7 @@ struct ChatView: View {
             }
         } label: {
             // 第 156 条：手动压缩时也是暂停键，点了停掉压缩；压完或停了才能发。
-            Image(systemName: store.isSending || store.isCompacting ? "pause.fill" : "arrow.up")
+            Image(systemName: (store.isSending && !subagentSteerMode) || store.isCompacting ? "pause.fill" : "arrow.up")
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 34, height: 34)
                 .foregroundStyle(sendDisabled ? theme.secondaryText : primaryActionTextColor)
@@ -1280,7 +1445,7 @@ struct ChatView: View {
         }
         .buttonStyle(.plain)
         .disabled(sendDisabled)
-        .accessibilityLabel(store.isSending ? "暂停输出" : store.isCompacting ? "停止压缩" : "发送")
+        .accessibilityLabel(subagentSteerMode ? "插话" : store.isSending ? "暂停输出" : store.isCompacting ? "停止压缩" : "发送")
     }
 
     private var advancedToolsEnabled: Bool {

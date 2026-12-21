@@ -238,6 +238,19 @@ struct ToolPermissionBar: View {
                     .padding(.bottom, 6)
                     .accessibilityLabel("提示：\(warning)")
             }
+            // 第 344 条：高危命令把要跑的命令原样摆在卡片上（太长的看"详细信息"）。
+            if pending.kind == .sshHighRisk, !pending.detail.isEmpty {
+                Text(pending.detail)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(theme.primaryText)
+                    .lineLimit(8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(theme.controlSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.bottom, 6)
+                    .accessibilityLabel("要运行的命令：\(pending.detail)")
+            }
             if hasDetails {
                 Button { isShowingDetails = true } label: {
                     HStack(spacing: 8) {
@@ -262,7 +275,17 @@ struct ToolPermissionBar: View {
                 .accessibilityLabel("详细信息，点开看 AI 要做什么、为什么")
                 Divider()
             }
-            if pending.usesConversationOptions {
+            if pending.kind == .sshHighRisk {
+                // 第 344 条（12-14 用户："ok 本次对话ok 一直ok 不ok"）。
+                AskOptionRow(label: "允许", description: "只这一次。") { onAnswer(.allow) }
+                AskOptionRow(label: "本次对话允许", description: "这个对话里的高危命令不再单独问，照你的 SSH 权限设置走。") { onAnswer(.allowAlways) }
+                AskOptionRow(label: "一直允许", description: "以后所有对话的高危命令不再单独询问，可在工具权限中改回。") { onAnswer(.allowEverywhere) }
+                AskOptionRow(label: "不允许", description: "这条不跑，AI 会知道你不同意。") { onAnswer(.deny) }
+            } else if pending.kind == .sshHostKey {
+                // 第 329 条（SSH）：指纹变了只有"继续 / 不继续"。
+                AskOptionRow(label: "继续", description: "记住新的指纹，AI 接着干。") { onAnswer(.allow) }
+                AskOptionRow(label: "不继续", description: "这条命令不跑，AI 会知道你没同意，接着干别的。") { onAnswer(.deny) }
+            } else if pending.usesConversationOptions {
                 AskOptionRow(label: "允许", description: pending.allowOnceNote) { onAnswer(.allow) }
                 AskOptionRow(label: "本次对话允许，不再询问", description: "这个对话里不再为这事问你。") { onAnswer(.allowAlways) }
                 AskOptionRow(label: "拒绝", description: pending.denyNote) { onAnswer(.deny) }
@@ -270,7 +293,8 @@ struct ToolPermissionBar: View {
                 AskOptionRow(label: "允许", description: allowCoversConversation ? "这个对话里不再问。" : "只这一次。") { onAnswer(.allow) }
                 if let note = pending.alwaysAllowNote {
                     // 第 68 条（10-23 用户选"两种都给"）：工具权限的询问分"这个对话 / 所有对话"两行；浏览器危险动作的"这一类"只有一行。
-                    AskOptionRow(label: pending.everywhereNote == nil ? "始终允许" : "这个对话始终允许",
+                    AskOptionRow(label: pending.kind == .subagentReview ? "这批同类都同意"
+                                    : pending.everywhereNote == nil ? "始终允许" : "这个对话始终允许",
                                  description: alwaysDescription(note)) { onAnswer(.allowAlways) }
                 }
                 if let note = pending.everywhereNote {
@@ -307,12 +331,17 @@ struct ToolPermissionBar: View {
     }
 
     private var topLine: String {
+        // 第 329 条：子代理问的写上是哪个子代理（几个子代理的卡片排队，一张一张出）。
+        let prefix = pending.subagentTitle.map { "子代理「\($0)」 · " } ?? ""
         switch pending.kind {
-        case let .toolPermission(group): return "\(group.title) · 等你同意"
-        case .browserAction, .openApp: return "浏览器 · 等你同意"
-        case .numericHost: return "浏览器 · 这次对话只问一次"
-        case .localRedirect: return "浏览器 · 网页要跳进局域网"
-        case .mailLink: return "浏览器 · 邮件里的链接"
+        case let .toolPermission(group): return prefix + "\(group.title) · 等你同意"
+        case .browserAction, .openApp: return prefix + "浏览器 · 等你同意"
+        case .numericHost: return prefix + "浏览器 · 这次对话只问一次"
+        case .localRedirect: return prefix + "浏览器 · 网页要跳进局域网"
+        case .mailLink: return prefix + "浏览器 · 邮件里的链接"
+        case .subagentReview: return prefix + (pending.reviewAgreedByMain ? "主 AI 同意了，再问你" : "主 AI 拿不准，问你")
+        case .sshHostKey: return prefix + "SSH · 服务器指纹变了"
+        case .sshHighRisk: return prefix + "SSH · 高危命令"
         }
     }
 
@@ -335,11 +364,15 @@ struct ToolPermissionBar: View {
             case .fileWrite: return "square.and.pencil"
             case .reminders: return "checklist"
             case .alarms: return "alarm"
+            case .ssh: return "terminal"
             }
         case .browserAction: return "exclamationmark.bubble"
         case .openApp: return "arrow.up.forward.app"
         case .numericHost, .localRedirect: return "network"
         case .mailLink: return "envelope"
+        case .subagentReview: return "person.2"
+        case .sshHostKey: return "exclamationmark.shield"
+        case .sshHighRisk: return "exclamationmark.triangle"
         }
     }
 }

@@ -17,6 +17,11 @@ struct ContentView: View {
     @State private var splitVisibilityUntouched = true
     @State private var splitIsLandscape = true
     @AppStorage(PrivacyConsent.versionKey) private var privacyAgreedVersion = 0
+    /// 第 332 条：打开 App 时的开屏（`LaunchSplashView`）。对话显示出来、预热做完才淡出，最少 0.8 秒、最多 3 秒（`LaunchSplashGate`）。
+    @State private var launchSplashShown = true
+    @State private var launchSplashStart = CACurrentMediaTime()
+    @State private var launchWarmUpDone = false
+    @State private var launchChatShown = false
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -56,6 +61,26 @@ struct ContentView: View {
                 PrivacyConsentView { PrivacyConsent.grant() }
                     .transition(.opacity)
             }
+        }
+        // 第 332 条：开屏盖在最上面，淡出后拆掉。
+        .overlay {
+            if launchSplashShown {
+                LaunchSplashView()
+                    .transition(.opacity)
+            }
+        }
+        .task {
+            await LaunchWarmUp.run(dynamicTypeSize: store.settings.fontSize.dynamicTypeSize)
+            launchWarmUpDone = true
+            updateLaunchSplash()
+        }
+        .task {
+            // 最多 3 秒：到点不管好没好都淡出，剩下的交给"加载对话中"。
+            try? await Task.sleep(for: .seconds(LaunchSplashGate.maximumSeconds))
+            hideLaunchSplash()
+        }
+        .onChange(of: store.conversationDatabaseState) { _, _ in
+            updateLaunchSplash()
         }
         .onChange(of: privacyAgreedVersion) { _, version in
             guard version < PrivacyConsent.currentVersion else { return }
@@ -148,11 +173,48 @@ struct ContentView: View {
                 if !showingSessionMenu,
                    value.startLocation.x <= 28,
                    horizontal > 64 {
-                    openSessionMenu()
+                    // 12-14 用户（子代理页）："这个页面从左边右滑 就直接退出 不要出来对话记录"。
+                    if store.selectedSession?.subagent != nil {
+                        store.exitSubagentPage()
+                    } else {
+                        openSessionMenu()
+                    }
                 } else if showingSessionMenu, horizontal < -64 {
                     closeSessionMenu()
                 }
             }
+    }
+
+    private func markLaunchChatShown() {
+        guard !launchChatShown else { return }
+        launchChatShown = true
+        updateLaunchSplash()
+    }
+
+    /// 第 332 条：三样都齐（预热做完；当前对话显示出来，或者库打不开、要显示出错页）才淡出，不足 0.8 秒等到 0.8 秒。
+    /// 没齐不用管：最多 3 秒那个计时到点会淡出，中途齐了会再来这里。
+    private func updateLaunchSplash() {
+        guard launchSplashShown else { return }
+        var databaseUnavailable = false
+        if case .unavailable = store.conversationDatabaseState { databaseUnavailable = true }
+        let ready = launchWarmUpDone && (launchChatShown || databaseUnavailable)
+        let elapsed = CACurrentMediaTime() - launchSplashStart
+        guard let wait = LaunchSplashGate.remainingWait(elapsed: elapsed, ready: ready) else {
+            hideLaunchSplash()
+            return
+        }
+        guard ready else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(wait))
+            hideLaunchSplash()
+        }
+    }
+
+    private func hideLaunchSplash() {
+        guard launchSplashShown else { return }
+        withAnimation(.easeOut(duration: LaunchSplashGate.fadeSeconds)) {
+            launchSplashShown = false
+        }
     }
 
     private func openSessionMenu() {
@@ -198,7 +260,8 @@ struct ContentView: View {
                 isPresentationActive: !showingSettings && scenePhase == .active,
                 onOpenMenu: {
                     openSessionMenu()
-                }
+                },
+                onContentShown: { markLaunchChatShown() }
             )
         } else {
             NavigationSplitView(columnVisibility: Binding(
@@ -221,7 +284,8 @@ struct ContentView: View {
                                 splitColumnVisibility, untouched: splitVisibilityUntouched, landscape: splitIsLandscape)
                             splitVisibilityUntouched = false
                         }
-                    }
+                    },
+                    onContentShown: { markLaunchChatShown() }
                 )
             }
             .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { splitIsLandscape = $0 }

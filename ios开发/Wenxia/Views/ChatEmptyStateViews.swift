@@ -64,7 +64,7 @@ struct EmptyChatView: View {
     /// 最近 3 个有内容的对话（不含眼前这个空的），新的在上。
     private var recentSessions: [ChatSession] {
         Array(store.sessions.lazy
-            .filter { $0.id != store.selectedSessionID && !$0.messages.isEmpty }
+            .filter { $0.id != store.selectedSessionID && !$0.messages.isEmpty && !$0.isSubagent }
             .sorted { $0.updatedAt > $1.updatedAt }
             .prefix(3))
     }
