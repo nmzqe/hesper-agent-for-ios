@@ -39,7 +39,7 @@ The app never goes through a developer server: messages are sent only to the mod
 
 - Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
 - You bring your own API key; model usage is billed by the provider you choose.
-- This repository publishes stable versions, currently up to 1.7 (2). Source snapshots and release notes for each version are in [Releases](../../releases). Revenue from the App Store version supports ongoing development.
+- This repository publishes stable versions, currently up to 2.0 (2). Source snapshots and release notes for each version are in [Releases](../../releases). Revenue from the App Store version supports ongoing development.
 
 ## Features
 
@@ -65,7 +65,13 @@ The app never goes through a developer server: messages are sent only to the mod
 
 ### Agent tools
 
-- **Code execution**: JavaScript written by the model runs in an isolated, offline sandbox with 11 bundled libraries such as math.js and simple-statistics, for exact calculation and data analysis. It stops automatically on timeout.
+- **Subagents** can work on separate parts of a task while you keep chatting. Open any subagent’s conversation to follow its progress, give instructions or stop it.
+
+- **SSH** lets the agent run commands on servers you configure. Passwords and keys stay in the system Keychain. High-risk commands have a separate permission, even with Full access enabled.
+
+- **Drawing and files** now include Three.js, D3, Matter.js and QR code generation. The agent can also convert PDFs to Word documents on device.
+
+- **Code execution**: JavaScript written by the model runs in an isolated, offline sandbox with 15 bundled libraries such as math.js and simple-statistics, for exact calculation and data analysis. It stops automatically on timeout.
 
   <img src="文档/截图/code-regression.png" width="260" alt="Linear regression with code">
 
@@ -79,7 +85,7 @@ The app never goes through a developer server: messages are sent only to the mod
 
   <img src="文档/截图/file-excel-chat.png" width="260" alt="Organizing an Excel file in a conversation"> <img src="文档/截图/file-folder.png" width="260" alt="Conversation folder">
 
-- **Built-in browser**: the model can open pages, click, fill in forms, page through results, download and upload files, keep several pages open side by side, and read and write mail in webmail. Every step is visible, and you can take over at any time. Sign-ins, payments and verification codes are always done by you. Sending mail always asks first and shows the recipients; opening links from emails and visiting local network addresses also ask first.
+- **Built-in browser**: the model can open pages, click, fill in forms, page through results, download and upload files, keep several pages open side by side, and read and write mail in webmail. Every step is visible, and you can take over at any time. Sign-ins, payments and verification codes are always done by you. The model checks email before sending it. The app does not prompt for every send. Links in email and local network access have separate permission checks.
 
   <img src="文档/截图/browser-takeover.png" width="260" alt="Built-in browser handing over at the password field"> <img src="文档/截图/store-03.png" width="260" alt="Handles web tasks and hands the key step to you">
 
@@ -131,7 +137,7 @@ The app never goes through a developer server: messages are sent only to the mod
 | Networking and streaming | SSE events are split from raw bytes by hand; text, reasoning and tool calls are collected separately | [`HTTPTransport.swift`](ios开发/Wenxia/Services/HTTPTransport.swift) |
 | Markdown | Parsed with swift-markdown (cmark-gfm); a block becomes rich text only once it is closed, and the unfinished tail is shown as plain text | [`MessageBubble.swift`](ios开发/Wenxia/Views/MessageBubble.swift) |
 | Formulas | Own `FormulaEngine`: one lexing pass → syntax tree → layout → Core Text drawing | [`FormulaEngine/`](ios开发/FormulaEngine/) |
-| Agent loop | Tool definitions, intent sentences, permission checks, execution, returning results; four tool sets (browser, files, etc.) load on demand | [`ToolCalling.swift`](ios开发/Wenxia/Services/ToolCalling.swift) |
+| Agent loop | Tool definitions, intent sentences, permission checks, execution, returning results; tool sets such as the browser, files and SSH load on demand | [`ToolCalling.swift`](ios开发/Wenxia/Services/ToolCalling.swift) |
 | Context | A compact version goes to the model, the full record stays on the device; long outputs are fetched back by ID; compaction can also run mid-answer | [`ModelContext.swift`](ios开发/Wenxia/Services/ModelContext.swift) · [`CompactionEngine.swift`](ios开发/Wenxia/Services/CompactionEngine.swift) |
 | Code sandbox | Separate WKWebView process; content rules block all network access, plus a CSP layer; nothing is persisted; torn down on timeout | [`JavaScriptSandbox.swift`](ios开发/Wenxia/Services/JavaScriptSandbox.swift) |
 | Animation to video | Swaps the page's clocks, freezes and snapshots each frame, encodes H.264 with AVAssetWriter; no third-party libraries | [`WidgetVideo.swift`](ios开发/Wenxia/Services/WidgetVideo.swift) |
@@ -158,7 +164,7 @@ Within one answer the model can call tools in a row: the app runs each call and 
 
 **The intent is part of the tool arguments.** Apart from the few tools that load skills, every tool has a required `user_message` argument: one sentence for the user. The system prompt spells out the rules: be specific, never just "calling a tool"; after a failure, explain the cause and the fix; no JSON, error stacks, keys or passwords. This sentence isn't shown in the argument list; it is shown as its own line in the answer, revealed word by word. Consecutive browser actions are paired by call ID into "intent + status" steps and folded into one scrolling line.
 
-**Tools load on demand.** Each request carries only a few common tools, such as running code and asking you, plus the memory tools when memory is on. The browser, conversation files, reminders and alarms, and history lookup are four tool sets that normally show only a "load skill" entry (`load_browser_skill` and so on). Once the model calls it, the app adds that set and its usage rules to the following requests. Fewer tool descriptions save context and make it less likely the model picks the wrong tool.
+**Tools load on demand.** Each request carries only a few common tools, such as running code and asking you, plus the memory tools when memory is on. Tool sets such as the browser, conversation files, reminders and alarms, history lookup and SSH normally show only a "load skill" entry (`load_browser_skill` and so on). Once the model calls it, the app adds that set and its usage rules to the following requests. Fewer tool descriptions save context and make it less likely the model picks the wrong tool.
 
 **Permissions are checked before running.** Each call first checks whether its category is "Ask" or "Always allow", then whether it is one of the kinds that still ask under "Full access". If it needs asking, a confirmation card appears: allow once, always allow in this conversation, always allow in all conversations, don't allow, or write a different instruction. The app then runs the call or passes your answer back to the model.
 
@@ -201,7 +207,7 @@ Source: [Context building](ios开发/Wenxia/Services/ModelContext.swift) · [Com
 
 ### 5. Code sandbox, widgets and animation to video
 
-Code from `run_javascript` runs in an invisible `WKWebView`, using only system capabilities and no third-party libraries:
+Code from `run_javascript` runs in an invisible `WKWebView`, with system isolation and locally bundled libraries:
 
 - **Separate process**: page content runs in the system's WebContent process, so infinite loops or memory blow-ups can't take the app down.
 - **Offline**: a content rule list (`WKContentRuleList`) blocks every request except `data:`, `blob:` and `about:`; the page has no origin, a CSP (`connect-src 'none'`) is added as a backstop, and no navigation is allowed.
@@ -225,8 +231,8 @@ Safety rules are checked against the literal URL on every navigation (link click
 - Only `http` and `https` are opened. URLs containing credentials, or parameters that look like keys or passwords (`token`, `password` and the like), are not opened, so secrets from the conversation can't be carried out.
 - Addresses fall into three classes: ordinary domains open normally; numeric IP addresses and local names such as `.local` and `.home.arpa` ask you the first time in each conversation; cloud metadata addresses, link-local addresses and non-standard IP notations are never opened.
 - Internet pages and local network pages use separate data stores, so cookies and storage can't see each other. If an internet page tries to jump into the local network, you are asked on the spot.
-- Login state lives only in the app's own data store, and the model can never read cookies. On sites you're signed in to, submitting, sending, deleting and buying ask first by default.
-- No pop-ups and no new windows; clicking a link never downloads. Downloads and uploads only go through dedicated tools, and only to and from this conversation's folder.
+- Login state lives only in the app's own data store, and the model can never read cookies. Purchases and orders require confirmation. The model checks submissions, sends and deletions and asks you when unsure.
+- Downloads triggered by buttons and links are staged temporarily. The agent checks download permissions before saving files to the current conversation’s folder.
 
 Known limitation: domains are not resolved to IPs before checking (with a proxy on, every domain resolves to a fake address and would all be blocked), so a domain secretly pointing into the local network can't be caught; confirmation prompts and "only you enter passwords" are the backstop.
 
@@ -260,7 +266,7 @@ Laid-out display results are cached in a separate directory, apart from the data
 | --- | --- |
 | [`ios开发/Wenxia/Services/`](ios开发/Wenxia/Services/) | Model APIs, stream parsing, agent tools, browser, storage |
 | [`ios开发/Wenxia/Views/`](ios开发/Wenxia/Views/) | UI: conversation list, rich text, settings |
-| [`ios开发/Wenxia/Resources/JSLibraries/`](ios开发/Wenxia/Resources/JSLibraries/) | The 11 JavaScript libraries used in the sandbox |
+| [`ios开发/Wenxia/Resources/JSLibraries/`](ios开发/Wenxia/Resources/JSLibraries/) | The 15 JavaScript libraries used in the sandbox |
 | [`ios开发/FormulaEngine/`](ios开发/FormulaEngine/) | The LaTeX formula engine (local Swift package) |
 | [`ios开发/tests/`](ios开发/tests/) | Simulator regression tests |
 | [`文档/`](文档/) | Requirements, issues and decisions since day one (in Chinese) |
@@ -300,7 +306,7 @@ In short: you may use, modify and redistribute it, including for a fee; but if y
 
 ## Acknowledgements
 
-Many thanks to the following open-source projects and their authors and maintainers. The full list of 141 components (including their own dependencies), licenses and copyright notices is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), and can also be viewed in the app under Settings → Open-source notices (「开源声明」).
+Many thanks to the following open-source projects and their authors and maintainers. The full list of 183 components (including their own dependencies), licenses and copyright notices is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), and can also be viewed in the app under Settings → Open-source notices (「开源声明」).
 
 | Project | License | Used for |
 | --- | --- | --- |
