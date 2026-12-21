@@ -80,9 +80,10 @@ struct BrowserSettingsPage: View {
 
             Section {
                 // 第 237 条第 6 条：邮件里的链接不再有"以后不再问"（只能本次对话允许），以前勾过的也不算了，不列出来。
-                let skipped = store.settings.browserSkippedAskCategories.filter { $0 != .mailLink }.sorted { $0.title < $1.title }
+                // 第 317 条：App 只为购买、下单问了，别的几类以前勾过的也不列（存着的设置不动，旧数据照样读得懂）。
+                let skipped = store.settings.browserSkippedAskCategories.filter { $0 == .purchase }.sorted { $0.title < $1.title }
                 if skipped.isEmpty {
-                    Text("没有；提交、发送、转发、删除、发帖、购买都会先问你").foregroundStyle(.secondary)
+                    Text("没有；在登录过的网站上购买、下单会先问你").foregroundStyle(.secondary)
                 } else {
                     ForEach(skipped) { category in
                         HStack {
@@ -99,7 +100,7 @@ struct BrowserSettingsPage: View {
             } header: {
                 Text("选过“这一类以后不再问”的动作")
             } footer: {
-                Text("只对登录过的网站有效。在网页邮箱里发邮件，就算选了不再问也会问；打开邮件里的链接，每次对话都会先问你。")
+                Text("只对登录过的网站有效。提交、发送、删除这些不再问你，AI 会先自己核对；打开邮件里的链接，每次对话都会先问你。")
             }
 
         }
