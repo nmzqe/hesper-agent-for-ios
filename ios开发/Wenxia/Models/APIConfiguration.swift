@@ -568,10 +568,12 @@ struct APIConfiguration: Identifiable, Codable, Equatable, Sendable {
     }
 
     static let fallbackContextWindowTokens = 200_000
-    /// 自动压缩默认线 60%、最高 80%（10-22 用户定"保守一点"，原来默认 75%、最高 95%）。
+    /// 自动压缩默认线 60%（10-22 用户定"保守一点"，原来默认 75%、最高 95%）。
+    /// 第 304 条（11-30 用户："下限是10%"、最多"上下文上限的 90%"）：手动能填的范围 10%–90%（原来 50%–80%）；
+    /// 旧配置存的都在 50%–80% 里，读进来照样在新范围内，不用改。
     static let defaultAutomaticCompactionUsagePercentage = 60
-    static let minimumAutomaticCompactionUsagePercentage = 50
-    static let maximumAutomaticCompactionUsagePercentage = 80
+    static let minimumAutomaticCompactionUsagePercentage = 10
+    static let maximumAutomaticCompactionUsagePercentage = 90
     /// 这个百分比算不算用户手动设过。
     static func isCustomAutomaticCompactionUsagePercentage(_ value: Int) -> Bool {
         value != defaultAutomaticCompactionUsagePercentage
