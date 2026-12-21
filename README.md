@@ -50,7 +50,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 - 基础对话、长期记忆、图片生成免费；Agent 模式为一次性内购。
 - 需要自备 API Key，模型调用费用由所选服务商收取。
-- 开源版放出的是已经稳定的版本，目前到 1.8（4）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
+- 开源版放出的是已经稳定的版本，目前到 1.9（2）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
 
 [App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
@@ -80,7 +80,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
   <img src="文档/截图/file-excel-chat.png" width="260" alt="在对话里整理 Excel"> <img src="文档/截图/file-folder.png" width="260" alt="对话文件夹">
 
-- **内置浏览器**：模型可以打开网页、点击、填写表单、翻页；每一步对用户可见，用户可随时接手。登录、支付和验证码由用户自己完成；发送邮件、打开邮件里的链接、访问局域网地址前会先询问用户。
+- **内置浏览器**：模型可以打开网页、点击、填写表单、翻页；每一步对用户可见，用户可随时接手。登录、支付和验证码由用户自己完成。发送邮件前由模型核对，应用不会每次弹窗确认。打开邮件链接和访问局域网地址受单独的权限控制。
 
   <img src="文档/截图/browser-takeover.png" width="260" alt="内置浏览器，输密码时交给用户">
 
@@ -217,7 +217,7 @@ The app does not go through any server run by the developer: messages are sent o
 
 - Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
 - You need your own API key; model usage is billed by the provider you choose.
-- Open-source releases are stable versions; the latest is 1.8 (build 4). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
+- Open-source releases are stable versions; the latest is 1.9 (build 2). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
 
 [App Store: Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
@@ -247,7 +247,7 @@ The app does not go through any server run by the developer: messages are sent o
 
   <img src="文档/截图/file-excel-chat.png" width="260" alt="Organizing an Excel file in a conversation"> <img src="文档/截图/file-folder.png" width="260" alt="Conversation folder">
 
-- **Built-in browser**: the model can open web pages, click, fill in forms and turn pages. Every step is visible, and you can take over at any time. Sign-ins, payments and verification codes are left to you; the app asks before sending email, opening links found in email, or visiting local-network addresses.
+- **Built-in browser**: the model can open web pages, click, fill in forms and turn pages. Every step is visible, and you can take over at any time. Sign-ins, payments and verification codes are left to you. The model checks email before sending it. The app does not prompt for every send. Links in email and local network access have separate permission checks.
 
   <img src="文档/截图/browser-takeover.png" width="260" alt="Built-in browser handing the password step to the user">
 
