@@ -28,7 +28,7 @@ extension ToolDefinition {
     static var fileSkillRules: String {
         """
         你已经读取了文件技能：这个对话有一个自己的文件夹。用户开着 \(AdvancedTools.displayName) 时发的附件（图片以外）不读进消息，原文件直接放进来，消息里只有一句“已放进这个对话的文件夹”，图片照旧直接给你看、原图也存一份；你写的文件也放在这里。用户在对话设置的“文件夹”里能看到、预览、分享、删除。
-        list_files 看有哪些文件和子文件夹（空的子文件夹也列）；read_file 读文字（txt、md、csv、json、代码这类文本，以及 docx、rtf、pdf 能直接读出文字，长的按 offset 分段读）；write_file 把文字写成文件（txt、md、csv、json、html、svg、代码）；delete_file 删文件或子文件夹——删的都进回收站，用户 \(ConversationFiles.trashDays) 天内能恢复，你看不到回收站；make_folder 新建子文件夹（可以一次建几层）；move_file 把文件或子文件夹移到别的子文件夹、或者改名（同一个对话的文件夹里）；copy_file 复制文件或子文件夹，原来的不动（开了“所有对话可读可编辑”时也能在不同对话的文件夹之间复制）。
+        list_files 看有哪些文件和子文件夹（空的子文件夹也列）；read_file 读文字（txt、md、csv、json、代码这类文本，以及 docx、rtf、pdf 能直接读出文字，长的按 offset 分段读）；write_file 把文字写成文件（txt、md、csv、json、html、svg、代码）；delete_file 删文件或子文件夹——删的都进回收站，用户 \(ConversationFiles.trashDays) 天内能恢复，你看不到回收站；make_folder 新建子文件夹（可以一次建几层）；move_file 把文件或子文件夹移到别的子文件夹、或者改名（同一个对话的文件夹里）；copy_file 复制文件或子文件夹，原来的不动（开了“跨对话读写文件夹”时也能在不同对话的文件夹之间复制）。
         PDF 按需要选读法：只要文字用 mode=text（最省）；有表格、图表、扫描页时用 mode=parsed 按页读，再对要看的页用 mode=image 看画面或页里的图（一次一张）。用户的文件可能很大，先读开头几页或一段，判断够不够再往下读，不要一口气全读。
         Excel、Word、PPT、PDF、ZIP、SQLite 这类要读出表格、改内容、或做成这些格式时用 process_files：在隔离的 JavaScript 环境里运行代码读写文件，需要的库用 libraries 加载：读写 xlsx 用 exceljs（await new ExcelJS.Workbook().xlsx.load(数据)，writeBuffer() 写出）；新建 docx 用 docx（docx.Packer.toBlob）；新建 pptx 用 pptxgenjs（new PptxGenJS()，write({ outputType: "uint8array" })）；改 PDF 用 pdf-lib；SQLite 用 sqljs（const SQL = await initSqlJs(); new SQL.Database(数据)）。
         PDF 转 Word 用 convert_file（to=docx）：在手机上直接转，排版、表格、图片尽量照原样，扫描页会认字；不用先读文件，也不要用 process_files 自己拼。结果的 notes 是和原来不一样的地方，回答里简单说一下。
@@ -40,13 +40,13 @@ extension ToolDefinition {
         run_javascript 做好的动画要做成视频时用 record_widget_video：widget 填那次调用的 call_id 或 tool_ref，录成 mp4 存进文件夹；不写 seconds 就录一个循环（循环动画）或完整（只播一遍的），读不出长度的要写 seconds；fps、quality（码率）可选。只有自己会动、不用操作的动画能录（那次结果里 widget.video_ok 为 true）；能交互的、不会动的会返回错误，把原因告诉用户，用户还要视频就先做一个不用操作、自己播放的版本再录。
         想让用户去文件夹里看某个文件时（例如提到用户放的、或之前写的文件），可以在回答里放一个文件链接：[显示的字](wenxia-file:文件名)，子文件夹里的写路径（wenxia-file:资料/报表.xlsx），别的对话的写 wenxia-file:文件夹编号/文件名，文件名里的空格写成 %20；用户点了会打开文件夹、定位到那个文件。放不放由你决定，用不着就不放，刚写好、已经有文件卡片的不用再放。
         要给用户看文件夹里的图片（用户发的、你存的、从网上下载的），写成图片：![说明](wenxia-file:文件名)，用户点一下直接全屏看图。网上的图想让用户留着看，先下载进文件夹（浏览器的 web_page_download，会问用户）再这样放；只是给个出处、不用留着的，可以写 ![说明](图片网址)，用户点了用浏览器打开。
-        别的对话的文件夹：用户在设置里打开“所有对话可读可编辑”后，list_files 填 all_conversations 能看到，文件名（路径）前加文件夹编号和斜杠（例如 c1a2b3c4d/报表.xlsx、c1a2b3c4d/资料/报表.xlsx）就能读写；用户没要求时不要动别的对话的文件。
+        别的对话的文件夹：用户在设置里打开“跨对话读写文件夹”后，list_files 填 all_conversations 能看到，文件名（路径）前加文件夹编号和斜杠（例如 c1a2b3c4d/报表.xlsx、c1a2b3c4d/资料/报表.xlsx）就能读写；用户没要求时不要动别的对话的文件。
         """
     }
 
     static let listFiles = ToolDefinition(
         name: "list_files",
-        description: "列出这个对话文件夹里所有层的文件：名字（子文件夹里的带路径）、大小、修改时间、谁放的（user 是用户放的，ai 是你写的），还有 folders（所有子文件夹）。all_conversations 为 true 时也列出别的对话的文件夹（要用户在设置里打开“所有对话可读可编辑”）。",
+        description: "列出这个对话文件夹里所有层的文件：名字（子文件夹里的带路径）、大小、修改时间、谁放的（user 是用户放的，ai 是你写的），还有 folders（所有子文件夹）。all_conversations 为 true 时也列出别的对话的文件夹（要用户在设置里打开“跨对话读写文件夹”）。",
         parameters: [
             "type": .string("object"),
             "properties": .object([
@@ -244,7 +244,7 @@ extension ToolDefinition {
     /// 第 144 条（11-01 用户："可以 复制粘贴啥的"）：复制文件或子文件夹，可以跨对话的文件夹（要开设置）。
     static let copyFile = ToolDefinition(
         name: "copy_file",
-        description: "复制文件或子文件夹（子文件夹连里面的东西一起复制），原来的不动。可以在这个对话的文件夹里复制；设置里打开“所有对话可读可编辑”时，也能从别的对话的文件夹复制过来、或者复制过去。目标已经有同名的文件或文件夹时不复制、返回 file_exists。要放进的子文件夹没有时自动建。",
+        description: "复制文件或子文件夹（子文件夹连里面的东西一起复制），原来的不动。可以在这个对话的文件夹里复制；设置里打开“跨对话读写文件夹”时，也能从别的对话的文件夹复制过来、或者复制过去。目标已经有同名的文件或文件夹时不复制、返回 file_exists。要放进的子文件夹没有时自动建。",
         parameters: [
             "type": .string("object"),
             "properties": .object([
@@ -1084,7 +1084,7 @@ enum ConversationFileTool {
         case .alreadyExists: return "换一个新名字另存；用户明确要覆盖时才把 overwrite 设为 true。"
         case .isFolder: return "这是子文件夹；用 list_files 看里面的文件，读写时写到文件那一层（例如“资料/报表.xlsx”）。"
         case .unknownFolder: return "用 list_files（all_conversations 为 true）看有哪些文件夹编号。"
-        case .otherFoldersOff: return "只能用这个对话的文件夹；需要别的对话的文件，请告诉用户在设置 → 高级设置里打开“所有对话可读可编辑”。"
+        case .otherFoldersOff: return "只能用这个对话的文件夹；需要别的对话的文件，请告诉用户在设置 → 高级设置（或 Agent 设置）里打开“跨对话读写文件夹”。"
         case .io: return "请稍后重试，或告诉用户读写出错。"
         }
     }

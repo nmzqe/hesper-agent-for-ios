@@ -29,7 +29,8 @@ struct ToolDefinition: Sendable {
     ])
 
     /// 读技能的工具（第 75 条浏览器、第 81 条文件、第 120 条提醒和闹钟）：只填 purpose，不填 user_message、不带进度；读过以后带哪套工具见 `ChatSession.loadedSkills`。
-    static let skillLoaderNames: Set<String> = [loadBrowserSkill.name, loadFileSkill.name, loadHistorySkill.name, loadPhoneSkill.name]
+    static let skillLoaderNames: Set<String> = [loadBrowserSkill.name, loadFileSkill.name, loadHistorySkill.name, loadPhoneSkill.name,
+                                                 loadSubagentSkill.name, loadSSHSkill.name]
 
     /// 给每个工具加上选填的 `progress`（在这里统一加，不在每个工具里各写一遍）。
     func addingProgressParameter() -> ToolDefinition {
@@ -47,7 +48,7 @@ struct ToolDefinition: Sendable {
 
     static let updateMemory = ToolDefinition(
         name: "update_memory",
-        description: "把一条对未来对话有帮助的用户记忆写入本地长期记忆。记录 ID 和时间戳由 App 自动生成。",
+        description: "把一条对未来对话有帮助的用户记忆写入本地长期记忆。创建、更新时间由 App 自动记录。",
         parameters: [
             "type": .string("object"),
             "properties": .object([
@@ -55,7 +56,7 @@ struct ToolDefinition: Sendable {
                 "user_message": userMessageParameter,
                 "content": .object([
                     "type": .string("string"),
-                    "description": .string("需要保存的一条简洁事实。只填写记忆正文，不要包含记录 ID、创建时间或更新时间。")
+                    "description": .string("需要保存的一条简洁事实。只填写记忆正文，不要包含创建时间或更新时间。")
                 ])
             ]),
             "required": .array([.string("purpose"), .string("user_message"), .string("content")]),
@@ -73,11 +74,11 @@ struct ToolDefinition: Sendable {
                 "user_message": userMessageParameter,
                 "old": .object([
                     "type": .string("string"),
-                    "description": .string("要替换掉的旧记忆正文，不要包含记录 ID 或时间戳。")
+                    "description": .string("要替换掉的旧记忆正文，不要包含创建、更新时间那一行。")
                 ]),
                 "new": .object([
                     "type": .string("string"),
-                    "description": .string("新的记忆正文，不要包含记录 ID 或时间戳。")
+                    "description": .string("新的记忆正文，不要包含创建、更新时间。")
                 ])
             ]),
             "required": .array([.string("purpose"), .string("user_message"), .string("old"), .string("new")]),
@@ -95,7 +96,7 @@ struct ToolDefinition: Sendable {
                 "user_message": userMessageParameter,
                 "target": .object([
                     "type": .string("string"),
-                    "description": .string("要删除的记忆正文，不要包含记录 ID 或时间戳。")
+                    "description": .string("要删除的记忆正文，不要包含创建、更新时间那一行。")
                 ])
             ]),
             "required": .array([.string("purpose"), .string("user_message"), .string("target")]),
@@ -120,6 +121,22 @@ struct ToolDefinition: Sendable {
 
     /// 查以前的完整内容（第 104 条，10-29 用户："当ai需要查看完整的东西的时候 我们叫他调用 然后启用工具"）：
     /// 照读浏览器技能的办法，系统提示里只写一句，调了才加 retrieve_tool_history / retrieve_context，规则随结果给。
+    /// 第 347 条（12-15 用户："还有可以加一个时间查询工具"）：查手机本地的日期、时间（到分钟）、星期、时区。
+    /// AI 平时不知道今天几号；记忆里记进展要写日期，先查这个。开着记忆或 Agent 模式就给。
+    static let getCurrentTime = ToolDefinition(
+        name: "get_current_time",
+        description: "查手机现在的本地日期、时间（到分钟）、星期几和时区。要写日期（比如记忆里记进展）、算还有几天、回答今天几号星期几时用，不要凭印象猜。",
+        parameters: [
+            "type": .string("object"),
+            "properties": .object([
+                "purpose": purposeParameter,
+                "user_message": userMessageParameter
+            ]),
+            "required": .array([.string("purpose"), .string("user_message")]),
+            "additionalProperties": .bool(false)
+        ]
+    )
+
     static let loadHistorySkill = ToolDefinition(
         name: "load_history_skill",
         description: "读取查记录技能：调用后 App 给你加上查以前内容的工具（retrieve_tool_history 查以前工具调用的完整代码、结果、报错；对话压缩过的话还有 retrieve_context 查压缩以前的原始对话），并在结果里给出使用规则。上下文里的内容不够、要核对以前的完整细节时先调用它；用不到就不要调用；工具列表里已经有 retrieve_tool_history 或 retrieve_context 就不用再读。",
@@ -226,6 +243,14 @@ struct ToolDefinition: Sendable {
                 "code_line_count": .object([
                     "type": .string("integer"),
                     "description": .string("可选。和 code_from_line 一起用：要几行；不填就到最后一行。")
+                ]),
+                "subagent": .object([
+                    "type": .string("string"),
+                    "description": .string("可选。子代理编号（派活结果里的 subagent_id，例如 sa_2）：查这个子代理自己的工具记录（它中间的每一步），其余参数照常用。")
+                ]),
+                "subagent_final": .object([
+                    "type": .string("boolean"),
+                    "description": .string("可选，和 subagent 一起用：true 时读它最后交回的完整回答（按 output_offset、max_output_characters 分段）。")
                 ])
             ]),
             "required": .array([.string("purpose"), .string("user_message")]),
@@ -665,6 +690,12 @@ struct ToolExecutor: Sendable {
                 && allowedToolNames.contains(ToolDefinition.loadPhoneSkill.name)
             let phoneLoaded = toolCall.name == ToolDefinition.loadPhoneSkill.name
                 && allowedToolNames.contains(ToolDefinition.manageReminders.name)
+            // 第 329 条 SSH 技能同理；没配服务器时两个都不给。
+            let sshFolded = ToolDefinition.sshTools.contains { $0.name == toolCall.name }
+                && allowedToolNames.contains(ToolDefinition.loadSSHSkill.name)
+            let sshLoaded = toolCall.name == ToolDefinition.loadSSHSkill.name
+                && allowedToolNames.contains(ToolDefinition.sshExec.name)
+            let sshMissing = ToolDefinition.sshToolNames.contains(toolCall.name) && !sshFolded && !sshLoaded
             return ToolResult(
                 toolCallID: toolCall.id,
                 name: toolCall.name,
@@ -688,6 +719,12 @@ struct ToolExecutor: Sendable {
                         ? "提醒和闹钟工具现在没有加载：先调用 load_reminder_skill，再用 \(toolCall.name)。"
                         : phoneLoaded
                         ? "提醒和闹钟技能已经读过，工具都在：直接用 manage_reminders 等工具，规则见之前 load_reminder_skill 的结果。"
+                        : sshFolded
+                        ? "SSH 工具现在没有加载：先调用 load_ssh_skill，再用 \(toolCall.name)。"
+                        : sshLoaded
+                        ? "SSH 技能已经读过，工具都在：直接用 ssh_exec、ssh_jobs，规则和服务器列表见之前 load_ssh_skill 的结果。"
+                        : sshMissing
+                        ? "用户还没在 App 里配服务器（或者这个子代理没给 SSH）：告诉用户到 设置 → Agent 模式 → SSH 里添加服务器。"
                         : "请简短说明错误原因，然后严格根据 system 提示词和本轮提供的工具定义重新调用。不要尝试绕过程序权限。"
                 ])
             )
@@ -716,6 +753,8 @@ struct ToolExecutor: Sendable {
             result = executeDeleteMemory(toolCall)
         case ToolDefinition.readMemory.name:
             result = executeReadMemory(toolCall)
+        case ToolDefinition.getCurrentTime.name:
+            result = ToolResult(toolCallID: toolCall.id, name: toolCall.name, content: jsonString(Self.currentTimeObject(Date())))
         case ToolDefinition.loadHistorySkill.name:
             // 第 104 条：和读浏览器技能一样，下一次请求起带上查询工具（`ChatSession.loadedSkills`），规则随结果给。
             result = ToolResult(
@@ -731,7 +770,12 @@ struct ToolExecutor: Sendable {
         case ToolDefinition.retrieveContext.name:
             result = executeRetrieveContext(toolCall, session: session)
         case ToolDefinition.retrieveToolHistory.name:
-            result = await executeRetrieveToolHistory(toolCall, session: session, memoryNotes: memoryNotes, fullToolOutput: fullToolOutput)
+            // 第 329 条：填了 subagent 就查那个子代理（`otherSessions` 是这个对话派的子代理）。
+            if let subagentResult = await executeSubagentHistory(toolCall, subagents: otherSessions, fullToolOutput: fullToolOutput) {
+                result = subagentResult
+            } else {
+                result = await executeRetrieveToolHistory(toolCall, session: session, memoryNotes: memoryNotes, fullToolOutput: fullToolOutput)
+            }
         case ToolDefinition.viewEarlierImage.name:
             result = executeViewEarlierImage(toolCall, session: session)
         case ToolDefinition.runJavaScript.name:
@@ -828,7 +872,7 @@ struct ToolExecutor: Sendable {
             ]))
         }
         let limit = (object["limit"] as? NSNumber)?.intValue ?? ConversationSearch.defaultLimit
-        let role = (object["role"] as? String).flatMap { $0 == "user" || $0 == "assistant" ? $0 : nil }
+        let role = (object["role"] as? String).flatMap { ["user", "assistant", "tool"].contains($0) ? $0 : nil }
         let hits = await Task.detached(priority: .userInitiated) {
             ConversationSearch().search(query: query, limit: limit, role: role, in: sessions, excluding: currentSessionID)
         }.value
@@ -1125,6 +1169,60 @@ struct ToolExecutor: Sendable {
         }
     }
 
+    /// 第 329 条：retrieve_tool_history 带 subagent 时查那个子代理：subagent_final 读它交回的完整回答，不然按原来的参数查它的工具记录。
+    /// 没带 subagent 返回 nil（照原来查自己的）。
+    private func executeSubagentHistory(
+        _ toolCall: ToolCall,
+        subagents: [ChatSession],
+        fullToolOutput: (@Sendable (UUID) async -> String?)?
+    ) async -> ToolResult? {
+        guard let data = toolCall.argumentsJSON.data(using: .utf8),
+              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let wanted = (object["subagent"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !wanted.isEmpty else {
+            return nil
+        }
+        guard let target = subagents.first(where: { $0.subagent?.shortID == wanted }), let info = target.subagent else {
+            let known = subagents.compactMap { $0.subagent?.shortID }
+            return ToolResult(toolCallID: toolCall.id, name: toolCall.name, content: jsonString([
+                "ok": false,
+                "error_code": "subagent_not_found",
+                "error": "这个对话里没有子代理 \(wanted)。",
+                "guidance": known.isEmpty ? "这个对话还没派过子代理。" : "现有的：\(known.joined(separator: "、"))。"
+            ]))
+        }
+        if object["subagent_final"] as? Bool == true {
+            let text = info.resultText ?? ""
+            let offset = max(0, min(text.count, (object["output_offset"] as? Int) ?? 0))
+            let limit = max(1, min(60_000, (object["max_output_characters"] as? Int) ?? 12_000))
+            let start = text.index(text.startIndex, offsetBy: offset)
+            let end = text.index(start, offsetBy: min(limit, text.count - offset))
+            var payload: [String: Any] = [
+                "ok": true,
+                "subagent_id": info.shortID,
+                "title": info.title,
+                "status": info.status.rawValue,
+                "final_answer": String(text[start..<end]),
+                "total_chars": text.count,
+                "output_offset": offset
+            ]
+            if end < text.endIndex {
+                payload["output_has_more"] = true
+                payload["output_next_offset"] = offset + limit
+            }
+            return ToolResult(toolCallID: toolCall.id, name: toolCall.name, content: jsonString(payload))
+        }
+        object["subagent"] = nil
+        object["subagent_final"] = nil
+        var stripped = toolCall
+        if let strippedData = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) {
+            stripped.argumentsJSON = String(decoding: strippedData, as: UTF8.self)
+        }
+        var found = await executeRetrieveToolHistory(stripped, session: target, fullToolOutput: fullToolOutput)
+        found.toolCallID = toolCall.id
+        return found
+    }
+
     private func executeRetrieveToolHistory(
         _ toolCall: ToolCall,
         session: ChatSession,
@@ -1298,11 +1396,12 @@ struct ToolExecutor: Sendable {
             "status": result.status.rawValue,
             "content": result.content
         ]
+        // 第 347 条：和 [长期记忆] 里一样，手机本地时间、到分钟。
         if let createdAt = result.createdAt {
-            object["created_at"] = ToolHistoryDateFormatter.string(from: createdAt)
+            object["created_at"] = Self.memoryMinute(createdAt)
         }
         if let updatedAt = result.updatedAt {
-            object["updated_at"] = ToolHistoryDateFormatter.string(from: updatedAt)
+            object["updated_at"] = Self.memoryMinute(updatedAt)
         }
         // 第 104 条：对话开头那份记忆不改，改了就在这里给出改完的完整记忆（没变就不给，一样的不重复）。
         if mutation.changesMemory {
@@ -1312,9 +1411,87 @@ struct ToolExecutor: Sendable {
         return object
     }
 
-    /// 发给模型的记忆正文（和对话开头的 [长期记忆] 一样，只去掉首尾空白）。
+    /// 发给模型的记忆正文（对话开头的 [长期记忆]、记忆工具结果里的 memory 都走这里）。
+    /// 第 347 条（12-15 用户："1.时间为系统时间 2.只记录到分钟 不记录秒 3.创建更新都可以留着"）：存的 MEMORY.md 不变
+    /// （`## 记录 ID` / `- created_at` / `- updated_at` / `- content`），发给模型时换成每条两行——上一行创建、更新时间
+    /// （手机本地时间，到分钟），下一行正文。记录 ID 不发：改、删记忆都按正文找，用不着。正文单占一行，模型改、删时照抄不会带上时间。
+    /// 老对话里存的那份快照也是 MEMORY.md 格式，发的时候一样换；认不出格式就原样发。
     static func modelFacingMemory(_ memory: String) -> String {
-        memory.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = memory.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains("\n- content: ") else { return trimmed }
+        struct Entry {
+            var created = ""
+            var updated = ""
+            var content: String?
+        }
+        var entries: [Entry] = []
+        for rawLine in trimmed.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(rawLine)
+            if line.hasPrefix("## ") {
+                entries.append(Entry())
+            } else if line.hasPrefix("- created_at: "), !entries.isEmpty {
+                entries[entries.count - 1].created = String(line.dropFirst("- created_at: ".count))
+            } else if line.hasPrefix("- updated_at: "), !entries.isEmpty {
+                entries[entries.count - 1].updated = String(line.dropFirst("- updated_at: ".count))
+            } else if line.hasPrefix("- content: "), !entries.isEmpty {
+                entries[entries.count - 1].content = String(line.dropFirst("- content: ".count))
+            } else if line.trimmingCharacters(in: .whitespaces).isEmpty || (entries.isEmpty && line.hasPrefix("# ")) {
+                continue
+            } else {
+                return trimmed
+            }
+        }
+        guard !entries.isEmpty, entries.allSatisfy({ $0.content != nil }) else { return trimmed }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plainParser = ISO8601DateFormatter()
+        func minute(_ stamp: String) -> String {
+            guard let date = parser.date(from: stamp) ?? plainParser.date(from: stamp) else { return "未知" }
+            return memoryMinute(date)
+        }
+        return entries.map { entry in
+            "创建 \(minute(entry.created))，更新 \(minute(entry.updated))\n\(entry.content ?? "")"
+        }
+        .joined(separator: "\n\n")
+    }
+
+    /// 第 347 条：get_current_time 的结果——手机本地日期、时间（到分钟）、星期、时区。
+    static func currentTimeObject(_ now: Date) -> [String: Any] {
+        let zone = TimeZone.current
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let date = formatter.string(from: now)
+        formatter.dateFormat = "HH:mm"
+        let time = formatter.string(from: now)
+        let weekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
+        let weekday = weekdays[(calendar.component(.weekday, from: now) - 1 + 7) % 7]
+        let seconds = zone.secondsFromGMT(for: now)
+        let sign = seconds < 0 ? "-" : "+"
+        let hours = abs(seconds) / 3600
+        let minutes = abs(seconds) % 3600 / 60
+        let offset = minutes == 0 ? "UTC\(sign)\(hours)" : String(format: "UTC%@%d:%02d", sign, hours, minutes)
+        return [
+            "ok": true,
+            "date": date,
+            "time": time,
+            "weekday": weekday,
+            "time_zone": "\(zone.identifier)（\(offset)）"
+        ]
+    }
+
+    /// 第 347 条：记忆的时间发给模型时写成手机本地时间、到分钟（`2026-11-03 19:01`）。
+    static func memoryMinute(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.string(from: date)
     }
 
     private func executeReadMemory(_ toolCall: ToolCall) -> ToolResult {

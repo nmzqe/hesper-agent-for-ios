@@ -18,35 +18,41 @@ enum AdvancedTools {
     static let displayName = "Agent 模式"
     static let enableLabel = "开启" + displayName
     static let disableLabel = "关闭" + displayName
+    /// 第 327 条（12-13 用户："我没有找到跨对话搜索文件夹的选项"）：原名"所有对话可读可编辑"，高级设置"文件"和 Agent 设置页各放一个。
+    static let crossConversationFoldersTitle = "跨对话读写文件夹"
+    static let crossConversationFoldersNote = "打开后，开着" + displayName + "的对话里 AI 也能查看、读写别的对话的文件夹；关着时每个对话只用自己的。读、改照样先按“" + displayName + "”里的权限问你。"
     /// 点输入栏按钮弹出的面板里那段说明（2026-10-21 用户："打开新的标识后出现一个简短说明 然后给你俩选项 打开 关闭"）。
     /// 也兼做"网页内容会发给模型"的提醒，不另弹第一次使用说明。加了新本事（邮件）要在这里补一句。
     /// 第 273 条：iPad 上"在手机上"说成"在 iPad 上"。
     @MainActor static var panelSummary: String { DeviceWording.local(panelSummaryText) }
-    private static let panelSummaryText = "打开后，AI 可以在手机上运行代码、画图表和小部件，打开网页并在网页上点按（默认先问你；密码、付款、验证码永远由你自己输），在你登录过的网页邮箱里读信、发信，搜你以前的对话，读写这个对话的文件夹（你发的附件原文件会放进去，读、改、删前先问你），在系统“提醒事项”里查看、新建、修改、删除提醒，定闹钟（iOS 26 起；这两样每次动之前先问你）。网页、邮件、文件和提醒的内容会发给模型，并和 AI 的回答一样存在这个对话里。"
+    private static let panelSummaryText = "打开后，AI 可以在手机上运行代码、画图表和小部件，打开网页并在网页上点按（默认先问你；密码、付款、验证码永远由你自己输），在你登录过的网页邮箱里读信、发信，搜你以前的对话，读写这个对话的文件夹（你发的附件原文件会放进去，读、改、删前先问你），在系统“提醒事项”里查看、新建、修改、删除提醒，定闹钟（iOS 26 起；这两样每次动之前先问你），连接你在设置里添加的服务器运行命令（默认先问你，明显只读的查看命令除外），较大的任务可以分给几个子代理同时做。网页、邮件、文件、提醒和命令输出的内容会发给模型，并和 AI 的回答一样存在这个对话里。"
     /// "完全权限"（第 255 条，11-24 用户："好就这样 就按照当前的ui做 就算b"）的字都在这里。
     /// "仍需询问"那几条要和代码里照旧弹的卡对得上：网页邮箱里发送 / 发往页面上的邮箱地址（`mustAsk`）、邮件里的链接（`.mailLink`）、
     /// 互联网网页跳进局域网（`.localRedirect`）和用过局域网网页后再动互联网网页（`ChatStore` 的局域网后再问）、
     /// 第一次开数字地址或局域网设备名（`.numericHost`）、网页要打开别的 App（`.openApp`）。
     static let fullPermissionTitle = "完全权限"
-    static let fullPermissionSubtitle = "工具直接执行，不再逐项询问"
+    static let fullPermissionSubtitle = "大部分工具直接执行，部分操作仍需确认"
     static let fullPermissionFooterOff = "打开前需阅读说明。"
-    static let fullPermissionFooterOn = "已打开。涉及安全的少数操作仍会询问。"
+    static let fullPermissionFooterOn = "已打开。这几样仍会询问：\(fullPermissionStillAsksShort)。"
     static let fullPermissionGroupValue = "完全权限"
     static let fullPermissionPanelLine = "完全权限已打开"
-    static let fullPermissionIntro = "打开后，Agent 模式下的工具将直接执行，不再逐项询问。"
+    static let fullPermissionIntro = "打开后，Agent 模式下的大部分工具将直接执行，不再逐项询问；“仍需询问”所列操作除外。"
     static let fullPermissionNoLongerAsks = [
         "运行代码",
         "网页中的点按、填写、下单",
         "网页文件的下载与上传",
         "对话文件夹中文件的读取、写入与删除",
         "搜索历史对话、读取附件",
-        "提醒事项与闹钟的查看、新建、修改与删除"
+        "提醒事项与闹钟的查看、新建、修改与删除",
+        "在 SSH 服务器上运行命令"
     ]
     static let fullPermissionStillAsks = [
+        "在 SSH 服务器上运行高危命令（删除整个目录、格式化、关机重启等），除非在工具权限中将“SSH 高危命令”设为始终",
         "打开邮件中的链接",
         "互联网网页跳转到局域网地址，或用过局域网网页后再操作互联网网页",
         "首次访问数字地址或局域网设备名",
-        "网页请求打开其他 App"
+        "网页请求打开其他 App",
+        "SSH 服务器指纹变化"
     ]
     static let fullPermissionUserOnly = ["输入密码、银行卡号、验证码", "付款"]
     static let fullPermissionRisks = [
@@ -54,6 +60,13 @@ enum AdvancedTools {
         "App 无法确认你所用模型的来源与安全性。经第三方中转服务接入的模型，其回复可能被改动；缺少安全防护的模型，可能不遵守内置防护，执行与你意图不符的操作。",
         "请仅在信任当前任务和所用模型时打开。可随时关闭，关闭后恢复此前各项权限设置。"
     ]
+    /// 第 333 条（12-15）：工具权限页 SSH 高危命令那一行，不受完全权限影响；说明用书面、简短的说法（用户："说明不要太口语化 简单说 说明白就行"）。
+    /// 第 346 条：Agent 模式页里随时能再看完全权限说明的那一行。
+    static let fullPermissionNoticeRowTitle = "完全权限说明"
+    static let sshHighRiskRowTitle = "SSH 高危命令"
+    static let sshHighRiskRowNote = "删除目录、格式化、关机重启等，不受完全权限影响"
+    static let toolPermissionsFooterOn = "已打开完全权限，以上工具直接执行，“SSH 高危命令”除外。输入密码、银行卡号、验证码及付款仍由你本人完成；网页请求打开其他 App、SSH 服务器指纹变化时仍会询问。关闭完全权限后，各项恢复原设置。"
+    static let toolPermissionsFooterOff = "询问：每次使用前确认（“读附件”每个对话确认一次，SSH 明显只读的查看命令不确认）。始终：直接使用，仅首次使用时确认。输入密码、银行卡号、验证码及付款始终由你本人完成；网页请求打开其他 App、SSH 服务器指纹变化时每次询问。以上工具仅在对话中打开“\(displayName)”时可用。"
     /// 说明页"打开"按钮要等几秒才能点（用户："强制阅读5s"）。
     static let fullPermissionReadSeconds = 5
 
@@ -78,10 +91,12 @@ enum AdvancedTools {
         /// 系统"提醒事项"、闹钟（第 116、117 条，10-30 用户："老规矩询问一次 可以选择永久不在询问"），默认都是"询问"。
         case reminders
         case alarms
+        /// 第 329 条（2.0）：在服务器上跑命令（SSH），默认每条先问；权限放在 设置 → Agent 模式 → SSH 那一页。
+        case ssh
 
         var id: String { rawValue }
 
-        /// 设置里列出来的：闹钟只有 iOS 26 起有。
+        /// 设置里列出来的：闹钟只有 iOS 26 起有；SSH 的权限在 SSH 那一页，不在这张表里。
         static var visibleCases: [PermissionGroup] {
             allCases.filter { $0 != .alarms || PhoneTools.alarmsSupported }
         }
@@ -98,6 +113,7 @@ enum AdvancedTools {
             case .fileWrite: return "改文件"
             case .reminders: return "提醒事项"
             case .alarms: return "闹钟"
+            case .ssh: return "SSH"
             }
         }
 
@@ -116,6 +132,7 @@ enum AdvancedTools {
             if ToolDefinition.fileToolNames.contains(name) { return .fileWrite }
             if name == ToolDefinition.manageReminders.name { return .reminders }
             if name == ToolDefinition.manageAlarms.name { return .alarms }
+            if name == ToolDefinition.sshExec.name || name == ToolDefinition.sshJobs.name { return .ssh }
             return nil
         }
 
@@ -124,6 +141,19 @@ enum AdvancedTools {
         static func group(for toolCall: ToolCall, sessionID: UUID? = nil) -> PermissionGroup? {
             if ToolDefinition.fileToolNames.contains(toolCall.name) {
                 return ConversationFileTool.permissionGroup(for: toolCall, sessionID: sessionID)
+            }
+            // 第 329 条：查后台任务（列出、看状态、看日志）只读，不问；停掉要问。
+            if toolCall.name == ToolDefinition.sshJobs.name,
+               toolCall.normalizedStringArgument(named: "action", limit: 10) != "stop" {
+                return nil
+            }
+            // 12-14 用户"只读的不用管"：明显只读的查看命令（App 自己认，见 `SSHCommands.isPlainReadOnly`）等结果跑的不问。
+            if toolCall.name == ToolDefinition.sshExec.name {
+                let object = (try? JSONSerialization.jsonObject(with: Data(toolCall.argumentsJSON.utf8))) as? [String: Any]
+                if (object?["mode"] as? String) != "background", let command = object?["command"] as? String,
+                   SSHCommands.isPlainReadOnly(command) {
+                    return nil
+                }
             }
             // 第 97 条：运行代码时要读文件夹里的文件，按读文件那一组问（和 process_files 只读时一样）。
             if toolCall.name == ToolDefinition.runJavaScript.name {
@@ -134,6 +164,19 @@ enum AdvancedTools {
         }
     }
 
+    /// 第 344 条：这次 ssh_exec 要跑的命令是高危的话，返回哪一类（见 `SSHCommands.highRiskReason`）；别的工具、不是高危返回 nil。
+    static func sshHighRiskReason(for toolCall: ToolCall) -> String? {
+        guard toolCall.name == ToolDefinition.sshExec.name,
+              let object = (try? JSONSerialization.jsonObject(with: Data(toolCall.argumentsJSON.utf8))) as? [String: Any],
+              let command = object["command"] as? String else { return nil }
+        return SSHCommands.highRiskReason(command)
+    }
+
+    /// 第 344 条：完全权限打开时，设置里那一行下面直接写出哪几样仍会问（用户："要标注出来完全权限下部分仍会询问"）。
+    static let fullPermissionStillAsksShort = "SSH 高危命令（删整个目录、格式化、关机重启这类）、服务器指纹变化、邮件里的链接、网页跳进局域网、第一次开数字地址、网页打开别的 App"
+    /// 高危命令询问卡上 App 写的那行。
+    static let sshHighRiskCardNote = "删整个目录、格式化、关机重启这类命令，开了完全权限也会单独问你。"
+
     /// 状态条、权限弹框用的动作名（"运行代码""打开网页"……）；不是高级工具返回 nil。
     static func actionName(forTool name: String) -> String? {
         if name == ToolDefinition.runJavaScript.name { return "运行代码" }
@@ -141,10 +184,22 @@ enum AdvancedTools {
         if name == ToolDefinition.searchConversations.name { return "搜索旧对话" }
         if name == ToolDefinition.readConversation.name { return "读取旧对话" }
         if name == ToolDefinition.askUser.name { return "问你问题" }
+        // 第 329 条子代理。
+        if name == ToolDefinition.loadSubagentSkill.name { return "读取子代理技能" }
+        if name == ToolDefinition.delegateTasks.name { return "派子代理" }
+        if name == ToolDefinition.messageSubagent.name { return "给子代理发话" }
+        if name == ToolDefinition.closeSubagents.name { return "关闭子代理" }
+        if name == ToolDefinition.stopSubagents.name { return "停下子代理" }
+        if name == ToolDefinition.askMain.name { return "问主 AI" }
+        // 第 329 条 SSH。
+        if name == ToolDefinition.loadSSHSkill.name { return "读取 SSH 技能" }
+        if name == ToolDefinition.sshExec.name { return "在服务器上运行命令" }
+        if name == ToolDefinition.sshJobs.name { return "查服务器上的后台任务" }
         if name == ToolDefinition.loadBrowserSkill.name { return "读取浏览器技能" }
         if name == ToolDefinition.loadHistorySkill.name { return "读取查记录技能" }
         if name == ToolDefinition.loadPhoneSkill.name { return "读取提醒和闹钟技能" }
         if name == ToolDefinition.readMemory.name { return "查看长期记忆" }
+        if name == ToolDefinition.getCurrentTime.name { return "查时间" }
         if name == ToolDefinition.viewEarlierImage.name { return "查看压缩前的图片" }
         if name == ToolDefinition.manageReminders.name { return "管理提醒事项" }
         if name == ToolDefinition.manageAlarms.name { return "管理闹钟" }
@@ -170,6 +225,16 @@ enum AdvancedTools {
             if url.isEmpty, !query.isEmpty { return "AI 想搜索：\(query)" }
             return url.isEmpty ? "AI 想打开网页" : "AI 想打开：\(url)"
         }
+        // 第 329 条：SSH 写清在哪台服务器上做什么。
+        if toolCall.name == ToolDefinition.sshExec.name {
+            let server = toolCall.normalizedStringArgument(named: "server", limit: 40) ?? ""
+            let name = toolCall.normalizedStringArgument(named: "name", limit: 30) ?? ""
+            return "AI 想在“\(server)”上运行：\(name.isEmpty ? "一条命令" : name)"
+        }
+        if toolCall.name == ToolDefinition.sshJobs.name {
+            let job = toolCall.normalizedStringArgument(named: "job", limit: 40) ?? ""
+            return "AI 想停掉服务器上的后台任务：\(job)"
+        }
         // 浏览器别的调用：summary 本身就是"在 某站 上：点…""继续读当前网页"这样的句子。
         let detail = permissionDetail(for: toolCall, sessionID: sessionID)
         return detail.isEmpty ? "AI 想\(action)" : "AI 想\(detail)"
@@ -191,6 +256,10 @@ enum AdvancedTools {
         case let name where ToolDefinition.fileToolNames.contains(name):
             return ConversationFileTool.askQuestion(for: toolCall, sessionID: sessionID) ?? "要让 AI \(actionName(forTool: name) ?? "用文件")吗？"
         case let name where PhoneTools.toolNames.contains(name): return PhoneTools.askQuestion(for: toolCall)
+        case ToolDefinition.sshExec.name:
+            return (toolCall.normalizedStringArgument(named: "mode", limit: 20) == "background")
+                ? "要让 AI 在服务器上放后台运行这条命令吗？" : "要让 AI 在服务器上运行这条命令吗？"
+        case ToolDefinition.sshJobs.name: return "要让 AI 停掉服务器上的这个后台任务吗？"
         default: return "要让 AI \(actionName(forTool: toolCall.name) ?? "调用工具")吗？"
         }
     }
@@ -207,6 +276,17 @@ enum AdvancedTools {
             let reads = ConversationFileTool.stringArray(object?["read_files"])
             return (reads.isEmpty ? [] : [AskDetailItem(title: "要读的文件", body: reads.joined(separator: "\n"))])
                 + [AskDetailItem(title: "要运行的代码（共 \(code.split(separator: "\n", omittingEmptySubsequences: false).count) 行）", body: code)]
+        }
+        // 第 329 条：SSH 给服务器、跑法和命令全文。
+        if toolCall.name == ToolDefinition.sshExec.name {
+            let object = (try? JSONSerialization.jsonObject(with: Data(toolCall.argumentsJSON.utf8))) as? [String: Any]
+            let command = String(((object?["command"] as? String) ?? "").prefix(20_000))
+            let background = (object?["mode"] as? String) == "background"
+            return [
+                AskDetailItem(title: "服务器", body: (object?["server"] as? String) ?? ""),
+                AskDetailItem(title: "跑法", body: background ? "放到服务器后台跑（手机断了也照跑）" : "等它跑完拿结果"),
+                AskDetailItem(title: "要运行的命令（共 \(command.split(separator: "\n", omittingEmptySubsequences: false).count) 行）", body: command)
+            ]
         }
         let detail = askDetail(for: toolCall, sessionID: sessionID)
         return detail.isEmpty ? [] : [AskDetailItem(title: askTitle(for: toolCall, sessionID: sessionID), body: detail)]
@@ -241,6 +321,15 @@ enum AdvancedTools {
         if PhoneTools.toolNames.contains(toolCall.name) {
             return PhoneTools.askDetail(for: toolCall)
         }
+        if toolCall.name == ToolDefinition.sshExec.name {
+            let object = (try? JSONSerialization.jsonObject(with: Data(toolCall.argumentsJSON.utf8))) as? [String: Any]
+            let command = (object?["command"] as? String) ?? ""
+            let lines = command.split(separator: "\n", omittingEmptySubsequences: true).prefix(4).map { String($0.prefix(80)) }
+            return (["服务器：" + ((object?["server"] as? String) ?? "")] + lines).joined(separator: "\n")
+        }
+        if toolCall.name == ToolDefinition.sshJobs.name {
+            return "任务：" + (toolCall.normalizedStringArgument(named: "job", limit: 60) ?? "")
+        }
         return ""
     }
 }
@@ -258,6 +347,7 @@ extension AppSettings {
         case .fileWrite: return fileWritePermission
         case .reminders: return remindersPermission
         case .alarms: return alarmsPermission
+        case .ssh: return sshPermission
         }
     }
 
@@ -273,6 +363,7 @@ extension AppSettings {
         case .fileWrite: fileWritePermission = level
         case .reminders: remindersPermission = level
         case .alarms: alarmsPermission = level
+        case .ssh: sshPermission = level
         }
         // 第 68 条：自己选了"始终"（设置里或询问卡上"所有对话始终允许"）就算确认过；改回"询问"清掉，下次再选"始终"重新算。
         if level == .always { confirmedAlwaysToolGroups.insert(group) } else { confirmedAlwaysToolGroups.remove(group) }
@@ -297,8 +388,9 @@ extension ToolDefinition {
         适合：精确计算（含 BigInt 大整数）、单位/进制换算、日期时区（Intl）、正则与文本处理、JSON/CSV 整理、排序统计、模拟与枚举、\
         用 Canvas/SVG/HTML 画图表或示意图，以及做一个可交互的小网页（动画、滑块、演示）给用户看。\
         代码放在 async 函数体里执行：可以用 await；用 return 交回结果（对象、数组、BigInt、Map、Date 都能自动转成 JSON）。\
+        画图、动画、绑事件的代码直接写进 code，App 当场执行；不要把代码或 HTML 写成字符串再 return，那样只会原样交回、不会执行。\
         console.log 的内容也会一起返回。没有 fetch/XMLHttpRequest 联网能力；浏览器自带 Math、Intl、Canvas、SVG、Web Worker 都能用。\
-        需要库时用 libraries 指定（不填就没有），处理文件的那几个库这里也能用：\(ToolDefinition.processFilesLibraries.map { "\($0.name)（全局 \($0.global)）" }.joined(separator: "、"))；没有 d3、numpy。\
+        需要库时用 libraries 指定（不填就没有），处理文件的那几个库这里也能用：\(ToolDefinition.processFilesLibraries.map { "\($0.name)（全局 \($0.global)）" }.joined(separator: "、"))；没有 numpy。\
         display 决定画面：none 只要结果；static 把页面截成一张静态图放进聊天；interactive 把页面作为可交互小部件放进聊天（出现在用户屏幕上就运行，用户直接操作）。\
         画好的图由你在正式回答里放出来：结果里的 widget.embed 是一行引用，在回答里想让图出现的位置单独写一行、原样照抄（上下各空一行），图就显示在那里；同一张图可以写几次。没写的图放在回答最后。改图前的说明只写在 user_message 里，不要先写进正文。\
         可交互小部件里 localStorage 能用（只用 getItem/setItem/removeItem/clear），存在用户手机上、每个小部件一份、最多 2MB；\
@@ -331,7 +423,7 @@ extension ToolDefinition {
                 ]),
                 "code": .object([
                     "type": .string("string"),
-                    "description": .string("要运行的 JavaScript。作为 async 函数体执行，可用 await，用 return 交回结果。display 不为 none 时，可以用 document/wx.svg(markup)/wx.canvas(w,h) 往页面上画。最多 60000 字符。用 edit_of 时填空字符串。")
+                    "description": .string("要运行的 JavaScript。作为 async 函数体直接执行，可用 await，用 return 交回结果（只交回数据，不要 return 代码字符串）。display 不为 none 时，可以用 document/wx.svg(markup)/wx.canvas(w,h) 往页面上画。最多 60000 字符。用 edit_of 时填空字符串。")
                 ]),
                 "html": .object([
                     "type": .string("string"),
@@ -526,6 +618,12 @@ final class JSToolExecutor {
     }
 
     /// return 的值：能解析就按结构放，解析不了（太长被截了）就按字符串放。
+    /// 第 338 条：return 回来的对象里有没有一段代码文字（非空的 code 或 script）。只交回页面 HTML 看看的（调试）不算。
+    nonisolated static func returnedSource(_ json: String?) -> Bool {
+        guard let object = parsedValue(json) as? [String: Any] else { return false }
+        return ["code", "script"].contains { !((object[$0] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     nonisolated static func parsedValue(_ json: String?) -> Any {
         guard let json else { return NSNull() }
         if let parsed = try? JSONSerialization.jsonObject(with: Data(json.utf8), options: [.fragmentsAllowed]) { return parsed }
@@ -603,6 +701,12 @@ final class JSToolExecutor {
         ]
         if let timing = result.timing { payload["timing_ms"] = timing }
         let archive = Self.fillOutput(result, into: &payload)
+        // 第 338 条（12-14 手机上画画那段：9 次都把画画的代码写成字符串 `return { html, code }`，代码一次没跑，画布全黑，
+        // 模型以为用户手机画不出画布）：出画面的这次 return 回来的是代码文字，结果里直说没执行。
+        if display != .none, result.ok, Self.returnedSource(result.valueJSON) {
+            payload["code_not_run"] = "你 return 回来的对象里有一段代码文字，App 只把它原样交回，没有执行；画面上只有 html 参数里的东西和真正跑了的代码画的。"
+                + "要跑的画图、动画、拖动代码直接写在 code 参数里（code 本身就是要执行的函数体），界面写进 html 参数，再做一次。"
+        }
         if !result.ok {
             payload["error_code"] = result.errorCode ?? "javascript_error"
             switch result.errorCode {

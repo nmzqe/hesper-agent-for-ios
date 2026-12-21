@@ -1426,9 +1426,31 @@ final class WebBrowserTool: NSObject, ObservableObject {
                                            + "（{\"action\":\"press_enter\",\"ref\":\"\(ref)\",\"confirm\":true}）；"
                                            + "只是想换行，就在 type 的文字里写 \\n，不要按回车；不是用户要发的内容就别按。")
                     }
-                    if let category = BrowserStepClassifier.category(kind: kind, inspection: inspection.info, host: host,
-                                                                       testScheme: Self.allowTestScheme ? Self.testScheme : nil),
-                       shouldAsk(category, host: host) {
+                    let category = BrowserStepClassifier.category(kind: kind, inspection: inspection.info, host: host,
+                                                                   testScheme: Self.allowTestScheme ? Self.testScheme : nil)
+                    // 第 329 条：子代理做这几类（提交、发送、删除、发帖、购买……）先给主 AI 审，权限怎么设都审。
+                    if let category, let chatHost = self.host {
+                        let label = inspection.info.label.isEmpty ? "" : "“\(inspection.info.label.prefix(40))”"
+                        var detail = "在 \(host)（\(page.sandbox.title)）上\(kind == "press_enter" ? "按回车" : "点")\(label)，算“\(category.title)”。"
+                        if let url = page.state?.url { detail += "\n网页：\(url)" }
+                        if let typed = typedByRef[ref], !typed.isEmpty { detail += "\n会发出去的字：\(typed.prefix(1_500))" }
+                        let context = callContext
+                        if let review = await chatHost.browserSubagentReview(
+                            sessionID: page.sessionID, toolCallID: context?.toolCallID,
+                            intent: [context?.aiPurpose, context?.aiMessage].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "；"),
+                            detail: detail
+                        ) {
+                            if Task.isCancelled {
+                                return failure(toolCall, code: "cancelled", error: "用户已停止。", guidance: "不要再重试。")
+                            }
+                            if !review.allowed {
+                                return failure(toolCall, code: "review_denied",
+                                               error: "第 \(index + 1) 步 \(kind)：主 AI 审核没同意\(category.verb)（\(review.reason)）。",
+                                               guidance: "已做的步骤：\(done)。不要再做同样的操作；任务需要的话，在最后的回复里说明卡在这一步。")
+                            }
+                        }
+                    }
+                    if let category, shouldAsk(category, host: host) {
                         let decision = await askBeforeAction(category, kind: kind, inspection: inspection.info, page: page, typed: typedByRef[ref])
                         switch decision {
                         case .denied:

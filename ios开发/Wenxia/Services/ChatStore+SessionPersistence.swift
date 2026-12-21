@@ -28,11 +28,11 @@ extension ChatStore {
     /// 第 297 条（11-29 用户："这个 思考强度 从自动改成强制 总是会卡一下""会先回去一下 然后才变成正确的"）：
     /// 对话设置里改的只是选中这一个对话（换模型、档位、开关），只存它，还是当场存（点完马上关 App 也不丢）。
     /// 原来调 `persistConversations()`：对每个没变的对话都把全部消息算一遍校验值（手机上近百个对话、近 20 MB），
-    /// 点一下要等它算完界面才重画。这个对话还没落过盘（数据库里没有它）时照旧整个存一遍，顺序表一起写。
+    /// 点一下要等它算完界面才重画。这个对话还没落过盘（数据库里没有它）时连顺序表一起写（第 342 条起也不再整个存一遍）。
     @discardableResult
     func persistChangedSession(id: UUID) -> Bool {
         guard persistedSessionUpdatedAt[id] != nil else {
-            return persistConversations()
+            return persistSessions(ids: [id])
         }
         return persistSession(id: id)
     }
@@ -372,21 +372,61 @@ extension ChatStore {
             && persistedSessionSignatures[id] == persistenceSignature(for: session)
     }
 
+    /// 全部存一遍：所有对话（每个都算一遍校验值，近百个对话一次 0.1～1 秒）+ 设置那几份。
+    /// 第 330 条：只改了设置的用 `persistAppSettings()`，只改了某几个对话的用 `persistSessions(ids:)`。
     @discardableResult
     func persist() -> Bool {
         guard canPersistConversationState else { return false }
         let conversationsSucceeded = persistConversations()
+        return persistAppSettings() && conversationsSucceeded
+    }
+
+    /// 第 330 条（12-14 用户："不是为啥所有对话存一遍 这都哪来的规定"）：只改了设置（主题、权限、模板、模型配置、SSH……）
+    /// 就只存这几份，和 `persist()` 比只少了"存所有对话"那一步（不再给每个对话算校验值）。
+    @discardableResult
+    func persistAppSettings() -> Bool {
+        guard canPersistConversationState else { return false }
         persistence.saveFavoriteFolders(storedFavoriteFolders)
         persistence.saveSettings(settings)
         let selectedSessionSucceeded = isSessionDurable(selectedSessionID)
             && persistence.saveSelectedSessionID(selectedSessionID)
         persistence.saveParameterSupport(parameterSupport)
-        return conversationsSucceeded && selectedSessionSucceeded
+        return selectedSessionSucceeded
+    }
+
+    /// 第 342 条（12-14 用户："你看看这个整个存一遍 尽可能不需要的都去掉"）：只改了收藏夹 / 分组清单（新建、改名、删、展开收起）
+    /// 只存这一份。没读好库之前不写（和 `persist()` 同一道门）。
+    func persistFolders() {
+        guard canPersistConversationState else { return }
+        persistence.saveFavoriteFolders(storedFavoriteFolders)
+    }
+
+    /// 第 330 条：只存这几个对话（新建的、改了的），别的对话不碰；有新落盘的就把顺序表也写上
+    /// （顺序和 `persistConversations` 一样：按 `sessions` 的顺序、落过盘的）。
+    @discardableResult
+    func persistSessions(ids: [UUID]) -> Bool {
+        guard canPersistConversationState else { return false }
+        var succeeded = true
+        for id in ids where !persistSession(id: id) {
+            succeeded = false
+        }
+        let ordered = sessions.map(\.id).filter { persistedSessionUpdatedAt[$0] != nil }
+        if ordered != persistedSessionOrder {
+            if persistence.saveSessionOrder(orderedSessionIDs: ordered, deletedSessionIDs: []).succeeded {
+                persistedSessionOrder = ordered
+            } else {
+                succeeded = false
+            }
+        }
+        return succeeded
     }
 
     @discardableResult
     func persistConversations() -> Bool {
         guard canPersistConversationState else { return false }
+        #if DEBUG
+        regressionFullSaveCount += 1
+        #endif
         let previousIDs = Set(persistedSessionUpdatedAt.keys)
         var requestedIDs = Set<UUID>()
         var failedIDs = Set<UUID>()

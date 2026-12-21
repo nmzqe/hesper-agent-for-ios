@@ -1162,7 +1162,7 @@ final class JavaScriptSandbox: NSObject {
     }
 }
 
-/// 内置的 JS 库清单（第 52 条③，2026-10-21 用户同意打包这 4 个）：名字 → App 包里 Resources/JSLibraries 下的文件、页面里的全局名。
+/// 内置的 JS 库清单（第 52 条③，2026-10-21 用户同意打包这 4 个；第 341 条加了 three、d3、matter-js、qrcode）：名字 → App 包里 Resources/JSLibraries 下的文件、页面里的全局名。
 /// 来源、版本、许可证（连同打包进去的小库）见设置 → 开源声明（App 包 OpenSourceNotices/，第 114 条）。放在 MainActor 外面，工具定义（非隔离的静态常量）也能读。
 enum JSLibraryCatalog {
     struct Library: Sendable {
@@ -1180,7 +1180,15 @@ enum JSLibraryCatalog {
         Library(name: "mathjs", file: "mathjs.min.js", global: "math", summary: "表达式求值、单位换算、矩阵、分数、大数、简单符号运算"),
         Library(name: "chartjs", file: "chart.umd.js", global: "Chart", summary: "在 canvas 上画折线、柱状、饼图等图表"),
         Library(name: "simple-statistics", file: "simple-statistics.min.js", global: "ss", summary: "描述统计、回归、分布"),
-        Library(name: "papaparse", file: "papaparse.min.js", global: "Papa", summary: "CSV 解析与生成")
+        Library(name: "papaparse", file: "papaparse.min.js", global: "Papa", summary: "CSV 解析与生成"),
+        // 第 341 条（12-14 用户："库一定要开源程度高的 不限制的""开源上一定要记得写上"）：画图、游戏用的四个，许可证都是 MIT / ISC，
+        // 声明在开源声明里。three 新版只发 ES 模块，用 esbuild 原样打成一个带全局 THREE 的文件（连 OrbitControls），文件头写着怎么打的。
+        Library(name: "three", file: "three.min.js", global: "THREE",
+                summary: "3D（WebGL）：场景、相机、灯光、几何体、材质、动画；带 THREE.OrbitControls（拖动转、双指缩放）"),
+        Library(name: "d3", file: "d3.min.js", global: "d3", summary: "数据可视化：比例尺、坐标轴、力导向关系图、树图、地图投影，画进 SVG"),
+        Library(name: "matter-js", file: "matter.min.js", global: "Matter", summary: "2D 物理：刚体、碰撞、重力、约束，做小游戏和物理演示"),
+        Library(name: "qrcode", file: "qrcode.js", global: "qrcode",
+                summary: "生成二维码（有中文先写 qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8']）")
     ]
 
     /// 只给 process_files 的文件库（第 81 条，10-26 用户："可以新加更多的库 但是注意开源问题"、"库啥的你看着下载"）；

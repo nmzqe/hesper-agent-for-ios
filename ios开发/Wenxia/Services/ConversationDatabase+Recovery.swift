@@ -743,7 +743,11 @@ extension ConversationDatabase {
                 changedCount += Int(sqlite3_changes(database))
                 sqlite3_finalize(interrupted)
 
-                let materialization = materializeStreamChunksLocked(
+                // 第 336 条：每条生成的收尾单独一个保存点。某一条收不了尾（回复和生成记录对不上之类），只撤回这一条自己的改动、
+                // 把它标成恢复冲突，别的照常收尾、App 照常打开，什么都不删；连这个标记都写不进去（库本身有问题）才照旧整个失败。
+                // 回复还挂着"正在生成"、工具还挂着"在跑"的，开 App 时 `recoverInterruptedMessagesOnLaunch` 照样收掉。
+                guard execute("SAVEPOINT recover_generation;", database: database) else { return false }
+                if recoverPendingGenerationLocked(
                     generationID: pendingGeneration.id,
                     sessionID: pendingGeneration.sessionID,
                     assistantID: pendingGeneration.assistantID,
@@ -752,32 +756,23 @@ extension ConversationDatabase {
                     skeletonPayload: pendingGeneration.skeletonPayload,
                     now: now,
                     database: database
-                )
-                switch materialization {
-                case .materialized:
-                    guard updateGenerationStatusLocked(
-                        generationID: pendingGeneration.id,
-                        status: GenerationStatus.interrupted,
-                        now: now,
-                        database: database
-                    ) else { return false }
-                    changedCount += 1
-                case .conflict, .incomplete:
-                    changedCount += 1
-                case .failed:
-                    return false
-                case let .noChunks(preserveSkeleton):
-                    guard markEmptyInterruptedLocked(
-                        generationID: pendingGeneration.id,
-                        sessionID: pendingGeneration.sessionID,
-                        assistantID: pendingGeneration.assistantID,
-                        skeletonPayload: pendingGeneration.skeletonPayload,
-                        clearSkeleton: !preserveSkeleton,
-                        now: now,
-                        database: database
-                    ) else { return false }
-                    changedCount += 1
+                ) {
+                    guard execute("RELEASE SAVEPOINT recover_generation;", database: database) else { return false }
+                } else {
+                    guard execute("ROLLBACK TO SAVEPOINT recover_generation;", database: database),
+                          execute("RELEASE SAVEPOINT recover_generation;", database: database),
+                          updateGenerationStatusLocked(
+                              generationID: pendingGeneration.id,
+                              status: GenerationStatus.recoveryConflict,
+                              now: now,
+                              database: database
+                          ) else { return false }
+                    Self.logger.error("开 App 收尾：有一条生成收不了尾，只把它标成恢复冲突，别的照常")
+                    #if DEBUG
+                    regressionRecoveryConflictCount += 1
+                    #endif
                 }
+                changedCount += 1
             }
             return true
         }
@@ -792,6 +787,52 @@ extension ConversationDatabase {
             )
         }
         return .completed(changedCount: changedCount)
+    }
+
+    /// 第 336 条：一条没收尾的生成的收尾（原来写在 `recoverInterruptedLocked` 的循环里，原样搬出来好单独放进保存点）。
+    /// 返回 false：这一条收不了尾（调用方撤回它自己的改动、只标它）。
+    private func recoverPendingGenerationLocked(
+        generationID: String,
+        sessionID: UUID,
+        assistantID: UUID,
+        branchFingerprint: String?,
+        variantID: UUID?,
+        skeletonPayload: Data?,
+        now: Double,
+        database: OpaquePointer
+    ) -> Bool {
+        switch materializeStreamChunksLocked(
+            generationID: generationID,
+            sessionID: sessionID,
+            assistantID: assistantID,
+            branchFingerprint: branchFingerprint,
+            variantID: variantID,
+            skeletonPayload: skeletonPayload,
+            now: now,
+            database: database
+        ) {
+        case .materialized:
+            return updateGenerationStatusLocked(
+                generationID: generationID,
+                status: GenerationStatus.interrupted,
+                now: now,
+                database: database
+            )
+        case .conflict, .incomplete:
+            return true
+        case .failed:
+            return false
+        case let .noChunks(preserveSkeleton):
+            return markEmptyInterruptedLocked(
+                generationID: generationID,
+                sessionID: sessionID,
+                assistantID: assistantID,
+                skeletonPayload: skeletonPayload,
+                clearSkeleton: !preserveSkeleton,
+                now: now,
+                database: database
+            )
+        }
     }
 
     private func materializeStreamChunksLocked(
@@ -1049,12 +1090,16 @@ extension ConversationDatabase {
             return false
         }
         var message = session.messages[messageIndex]
-        guard message.isStreaming || (message.text.isEmpty && message.reasoningText.isEmpty) else {
-            return false
-        }
+        // 第 336 条（12-14 真机：开 App 卡在"本地会话暂时无法读取"）：原来这里要求回复"正在生成或还是空的"，否则返回失败、
+        // 整个收尾回滚、开 App 判读库失败。点过中断卡片上的重试/继续，库里把这次生成改回了正在生成，回复本身没再标成正在生成
+        // （已经结束、带着上次收尾的说明和内容）——跑的中途又被关掉就走到这里。照常收尾：内容和原来的说明留着，
+        // 正在跑的工具标失败（下面），生成记录标中断。
+        let wasStreaming = message.isStreaming
         message.isStreaming = false
         message.statusText = ""
-        message.completedAt = Date(timeIntervalSince1970: now)
+        if wasStreaming || message.completedAt == nil {
+            message.completedAt = Date(timeIntervalSince1970: now)
+        }
         if message.text.isEmpty && message.reasoningText.isEmpty {
             message.errorDescription = "请求已中断，尚未收到可恢复的输出。"
         }

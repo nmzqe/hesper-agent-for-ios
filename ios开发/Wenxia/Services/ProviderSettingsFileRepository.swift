@@ -87,6 +87,16 @@ final class ProviderSettingsFileRepository {
         var fullAgentPermission: Bool?
         /// 可选：首页显示什么（第 64 条）；旧的 settings.json 没有，用默认（两个小组件都开）。
         var homeScreen: HomeScreenSettings?
+        /// 可选：2.0 的子代理模型范围、SSH 服务器 / 权限 / 须知已接受（第 330 条 12-14 补：2.0 加设置时漏了，
+        /// 重开 App 回默认、服务器列表变空）。旧的 settings.json 没有，读出来为空时用默认（只用主模型、没有服务器、询问、没接受）。
+        /// 模型范围存原始字符串：以后加了新选项、旧版本读到认不出的按"只用主模型"，不让整份设置读不出来（同搜索引擎）。
+        var subagentModelPolicy: String?
+        var sshServers: [SSHServer]?
+        var sshServerDrafts: [SSHServer]?
+        var sshPermission: ToolPermissionLevel?
+        var sshNoticeAccepted: Bool?
+        /// 可选：第 344 条 SSH 高危命令"一直允许"；旧的 settings.json 没有，读出来为空时是关（每次问）。
+        var sshHighRiskAlwaysAllowed: Bool?
 
         init(settings: AppSettings) {
             theme = settings.theme
@@ -128,13 +138,19 @@ final class ProviderSettingsFileRepository {
             confirmedAlwaysToolGroups = settings.confirmedAlwaysToolGroups.sorted { $0.rawValue < $1.rawValue }
             fullAgentPermission = settings.fullAgentPermission
             homeScreen = settings.homeScreen
+            subagentModelPolicy = settings.subagentModelPolicy.rawValue
+            sshServers = settings.sshServers
+            sshServerDrafts = settings.sshServerDrafts
+            sshPermission = settings.sshPermission
+            sshNoticeAccepted = settings.sshNoticeAccepted
+            sshHighRiskAlwaysAllowed = settings.sshHighRiskAlwaysAllowed
         }
 
         func makeSettings(
             configurations: [APIConfiguration],
             activeConfigurationID: UUID?
         ) -> AppSettings {
-            AppSettings(
+            var settings = AppSettings(
                 configurations: configurations,
                 activeConfigurationID: activeConfigurationID,
                 theme: theme,
@@ -177,6 +193,13 @@ final class ProviderSettingsFileRepository {
                 fullAgentPermission: fullAgentPermission ?? false,
                 homeScreen: homeScreen ?? .defaults
             )
+            settings.subagentModelPolicy = subagentModelPolicy.flatMap(SubagentModelPolicy.init(rawValue:)) ?? .mainModelOnly
+            settings.sshServers = sshServers ?? []
+            settings.sshServerDrafts = sshServerDrafts ?? []
+            settings.sshPermission = sshPermission ?? .ask
+            settings.sshNoticeAccepted = sshNoticeAccepted ?? false
+            settings.sshHighRiskAlwaysAllowed = sshHighRiskAlwaysAllowed ?? false
+            return settings
         }
 
         static let defaults = GeneralSettings(settings: .defaults)

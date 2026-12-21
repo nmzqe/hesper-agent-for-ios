@@ -19,6 +19,7 @@ extension ChatStore {
         combineOptional(session.memorySnapshot, into: &hasher)
         hasher.combine(session.memoryChangeMarks)
         hasher.combine(session.compactionMarks)
+        combineOptional(session.subagent, into: &hasher)
         hasher.combine(session.compactState != nil)
         if let compactState = session.compactState {
             combineCompactState(compactState, into: &hasher)

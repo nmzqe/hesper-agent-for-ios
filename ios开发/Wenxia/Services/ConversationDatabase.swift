@@ -198,6 +198,8 @@ final class ConversationDatabase: @unchecked Sendable {
     /// 第 90 条回归用：整读对话、整库检查各跑了几次（开 App 应各是 1 和 0）。
     var debugSessionScanCount = 0
     var debugIntegrityCheckCount = 0
+    /// 第 336 条回归用：开 App 收尾时有几条生成收不了尾、被单独标成恢复冲突。
+    var regressionRecoveryConflictCount = 0
     #endif
     /// 第 249 条①（11-24 用户定）：每个生成上次完整核对通过时的租约和对话版本（库的队列上读写）。
     var verifiedGenerationLeases: [UUID: VerifiedGenerationLease] = [:]

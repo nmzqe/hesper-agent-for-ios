@@ -73,6 +73,13 @@ final class ChatStore: ObservableObject {
             case localRedirect
             /// 第 237 条第 6 条：邮件里的链接。
             case mailLink
+            /// 第 329 条：子代理要做的危险操作，主 AI 审核时拿不准，问用户："允许 / 这批同类都同意 / 不允许"。
+            case subagentReview
+            /// 第 329 条（SSH）：服务器指纹变了，"继续 / 不继续"；开了完全权限也问（防冒充），没有"始终"。
+            case sshHostKey
+            /// 第 344 条（12-14 用户："主代理单独加一个新的询问类 就是在执行高危指令 是否ok 打开完全权限也要问"）：
+            /// 主 AI 要在服务器上跑高危命令，"允许 / 本次对话允许 / 一直允许 / 不允许"。
+            case sshHighRisk
         }
         let id: UUID
         let sessionID: UUID
@@ -96,6 +103,10 @@ final class ChatStore: ObservableObject {
         var detailItems: [AskDetailItem] = []
         /// 第 237 条：AI 用过局域网网页后又要在互联网网页上做事，强制再问一次。选项是"允许 / 本次对话允许，不再询问 / 拒绝"，没有"所有对话始终允许"。
         var isLocalReask = false
+        /// 第 329 条：子代理要问的，卡片上写是哪个子代理（`askUser` 填）。
+        var subagentTitle: String? = nil
+        /// 第 344 条：子代理的高危命令主 AI 审过同意了，因为用户设的是"每条先问"再问一次（卡片顶上写"主 AI 同意了"，不写"拿不准"）。
+        var reviewAgreedByMain = false
 
         /// 第 237 条：局域网再问、网页跳进局域网、邮件里的链接，用同一种面板："允许（只这一次）/ 本次对话允许，不再询问 / 拒绝"。
         var usesConversationOptions: Bool {
@@ -132,6 +143,9 @@ final class ChatStore: ObservableObject {
             case let .toolPermission(group): return group.allowCoversConversation ? nil : "这次对话里不再问“\(group.title)”"
             case let .browserAction(category, mustAsk): return mustAsk ? nil : "“\(category.title)”这一类以后不再问"
             case .openApp, .numericHost, .localRedirect, .mailLink: return nil
+            case .subagentReview: return "这批子代理再做这一类不再审、不再问"
+            case .sshHostKey: return nil
+            case .sshHighRisk: return "这个对话里的高危命令不再单独问"
             }
         }
 
@@ -170,6 +184,24 @@ final class ChatStore: ObservableObject {
     private var localReaskSkipped: Set<UUID> = []
     /// 这次对话里点过"始终允许"的工具组（不落盘：换对话、重开 App 都重新问）。
     private var conversationAllowedToolGroups: [UUID: Set<AdvancedTools.PermissionGroup>] = [:]
+    /// 第 344 条：高危命令询问卡上点过"本次对话允许"的对话（不落盘）：这个对话里的高危命令不再单独问，照普通的 SSH 权限走。
+    private var conversationAllowedSSHHighRisk: Set<UUID> = []
+    /// 第 329 条（子代理）：用户在子代理页里插的话，前一次停好以后接着发（`runSubagentTurn`）。
+    var subagentSteerQueue: [UUID: String] = [:]
+    /// 子代理为什么停（用户单独停 / 主对话停了），`runSubagentTurn` 据此告诉主 AI。
+    var subagentStopReasons: [UUID: SubagentStopReason] = [:]
+    /// 交回以后 5 分钟没用自动关的计时。
+    var subagentAutoCloseTasks: [UUID: Task<Void, Never>] = [:]
+    /// ask_main 一次只问一个。
+    let subagentAskMainGate = SubagentAskMainGate()
+    /// 进子代理页之前看的那个对话，点"退出"回到它。
+    var subagentPageReturnID: UUID?
+    /// 第 337 条：这几个主对话已经排了"看看有没有子代理汇报要交"（下一拍再看，同一拍里来几次只看一次）。
+    var subagentReportDeliveryScheduled: Set<UUID> = []
+    /// 排着队的询问卡（几个子代理同时要问时一张一张出，第 329 条；原来只有一张，后来的会把前一张当"没同意"收掉）。
+    /// 第 329 条：主 AI 审核时用户点了"这批同类都同意"：按派活那次（delegate_tasks 的调用 id）记哪几类不再审。
+    var subagentBatchApprovals: [String: Set<String>] = [:]
+    private var queuedToolPermissions: [(pending: PendingToolPermission, continuation: CheckedContinuation<ToolPermissionAnswer, Never>)] = []
     @Published var draftText = "" {
         didSet {
             guard draftText != oldValue, let selectedSessionID else { return }
@@ -213,11 +245,12 @@ final class ChatStore: ObservableObject {
     let persistence = PersistenceStore.shared
     let keychain = KeychainStore.shared
     var client = OpenAIClient()
-    private let memoryStore = MemoryStore()
-    private let modelContextBuilder = ModelContextBuilder()
+    let memoryStore = MemoryStore()
+    /// 第 329 条：问主 AI（`ChatStore+Subagents`）也要拼主对话的上下文，所以不是 private。
+    let modelContextBuilder = ModelContextBuilder()
     /// 用量环在后台算数要用（第 55 条），所以不是 private。
     let compactionEngine = CompactionEngine()
-    private let toolExecutor = ToolExecutor()
+    let toolExecutor = ToolExecutor()
     private let memoryPromptBuilder = MemoryPromptBuilder()
     var sendTasks: [UUID: Task<Void, Never>] = [:]
     var activeSendIDs: [UUID: UUID] = [:]
@@ -254,6 +287,10 @@ final class ChatStore: ObservableObject {
     var appIsInBackground = false
     /// 最近一次人在后台的时刻（进后台、从后台回来都记），回来 10 秒内收到的断开也算后台造成的。
     var lastInBackgroundAt: Date?
+    #if DEBUG
+    /// 第 330 条回归用：`persistConversations()`（给所有对话算校验值的那种存）调了几次。
+    var regressionFullSaveCount = 0
+    #endif
     let parameterProbeEngine = ParameterProbeEngine()
     var parameterProbeQueue: [ParameterProbeJob] = []
     var queuedParameterProbeKeys = Set<String>()
@@ -578,6 +615,8 @@ final class ChatStore: ObservableObject {
             uniquingKeysWith: { first, _ in first }
         )
         persistedSessionOrder = loadedSessions.map(\.id)
+        // 第 329 条：子代理的文件夹、界面状态；上次没跑完的算停了，超过 5 分钟没用的关掉（下面开 App 那次存盘一起存）。
+        restoreSubagentsOnLaunch()
         guard prepareLaunchSession(
             storedSelectedSessionID: persistence.loadSelectedSessionID(),
             fallbackConfiguration: fallbackConfiguration
@@ -1018,52 +1057,43 @@ final class ChatStore: ObservableObject {
 
     @discardableResult
     func createSession() -> Bool {
+        createSession { _ in }
+    }
+
+    /// 第 339 条（12-14 用户："每次我在一个对话内点击新建对话都得卡一下"）：新建只存新的这一个空对话、对话顺序和"当前是哪个"。
+    /// 原来走 `commitConversationSnapshot` → `persistConversations()`：所有对话（手机上 203 个）的校验值重算一遍，
+    /// 收藏、设置、参数表也重写，主线程上 0.2～0.43 秒（手机卡顿记录 12-12～12-14 有 10 次）。
+    /// 存不上照旧整个退回去（新对话拿掉、选中的换回原来那个）。
+    private func createSession(configure: (inout ChatSession) -> Void) -> Bool {
         guard isConversationDatabaseReady else { return false }
-        let inheritedConfiguration = currentConversationConfiguration
-        let session = ChatSession(
+        var session = ChatSession(
             conversationSettings: lastRequestSettingsForNewConversation
-                ?? ConversationSettings(configuration: inheritedConfiguration)
+                ?? ConversationSettings(configuration: currentConversationConfiguration)
         )
-        return commitConversationSnapshot(
-            [session] + sessions,
-            selectedSessionID: session.id
-        )
+        configure(&session)
+        let previousSessions = sessions
+        let previousSelectedSessionID = selectedSessionID
+        let previousPersistedSessionUpdatedAt = persistedSessionUpdatedAt
+        let previousPersistedSessionSignatures = persistedSessionSignatures
+        let previousPersistedSessionOrder = persistedSessionOrder
+        sessions.insert(session, at: 0)
+        selectedSessionID = session.id
+        guard persistSessions(ids: [session.id]), isSessionDurable(session.id),
+              persistence.saveSelectedSessionID(session.id) else {
+            rollbackConversationSnapshot(
+                sessions: previousSessions,
+                selectedSessionID: previousSelectedSessionID,
+                persistedSessionUpdatedAt: previousPersistedSessionUpdatedAt,
+                persistedSessionSignatures: previousPersistedSessionSignatures,
+                persistedSessionOrder: previousPersistedSessionOrder
+            )
+            return false
+        }
+        return true
     }
 
     func deleteSession(_ session: ChatSession) {
-        guard isConversationDatabaseReady else { return }
-        RichTextCacheCoordinator.removeSession(session.id)
-        if isSending(sessionID: session.id) {
-            cancelSend(sessionID: session.id)
-        }
-        if activeMemorySessionID == session.id {
-            memoryTask?.cancel()
-        }
-        cancelTitleGeneration(for: session.id)
-        let inheritedConfiguration = currentConversationConfiguration
-        sessions.removeAll { $0.id == session.id }
-        if sessions.isEmpty {
-            sessions = [
-                ChatSession(
-                    conversationSettings: lastRequestSettingsForNewConversation
-                        ?? ConversationSettings(configuration: inheritedConfiguration)
-                )
-            ]
-        }
-        if selectedSessionID == session.id {
-            selectedSessionID = sessions.first?.id
-        }
-        setComposerDraft("", for: session.id)
-        // 清理该会话的富文本缓存
-        MarkdownAttributedCache.shared.clearSession(session.id)
-        // 这个对话的小部件文件（截图、页面）一起删（第 52 条②）。
-        JSWidgetStore.shared.removeSession(session.id)
-        // 这个对话的浏览器页面也拆掉（第 52 条④）。
-        WebBrowserTool.shared.removeSession(session.id)
-        // 这个对话的文件夹一起删（第 81 条，用户："不可以显示已删除 直接去死"）。
-        let sessionID = session.id
-        Task { await ConversationFileStore.shared.removeFolder(sessionID: sessionID) }
-        persist()
+        deleteSessions([session.id])
     }
 
     /// 第 157 条（11-03 用户："左侧右滑会展示很多对话 这些对话长安可以上下移动顺序"）：左侧对话记录长按拖动排顺序。
@@ -1091,7 +1121,7 @@ final class ChatStore: ObservableObject {
     func commitSessionOrder() {
         guard isConversationDatabaseReady, sessionOrderNeedsCommit else { return }
         sessionOrderNeedsCommit = false
-        persistConversations()
+        persistSessions(ids: [])   // 第 342 条：只写顺序（`persistSessions` 顺序有变就写），不给所有对话算校验值
     }
 
     func renameSession(_ session: ChatSession, title: String) {
@@ -1108,7 +1138,7 @@ final class ChatStore: ObservableObject {
         sessions[index].pendingAutomaticTitle = nil
         sessions[index].firstResponseCompletedSuccessfully = false
         touchSession(&sessions[index])
-        persist()
+        persistChangedSession(id: session.id)   // 第 342 条：只存改名的这一个
     }
 
     /// 第 286 条（11-28 用户："两个只是名字不一样"）：收藏夹的做法照对话分组来（不再另外调 touchSession，存的时候照常记时间）。
@@ -1123,7 +1153,7 @@ final class ChatStore: ObservableObject {
         let folder = FavoriteFolder(name: trimmedName.isEmpty ? "新收藏夹" : trimmedName, isExpanded: true)
         favoriteFolders.append(folder)
         FavoriteFolder.userRemovedAllFavorites = false
-        persist()
+        persistFolders()
         return folder
     }
 
@@ -1133,7 +1163,7 @@ final class ChatStore: ObservableObject {
             return
         }
         favoriteFolders[index].name = trimmedName
-        persist()
+        persistFolders()
     }
 
     /// 删收藏夹不删对话：里面的对话取消收藏（在分组里的照旧在分组里，别的回到"其他对话"）。
@@ -1142,12 +1172,15 @@ final class ChatStore: ObservableObject {
             return
         }
         favoriteFolders.remove(at: index)
+        var released: [UUID] = []
         for sessionIndex in sessions.indices where sessions[sessionIndex].favoriteFolderID == folder.id {
             sessions[sessionIndex].favoriteFolderID = nil
+            released.append(sessions[sessionIndex].id)
         }
         // 删光了就记一笔，下次打开不再自己补一个"默认收藏夹"。
         FavoriteFolder.userRemovedAllFavorites = favoriteFolders.isEmpty
-        persist()
+        persistSessions(ids: released)   // 第 342 条：只存从里面拿出来的那几个对话 + 收藏夹清单
+        persistFolders()
     }
 
     func toggleFavoriteFolderExpansion(_ folder: FavoriteFolder) {
@@ -1157,10 +1190,8 @@ final class ChatStore: ObservableObject {
 
         favoriteFolders[index].isExpanded.toggle()
         // 第 286 条（11-29 收起动画要丝滑）：只改了展开没展开，只存收藏夹 / 分组那一份；原来 `persist()` 把所有对话、设置、模型能力都存一遍，
-        // 全挤在点下去那一下，收起动画开头被顶住。没读好库之前照旧不写（和 `persist()` 同一道门）。
-        if canPersistConversationState {
-            persistence.saveFavoriteFolders(storedFavoriteFolders)
-        }
+        // 全挤在点下去那一下，收起动画开头被顶住。
+        persistFolders()
     }
 
     func favoriteSessions(in folder: FavoriteFolder) -> [ChatSession] {
@@ -1221,7 +1252,8 @@ final class ChatStore: ObservableObject {
     /// 第 286 条（11-28 用户："都变成对话分组"）：收藏了的和放进分组的一样，不再在这里重复出现。
     var ungroupedSessions: [ChatSession] {
         let ids = existingFolderIDs
-        return sessions.filter { !isInExistingFolder($0, ids) }
+        // 第 329 条：子代理是藏起来的对话，不在侧边栏里。
+        return sessions.filter { !$0.isSubagent && !isInExistingFolder($0, ids) }
     }
 
     func sessions(inGroup group: FavoriteFolder) -> [ChatSession] {
@@ -1243,7 +1275,7 @@ final class ChatStore: ObservableObject {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let group = FavoriteFolder(name: trimmedName.isEmpty ? "新分组" : trimmedName, isExpanded: true, isConversationGroup: true)
         conversationGroups.append(group)
-        persist()
+        persistFolders()
         return group
     }
 
@@ -1253,7 +1285,7 @@ final class ChatStore: ObservableObject {
             return
         }
         conversationGroups[index].name = trimmedName
-        persist()
+        persistFolders()
     }
 
     /// 删分组不删对话：里面的对话回到"其他对话"。
@@ -1262,10 +1294,13 @@ final class ChatStore: ObservableObject {
             return
         }
         conversationGroups.remove(at: index)
+        var released: [UUID] = []
         for sessionIndex in sessions.indices where sessions[sessionIndex].conversationGroupID == group.id {
             sessions[sessionIndex].conversationGroupID = nil
+            released.append(sessions[sessionIndex].id)
         }
-        persist()
+        persistSessions(ids: released)   // 第 342 条：只存从里面拿出来的那几个对话 + 分组清单
+        persistFolders()
     }
 
     func toggleConversationGroupExpansion(_ group: FavoriteFolder) {
@@ -1273,24 +1308,20 @@ final class ChatStore: ObservableObject {
             return
         }
         conversationGroups[index].isExpanded.toggle()
-        // 第 286 条（11-29 收起动画要丝滑）：只改了展开没展开，只存收藏夹 / 分组那一份；原来 `persist()` 把所有对话、设置、模型能力都存一遍，
-        // 全挤在点下去那一下，收起动画开头被顶住。没读好库之前照旧不写（和 `persist()` 同一道门）。
-        if canPersistConversationState {
-            persistence.saveFavoriteFolders(storedFavoriteFolders)
-        }
+        persistFolders()   // 第 286 条：只改了展开没展开，只存这一份
     }
 
     /// 把这几个对话放进分组（nil = 移出分组，回到"其他对话"）。一个对话只在一个分组里，放进新的就离开旧的；列表里的先后不动。
     func setConversationGroup(_ groupID: UUID?, for sessionIDs: [UUID]) {
         guard isConversationDatabaseReady else { return }
         let ids = Set(sessionIDs)
-        var changed = false
+        var changed: [UUID] = []
         for index in sessions.indices where ids.contains(sessions[index].id) && sessions[index].conversationGroupID != groupID {
             sessions[index].conversationGroupID = groupID
-            changed = true
+            changed.append(sessions[index].id)
         }
-        if changed {
-            persist()
+        if !changed.isEmpty {
+            persistSessions(ids: changed)   // 第 342 条：只存放进去的这几个
         }
     }
 
@@ -1321,18 +1352,18 @@ final class ChatStore: ObservableObject {
             }
         }
         if let beforeID, moving.contains(beforeID) {
-            var changed = false
+            var changed: [UUID] = []
             for index in sessions.indices where moving.contains(sessions[index].id) {
                 var session = sessions[index]
                 place(&session)
                 if session.conversationGroupID != sessions[index].conversationGroupID
                     || session.favoriteFolderID != sessions[index].favoriteFolderID {
                     sessions[index] = session
-                    changed = true
+                    changed.append(session.id)
                 }
             }
-            if changed {
-                persist()
+            if !changed.isEmpty {
+                persistSessions(ids: changed)   // 第 342 条：只存换了地方的这几个
             }
             return
         }
@@ -1356,32 +1387,105 @@ final class ChatStore: ObservableObject {
         rest.insert(contentsOf: moved, at: insertAt)
         sessions = rest
         sessionOrderNeedsCommit = false
-        persist()
+        persistSessions(ids: moved.map(\.id))   // 第 342 条：只存拖的这几个，顺序跟着写
     }
 
     /// 第 275 条：分组上的"＋"：在这个分组里开一个新对话。第 286 条：收藏夹上的"＋"一样（新对话收藏进这个收藏夹）。
+    /// 第 339 条：分组、收藏夹建好就带上，一次存好（原来先整个存一遍、再放进去又整个存一遍）。
     @discardableResult
     func createSession(inFolder folderID: UUID) -> Bool {
-        guard let folder = folder(withID: folderID),
-              createSession(),
-              let index = sessions.firstIndex(where: { $0.id == selectedSessionID }) else {
-            return false
+        guard let folder = folder(withID: folderID) else { return false }
+        return createSession { session in
+            if folder.isConversationGroup {
+                session.conversationGroupID = folderID
+            } else {
+                session.favoriteFolderID = folderID
+            }
         }
-        if folder.isConversationGroup {
-            sessions[index].conversationGroupID = folderID
-        } else {
-            sessions[index].favoriteFolderID = folderID
-        }
-        persist()
-        return true
     }
 
     /// 第 277 条："选择"里一次删几个（一个一个走 `deleteSession`，停回答、清缓存、删文件夹都照旧）。
+    /// 删一个或几个对话。第 326 条（12-12 用户："就直接标记删除 别的别管了 管这么多干什么"）：只删这几个对话自己的东西。
+    /// 列表里马上去掉；数据库里的行和附件目录交给数据库自己的队列在后台删，主线程不等。原来每删一个就 `persist()` 一次，
+    /// 把所有对话都核对一遍、设置收藏夹也重存，多选删 6 个在模拟器上卡 1.3 秒（手机 1.4 秒）。
+    /// 顺带的只有两件：删到当前对话、换到别的对话时记一下"当前是哪个"（不然下次打开提示"上次选中的对话已不存在"）；
+    /// 全删光时自动建的那个空对话要存，照旧走 `persist()`（很少见，删除也在里面一起做）。
     func deleteSessions(_ sessionIDs: [UUID]) {
-        for id in sessionIDs {
-            if let session = sessions.first(where: { $0.id == id }) {
-                deleteSession(session)
+        guard isConversationDatabaseReady else { return }
+        var ids = Set(sessionIDs).intersection(sessions.map(\.id))
+        guard !ids.isEmpty else { return }
+        // 第 329 条：删对话连它派的子代理一起删（先停下还在干活的）；子代理的文件夹就是主对话的，不单独删。
+        let subagentIDs = Set(sessions.compactMap { session in
+            session.subagent.flatMap { ids.contains($0.parentSessionID) ? session.id : nil }
+        })
+        for parentID in ids {
+            stopSubagents(ofParent: parentID, reason: .parent)
+        }
+        ids.formUnion(subagentIDs)
+        SubagentHub.shared.remove(ids)
+        for id in subagentIDs {
+            cancelSubagentAutoClose(id)
+        }
+        for id in ids {
+            RichTextCacheCoordinator.removeSession(id)
+            if isSending(sessionID: id) {
+                cancelSend(sessionID: id)
             }
+            if activeMemorySessionID == id {
+                memoryTask?.cancel()
+            }
+            cancelTitleGeneration(for: id)
+        }
+        let inheritedConfiguration = currentConversationConfiguration
+        sessions.removeAll { ids.contains($0.id) }
+        let replacedAll = sessions.isEmpty
+        if replacedAll {
+            sessions = [
+                ChatSession(
+                    conversationSettings: lastRequestSettingsForNewConversation
+                        ?? ConversationSettings(configuration: inheritedConfiguration)
+                )
+            ]
+        }
+        if let selected = selectedSessionID, ids.contains(selected) {
+            selectedSessionID = sessions.first { !$0.isSubagent }?.id
+            if !replacedAll, let next = selectedSessionID, persistedSessionUpdatedAt[next] != nil {
+                persistence.saveSelectedSessionID(next)
+            }
+        }
+        for id in ids {
+            setComposerDraft("", for: id)
+            // 清理该会话的富文本缓存
+            MarkdownAttributedCache.shared.clearSession(id)
+            // 这个对话的小部件文件（截图、页面）一起删（第 52 条②）。
+            JSWidgetStore.shared.removeSession(id)
+            // 这个对话的浏览器页面也拆掉（第 52 条④）。
+            WebBrowserTool.shared.removeSession(id)
+            // 这个对话的文件夹一起删（第 81 条，用户："不可以显示已删除 直接去死"）。
+            if subagentIDs.contains(id) {
+                ConversationFiles.removeFolderAlias(id)
+            } else {
+                Task { await ConversationFileStore.shared.removeFolder(sessionID: id) }
+            }
+        }
+        if replacedAll {
+            persist()
+        } else {
+            deleteStoredSessions(ids)
+        }
+    }
+
+    /// 后台删库里的行（连附件目录）。删成了把记账里这几个去掉；没删成就留着，下次 `persist()` 发现它们不在列表里会再删一次。
+    private func deleteStoredSessions(_ ids: Set<UUID>) {
+        let persistence = persistence
+        Task { @MainActor [weak self] in
+            let result = await persistence.saveSessionOrderAsync(orderedSessionIDs: [], deletedSessionIDs: ids)
+            guard result.succeeded, let self else { return }
+            for id in ids {
+                self.persistedSessionUpdatedAt.removeValue(forKey: id)
+                self.persistedSessionSignatures.removeValue(forKey: id)
+            }
+            self.persistedSessionOrder.removeAll { ids.contains($0) }
         }
     }
 
@@ -1389,14 +1493,33 @@ final class ChatStore: ObservableObject {
     func setFavoriteFolder(_ folderID: UUID?, for sessionIDs: [UUID]) {
         guard isConversationDatabaseReady else { return }
         let ids = Set(sessionIDs)
-        var changed = false
+        var changed: [UUID] = []
         for index in sessions.indices where ids.contains(sessions[index].id) && sessions[index].favoriteFolderID != folderID {
             sessions[index].favoriteFolderID = folderID
-            changed = true
+            changed.append(sessions[index].id)
         }
-        if changed {
-            persist()
+        if !changed.isEmpty {
+            persistSessions(ids: changed)   // 第 342 条：只存收藏 / 取消收藏的这几个
         }
+    }
+
+    /// 第 329 条：给子代理发一条消息（主 AI 的任务说明、追问，或用户在它页面里插的话），不经过输入框。
+    func sendSubagentMessage(sessionID: UUID, text: String) -> Bool {
+        guard sessions.first(where: { $0.id == sessionID })?.isSubagent == true else { return false }
+        return send(ChatRequest(prompt: text), composerDraftSnapshot: nil, targetSessionID: sessionID)
+    }
+
+    /// 第 337 条：主 AI 闲着时，App 把子代理汇报当一条藏起来的消息发给它（聊天里只显示一行小字）。
+    func sendSubagentReport(parentID: UUID, text: String, note: SubagentReportNote) -> Bool {
+        guard sessions.first(where: { $0.id == parentID })?.isSubagent == false else { return false }
+        return send(ChatRequest(prompt: text), composerDraftSnapshot: nil, targetSessionID: parentID, subagentReport: note)
+    }
+
+    /// 第 329 条：进子代理页（不记成"上次打开的对话"，下次开 App 不会停在子代理上）。
+    func selectSubagentPage(_ id: UUID) {
+        guard sessions.contains(where: { $0.id == id && $0.isSubagent }) else { return }
+        StallRecorder.mark("打开子代理")
+        selectedSessionID = id
     }
 
     func selectSession(_ session: ChatSession) {
@@ -1409,6 +1532,8 @@ final class ChatStore: ObservableObject {
                                           messages: session.messages.count)
         selectedSessionID = session.id
         _ = persistence.saveSelectedSessionID(session.id)
+        // 第 337 条：之前没交成的子代理汇报（那时主 AI 忙、或者有中断卡片），打开这个对话时再看一次。
+        scheduleSubagentReportDelivery(parentID: session.id)
     }
 
     func clearSelectedSession() {
@@ -1418,6 +1543,8 @@ final class ChatStore: ObservableObject {
         }
         let sessionID = sessions[index].id
         RichTextCacheCoordinator.removeSession(sessionID)
+        // 第 337 条：清空对话时它派的子代理也停下（停止键不再连带停）；它们的结果不再交回。
+        stopSubagents(ofParent: sessionID, reason: .parent)
         if isSending(sessionID: sessionID) {
             cancelSend(sessionID: sessionID)
         }
@@ -1439,7 +1566,9 @@ final class ChatStore: ObservableObject {
         sessions[refreshedIndex].pendingAutomaticTitle = nil
         sessions[refreshedIndex].firstResponseCompletedSuccessfully = false
         touchSession(&sessions[refreshedIndex])
-        persist()
+        // 第 342 条：只存清空的这一个，连它派的子代理（上面停下、汇报作废的那几个）。
+        let children = sessions.compactMap { $0.subagent?.parentSessionID == sessionID ? $0.id : nil }
+        persistSessions(ids: [sessionID] + children)
     }
 
     // MARK: - Compaction and memory maintenance
@@ -1524,7 +1653,7 @@ final class ChatStore: ObservableObject {
         sessions[index].previousResponseID = nil
         touchSession(&sessions[index])
         compactionNotices[sessions[index].id] = CompactionNotice(text: "已清除压缩摘要", status: nil)
-        persist()
+        persistChangedSession(id: sessions[index].id)   // 第 342 条：只存这一个
     }
 
     func compactSelectedSession() {
@@ -1575,7 +1704,7 @@ final class ChatStore: ObservableObject {
                     sessions[writeIndex].storeCompactState(compactState)
                     sessions[writeIndex].previousResponseID = nil
                     touchSession(&sessions[writeIndex])
-                    persist()
+                    persistChangedSession(id: targetSessionID)   // 第 342 条：手动压缩只动这一个对话
 
                     if configuration.usesServerSideResponsesContext {
                         let anchorSession = sessions[writeIndex]
@@ -1605,7 +1734,7 @@ final class ChatStore: ObservableObject {
                                ) {
                                 sessions[anchorWriteIndex].responsesContextChain = validatedChain
                                 touchSession(&sessions[anchorWriteIndex])
-                                persist()
+                                persistChangedSession(id: targetSessionID)
                             }
                         } catch {
                             // 新链建不起来，下次请求从本地摘要重建；压缩本身成了。
@@ -1618,7 +1747,7 @@ final class ChatStore: ObservableObject {
                            let markIndex = sessions.firstIndex(where: { $0.id == targetSessionID }) {
                             sessions[markIndex].compactionMarks.insert(markedID)
                             touchSession(&sessions[markIndex])
-                            persist()
+                            persistChangedSession(id: targetSessionID)
                             compactionNotices.removeValue(forKey: targetSessionID)
                         } else {
                             compactionNotices[targetSessionID] = CompactionNotice(text: Self.compactionDoneText, status: .completed)
@@ -1641,6 +1770,8 @@ final class ChatStore: ObservableObject {
 
             compactingSessionIDs.remove(targetSessionID)
             compactionTasks[targetSessionID] = nil
+            // 第 337 条：压缩时到的子代理汇报，压完再交。
+            scheduleSubagentReportDelivery(parentID: targetSessionID)
         }
     }
 
@@ -1652,12 +1783,12 @@ final class ChatStore: ObservableObject {
 
     func updateContextCompactionMode(_ mode: ContextCompactionMode) {
         settings.contextCompactionMode = mode
-        persist()
+        persistAppSettings()
     }
 
     func updatePersistentMemoryMode(_ mode: PersistentMemoryMode) {
         settings.persistentMemoryMode = mode
-        persist()
+        persistAppSettings()
     }
 
     /// 设置里长期记忆的开关（第 69 条：合成开 / 关）。
@@ -1677,7 +1808,7 @@ final class ChatStore: ObservableObject {
 
     func updateAutoRetryCount(_ count: Int) {
         settings.autoRetryCount = min(max(count, 0), 5)
-        persist()
+        persistAppSettings()
     }
 
     func reloadPersistentMemories() {
@@ -1918,7 +2049,7 @@ final class ChatStore: ObservableObject {
 
         sessions[sessionIndex].messages.append(message)
         touchSession(&sessions[sessionIndex], at: now)
-        persist()
+        persistChangedSession(id: sessionID)   // 第 342 条：记忆整理那一行只在这个对话里
 
         return MemoryMaintenanceProcessIndicator(
             sessionID: sessionID,
@@ -1951,7 +2082,7 @@ final class ChatStore: ObservableObject {
         message.saveCurrentAssistantVariant()
         sessions[sessionIndex].messages[messageIndex] = message
         touchSession(&sessions[sessionIndex], at: now)
-        persist()
+        persistChangedSession(id: indicator.sessionID)
     }
 
     private func memoryReviewTranscript(for session: ChatSession) -> String {
@@ -1960,6 +2091,8 @@ final class ChatStore: ObservableObject {
                 ($0.role == .user || $0.role == .assistant)
                     && !$0.isStreaming
                     && $0.errorDescription == nil
+                    // 第 337 条：App 自动交的子代理汇报不是用户说的话，不拿来记长期记忆。
+                    && $0.subagentReport?.isReportOnly != true
                     && (!$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.attachments.isEmpty)
             }
             .suffix(20)
@@ -1989,6 +2122,12 @@ final class ChatStore: ObservableObject {
 
     func sendDraft() {
         guard isConversationDatabaseReady, !isCompacting else { return }
+        // 第 329 条：子代理页的输入框只用来插话（由它自己那一轮接着发），不直接发一条新消息。
+        if selectedSession?.isSubagent == true {
+            _ = steerSelectedSubagent()
+            return
+        }
+        StallRecorder.mark("发送")
         let draftSnapshot = ComposerDraftSnapshot(
             sessionID: selectedSessionID,
             text: draftText,
@@ -2469,7 +2608,7 @@ final class ChatStore: ObservableObject {
         }
         sessions[index].attachmentLimitReminderOff = true
         touchSession(&sessions[index])
-        persist()
+        persistChangedSession(id: sessions[index].id)   // 第 342 条：只存这一个
     }
 
     private func detectedImageMIMEType(in data: Data) -> String? {
@@ -2959,7 +3098,7 @@ final class ChatStore: ObservableObject {
         }
 
         var request = transmissionRequest(
-            for: ChatRequest(prompt: userMessage.text, attachments: userMessage.attachments),
+            for: ChatRequest(prompt: ModelHistoryMessagePolicy.modelPrompt(userMessage), attachments: userMessage.attachments),
             configuration: configuration
         )
         request.prompt = ChatSession.appendingImageReferences(
@@ -3018,7 +3157,8 @@ final class ChatStore: ObservableObject {
             retrievalEnabled: sessionSnapshot.activeCompactState != nil,
             toolHistoryEnabled: toolHistoryEnabled,
             readImageEnabled: readImageEnabled,
-            canSendPDFDerivedImages: canTransmitPDFDerivedImages(for: configuration)
+            canSendPDFDerivedImages: canTransmitPDFDerivedImages(for: configuration),
+            sshConfigured: sshConfigured
         )
         if let checkpointChain = checkpoint.responsesContextChain,
            let expectedSource = ResponsesContextSource.make(
@@ -3130,6 +3270,9 @@ final class ChatStore: ObservableObject {
         var shouldStopToolBatch = shouldRetryRemainingTools
             && toolResultsRequireCorrection(checkpoint.completedResults)
 
+        // 第 334 条：重试剩下那几条也算一捆（见 `setToolBatchRunning`）。
+        setToolBatchRunning(true, id: checkpoint.assistantID)
+        defer { setToolBatchRunning(false, id: checkpoint.assistantID) }
         for (callIndex, toolCall) in checkpoint.toolCalls.enumerated()
             .dropFirst(checkpoint.nextIndex) {
             try checkSendCancellation(sendID)
@@ -3198,18 +3341,11 @@ final class ChatStore: ObservableObject {
                 ) {
                     prepareBrowserCall(toolCall, sessionID: liveSession.id, assistantID: checkpoint.assistantID, allowedToolNames: allowedToolNames)
                     // 询问卡上点"其他"写的话附到结果里（浏览器危险动作、数字地址那些询问在工具里面问）。
-                    rawResult = attachingUserNote(await toolExecutor.execute(
+                    rawResult = attachingUserNote(await executeToolCall(
                         toolCall,
                         session: liveSession,
                         allowedToolNames: allowedToolNames,
-                        memoryNotes: toolCall.name == ToolDefinition.retrieveToolHistory.name
-                            ? memoryChangeNotes(for: liveSession)
-                            : [:],
-                        otherSessions: ToolDefinition.conversationSearchToolNames.contains(toolCall.name)
-                            || ToolDefinition.fileToolNames.contains(toolCall.name) ? sessions : [],
-                        otherFoldersAllowed: settings.allConversationFilesAccessible,
-                        canSeeToolImages: canSeeToolImages(configuration),
-                        fullToolOutput: Self.fullToolOutputLookup
+                        configuration: configuration
                     ))
                 } else {
                     rawResult = permissionDeniedResult(toolCall)
@@ -3623,7 +3759,7 @@ final class ChatStore: ObservableObject {
         invalidateModelContextState(for: &session)
         touchSession(&session)
         sessions[location.sessionIndex] = session
-        persist()
+        persistChangedSession(id: session.id)   // 第 342 条：改消息只动这一个对话
     }
 
     /// 第 305 条（12-01 用户："从用户侧重拾就在用户侧显示a/b 同理ai侧也一样"、"记得兼容旧的数据"）：你那条下面的重试。
@@ -3685,7 +3821,7 @@ final class ChatStore: ObservableObject {
             return
         }
         sessions[index] = original
-        persist()
+        persistChangedSession(id: sessionID)   // 第 342 条：退回原样也只存这一个
     }
 
     /// 你那条消息存一个新版本（文字 `text`），后面接着的（回答、再往后聊的）收进旧版本、从对话里拿掉。
@@ -3895,6 +4031,8 @@ final class ChatStore: ObservableObject {
         // 第 183 条（11-14 用户："没有正常结束 包括手动暂停 不要突然出现svg"）：只有正常写完的回答放出来；停下、中断、出错的不放。
         JSWidgetStore.shared.answerDidFinish(sessionID: sessionID,
                                              finishedCallIDs: finishedWidgetCallIDs(sessionID: sessionID, assistantID: finishedAssistantID))
+        // 第 337 条：主 AI 这一轮答完了，攒着的子代理汇报这时交（用户定：正在回答时等它答完再交）。
+        scheduleSubagentReportDelivery(parentID: sessionID)
     }
 
     /// 第 183 条：这条回答正常写完（不在写、没出错）时，它调过的 run_javascript（按回答里显示的那几步，和聊天里出卡片用的同一份）；
@@ -3923,6 +4061,10 @@ final class ChatStore: ObservableObject {
     /// 第 146 条（11-02 用户"可以全都停下"）：探测模型功能、获取模型列表这些没挂在上面几样里的，靠把正在跑的请求全部取消、排队的探测作废；
     /// 之后再要发的过 `ProviderNetwork` 那道门、不发。浏览器打开的网页也关掉。
     func stopAllRequestsForPrivacyWithdrawal() {
+        // 第 337 条：停止键不再连带停子代理，这里先把所有子代理（含排着的）停下，再停各对话。
+        for parentID in Set(sessions.compactMap { $0.subagent?.parentSessionID }) {
+            stopSubagents(ofParent: parentID, reason: .parent)
+        }
         for sessionID in Array(activeSendIDs.keys) {
             cancelSend(sessionID: sessionID)
         }
@@ -3940,17 +4082,19 @@ final class ChatStore: ObservableObject {
             tasks.forEach { $0.cancel() }
         }
         WebBrowserTool.shared.tearDown()
+        // 第 335 条：SSH 连接也断开（隐私政策第十一部分）。
+        SSHRuntime.shared.closeAll()
     }
 
-    private func cancelSend(sessionID: UUID) {
+    func cancelSend(sessionID: UUID) {
+        // 第 337 条（12-14 用户："停止案件不停下子代理"）：原来（第 329 条）主对话停了子代理一起停；现在派完主 AI 不等，
+        // 停止只停主 AI，子代理在右上角单个停、一键全停，或者让主 AI 停。删对话、清空、撤回同意另外停子代理。
         guard let sendID = activeSendIDs[sessionID] else {
             return
         }
         let assistantMessageID = activeSendAssistantMessageIDs[sessionID]
         // 正在等用户同意用工具：按"没同意"收掉弹框，循环随后在 checkSendCancellation 处停下。
-        if pendingToolPermission?.sessionID == sessionID {
-            resolvePendingToolPermission(allowed: false)
-        }
+        denyToolPermissions(forSession: sessionID)
         if pendingUserQuestions?.sessionID == sessionID {
             resolvePendingUserQuestions(nil)
         }
@@ -4076,10 +4220,14 @@ final class ChatStore: ObservableObject {
 
     private func send(
         _ request: ChatRequest,
-        composerDraftSnapshot: ComposerDraftSnapshot
+        composerDraftSnapshot: ComposerDraftSnapshot?,
+        targetSessionID: UUID? = nil,
+        subagentReport: SubagentReportNote? = nil
     ) -> Bool {
         guard isConversationDatabaseReady else { return false }
-        guard let index = selectedSessionBindingIndex else {
+        // 第 329 条：子代理那一轮由主 AI（或用户在子代理页插话）发，指定发给哪个对话，不看当前选中的。
+        let targetIndex = targetSessionID.flatMap { id in sessions.firstIndex { $0.id == id } }
+        guard let index = targetSessionID == nil ? selectedSessionBindingIndex : targetIndex else {
             return false
         }
         guard !isSendingOrCompacting(sessionID: sessions[index].id) else {
@@ -4089,7 +4237,17 @@ final class ChatStore: ObservableObject {
         let shouldStartAutomaticTitle = shouldStartAutomaticTitleGeneration(
             in: sessions[index]
         )
-        let userMessage = ChatMessage(role: .user, text: request.prompt, attachments: request.attachments)
+        var userMessage = ChatMessage(role: .user, text: request.prompt, attachments: request.attachments)
+        // 第 337 条：主对话里还有没交给主 AI 的子代理结果（用户停的、App 关掉时停的，或者没赶上单独交的），
+        // 跟着这句话一起交：存在这条消息上，给模型时放在前面，界面不显示。App 自动发的汇报自己带着。
+        var request = request
+        let reportNote = subagentReport ?? (sessions[index].isSubagent ? nil : pendingSubagentAppendixNote(parentID: sessions[index].id))
+        if let reportNote {
+            userMessage.subagentReport = reportNote
+            if let appendix = reportNote.appendix {
+                request.prompt = appendix + "\n\n" + request.prompt
+            }
+        }
         let configuration = effectiveConfiguration(for: sessions[index]).providerCompatibleConfiguration
         guard !configuration.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             attachmentErrorMessage = "请先在设置里填写模型名称，或通过“获取模型”添加可用模型。"
@@ -4136,6 +4294,9 @@ final class ChatStore: ObservableObject {
         // 第 81 条①：开着 Agent 时，发出去的附件原文件存一份进这个对话的文件夹（第 83 条起文件已经在里面，这里只剩图片；压过的图存原图）。
         if session.conversationSettings?.advancedToolsEnabled == true {
             saveAttachmentsToConversationFolder(userMessage.attachments, originals: pendingImageOriginals, sessionID: session.id)
+        }
+        if let reportNote {
+            markSubagentReportsDelivered(reportNote.items)
         }
 
         startSend(
@@ -4316,7 +4477,7 @@ final class ChatStore: ObservableObject {
         ) else {
             return
         }
-        let request = ChatRequest(prompt: userMessage.text, attachments: userMessage.attachments)
+        let request = ChatRequest(prompt: ModelHistoryMessagePolicy.modelPrompt(userMessage), attachments: userMessage.attachments)
         var sessionSnapshot = sessions[location.sessionIndex]
         sessionSnapshot.messages = Array(sessions[location.sessionIndex].messages.prefix(upTo: userIndex))
         normalizeContextStateForSnapshot(&sessionSnapshot)
@@ -4399,7 +4560,7 @@ final class ChatStore: ObservableObject {
         pendingMemoryUndo = nil
         if dontAskAgain {
             settings.asksBeforeUndoingMemory = false
-            persist()
+            persistAppSettings()
         }
         guard canStartRegeneration(assistantID: pending.assistantID) else { return }
         if let plan = memoryUndoPlan(for: pending.assistantID, fromRound: pending.round) {
@@ -4422,25 +4583,25 @@ final class ChatStore: ObservableObject {
 
     func updateToolPermission(_ level: ToolPermissionLevel, for group: AdvancedTools.PermissionGroup) {
         settings.setPermissionLevel(level, for: group)
-        persist()
+        persistAppSettings()
     }
 
     /// 第 255 条：设置 → Agent 模式最上面的"完全权限"（打开前在说明页等 5 秒确认；关掉直接关，各组回到原来的设置）。
     func setFullAgentPermission(_ enabled: Bool) {
         settings.fullAgentPermission = enabled
-        persist()
+        persistAppSettings()
     }
 
     /// 设置 → 浏览器：AI 搜索用哪家（第 186 条）。
     func updateBrowserSearchEngine(_ engine: BrowserSearchEngine) {
         settings.browserSearchEngine = engine
-        persist()
+        persistAppSettings()
     }
 
     /// 设置页：把某一类危险动作改回询问（或再次跳过）。
     func updateBrowserSkippedCategory(_ category: BrowserActionCategory, skipped: Bool) {
         if skipped { settings.browserSkippedAskCategories.insert(category) } else { settings.browserSkippedAskCategories.remove(category) }
-        persist()
+        persistAppSettings()
     }
 
     /// 用户在弹框里点了"允许"或"不允许"（也用于点停止时按"没同意"收掉）；"允许，这一类以后不再问"带 skipFuture。
@@ -4454,10 +4615,11 @@ final class ChatStore: ObservableObject {
         pendingToolPermissionContinuation = nil
         continuation?.resume(returning: ToolPermissionAnswer(allowed: allowed, skipFuture: allowed && skipFuture,
                                                              everywhere: allowed && everywhere))
+        showNextQueuedToolPermission()
     }
 
     /// 用户在询问卡上点"其他"写了话：附到这次工具结果里（user_said），模型按它调整。没写就原样返回。
-    private func attachingUserNote(_ result: ToolResult) -> ToolResult {
+    func attachingUserNote(_ result: ToolResult) -> ToolResult {
         guard let note = userAskNotes.removeValue(forKey: result.toolCallID) else { return result }
         func adding(_ content: String) -> String {
             var object = decodedToolResult(content) ?? ["ok": false]
@@ -4482,21 +4644,75 @@ final class ChatStore: ObservableObject {
     }
 
     /// 弹一个框、等用户：工具权限和浏览器的问询共用。点停止时 cancelSend 按"没同意"收掉；任务被取消也按"没同意"。
-    private func askUser(_ pending: PendingToolPermission) async -> ToolPermissionAnswer {
-        if pendingToolPermissionContinuation != nil {
-            // 工具是串行执行的，不该有上一个还在等；真有就按"没同意"收掉，不让它悬着。
-            resolvePendingToolPermission(allowed: false)
+    /// 第 329 条：几个子代理（或几个对话）同时要问时排队，一张答完出下一张；子代理的卡片写上是哪个子代理问的。
+    func askUser(_ pending: PendingToolPermission) async -> ToolPermissionAnswer {
+        var pending = pending
+        if let info = sessions.first(where: { $0.id == pending.sessionID })?.subagent {
+            pending.subagentTitle = info.title
         }
-        pendingToolPermission = pending
-        // 第 62 条：问卡出来时浏览器小窗缩到标题栏，别挡着上面那一行（和接手卡片一样）。
-        BrowserLiveWindow.shared.shrinkForTakeover(sessionID: pending.sessionID)
+        let id = pending.id
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<ToolPermissionAnswer, Never>) in
-                pendingToolPermissionContinuation = continuation
+                if pendingToolPermissionContinuation == nil {
+                    presentToolPermission(pending, continuation: continuation)
+                } else {
+                    queuedToolPermissions.append((pending, continuation))
+                }
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.resolvePendingToolPermission(allowed: false) }
+            Task { @MainActor [weak self] in self?.cancelToolPermission(id: id) }
         }
+    }
+
+    private func presentToolPermission(
+        _ pending: PendingToolPermission,
+        continuation: CheckedContinuation<ToolPermissionAnswer, Never>
+    ) {
+        pendingToolPermission = pending
+        pendingToolPermissionContinuation = continuation
+        // 第 62 条：问卡出来时浏览器小窗缩到标题栏，别挡着上面那一行（和接手卡片一样）。
+        BrowserLiveWindow.shared.shrinkForTakeover(sessionID: pending.sessionID)
+    }
+
+    private func showNextQueuedToolPermission() {
+        guard pendingToolPermissionContinuation == nil, !queuedToolPermissions.isEmpty else { return }
+        let next = queuedToolPermissions.removeFirst()
+        presentToolPermission(next.pending, continuation: next.continuation)
+    }
+
+    private func cancelToolPermission(id: UUID) {
+        if pendingToolPermission?.id == id {
+            resolvePendingToolPermission(allowed: false)
+        } else if let index = queuedToolPermissions.firstIndex(where: { $0.pending.id == id }) {
+            let item = queuedToolPermissions.remove(at: index)
+            item.continuation.resume(returning: ToolPermissionAnswer(allowed: false, skipFuture: false, everywhere: false))
+        }
+    }
+
+    /// 停一个对话时，它排着的、正显示的询问都按"没同意"收掉。
+    private func denyToolPermissions(forSession sessionID: UUID) {
+        let queued = queuedToolPermissions.filter { $0.pending.sessionID == sessionID }
+        queuedToolPermissions.removeAll { $0.pending.sessionID == sessionID }
+        for item in queued {
+            item.continuation.resume(returning: ToolPermissionAnswer(allowed: false, skipFuture: false, everywhere: false))
+        }
+        if pendingToolPermission?.sessionID == sessionID {
+            resolvePendingToolPermission(allowed: false)
+        }
+    }
+
+    /// 第 329 条：询问卡、问题卡在哪个聊天页上显示：就是这个对话，或者它是正在看的这个对话派的子代理、
+    /// 或者正在看的是这个对话派的子代理（主 AI 替子代理问用户的卡片，在子代理页里也看得到）。
+    func showsPendingCard(forSessionID sessionID: UUID) -> Bool {
+        guard let selectedSessionID else { return false }
+        if sessionID == selectedSessionID { return true }
+        if let parent = sessions.first(where: { $0.id == sessionID })?.subagent?.parentSessionID, parent == selectedSessionID {
+            return true
+        }
+        if let parent = selectedSession?.subagent?.parentSessionID, parent == sessionID {
+            return true
+        }
+        return false
     }
 
     /// 浏览器要执行前，把这次调用的上下文交给它：哪个对话、哪一行、模型支不支持图（截图工具在不在本轮工具里）。
@@ -4553,6 +4769,14 @@ final class ChatStore: ObservableObject {
               // 第 144 条：要看所有对话的文件夹、设置却没开时，只会给这个对话自己的清单（本来就不问），不弹框。
               !(toolCall.name == ToolDefinition.listFiles.name && !settings.allConversationFilesAccessible) else {
             return true
+        }
+        // 第 344 条：SSH 高危命令。主 AI 的单独问一张"高危命令"卡：开了完全权限也问，SSH 设成"询问"时也只出这一张、不再叠普通那张；
+        // 点过"一直允许"、这个对话点过"本次对话允许"的照普通规则。子代理的不在这里问，每条交给主 AI 审（`subagentReviewGate`）。
+        if group == .ssh, let reason = AdvancedTools.sshHighRiskReason(for: toolCall) {
+            if sessions.first(where: { $0.id == sessionID })?.isSubagent == true { return true }
+            if !settings.sshHighRiskAlwaysAllowed, !conversationAllowedSSHHighRisk.contains(sessionID) {
+                return try await askSSHHighRisk(toolCall, reason: reason, sessionID: sessionID, assistantID: assistantID, sendID: sendID)
+            }
         }
         // 10-22 下午用户定：这次对话用过局域网沙箱之后，互联网网页上的询问都加一行醒目提示；下一次开互联网网页先再问一次
         // （就算权限是"始终"或点过"始终允许"），用户这次再点"始终允许"才不再问。
@@ -4619,6 +4843,114 @@ final class ChatStore: ObservableObject {
         return answer.allowed
     }
 
+    /// 第 344 条：问主 AI 的高危命令。卡片上标"高危：哪一类"、命令全文；"本次对话允许"记在内存里，"一直允许"改设置（SSH 页能改回）。
+    private func askSSHHighRisk(
+        _ toolCall: ToolCall,
+        reason: String,
+        sessionID: UUID,
+        assistantID: UUID?,
+        sendID: UUID?
+    ) async throws -> Bool {
+        if let assistantID {
+            setToolProcessSegmentText(id: assistantID, toolCallID: toolCall.id, text: "等你同意：高危命令……")
+        }
+        let object = (try? JSONSerialization.jsonObject(with: Data(toolCall.argumentsJSON.utf8))) as? [String: Any]
+        let server = ((object?["server"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let command = String(((object?["command"] as? String) ?? "").prefix(20_000))
+        let explanation = toolCall.normalizedStringArgument(named: "user_message", limit: 120) ?? ""
+        let answer = await askUser(PendingToolPermission(
+            id: UUID(),
+            sessionID: sessionID,
+            toolCallID: toolCall.id,
+            toolName: toolCall.name,
+            kind: .sshHighRisk,
+            title: AdvancedTools.askTitle(for: toolCall, sessionID: sessionID),
+            message: AdvancedTools.sshHighRiskCardNote,
+            warning: "高危：\(reason)",
+            question: server.isEmpty ? "要让 AI 运行这条高危命令吗？" : "要让 AI 在“\(String(server.prefix(40)))”上运行这条高危命令吗？",
+            detail: command,
+            aiMessage: explanation,
+            aiPurpose: toolCall.normalizedStringArgument(named: "purpose", limit: 60) ?? "",
+            detailItems: AdvancedTools.askDetailItems(for: toolCall, sessionID: sessionID)
+        ))
+        if let sendID {
+            try checkSendCancellation(sendID)
+        }
+        if answer.allowed, answer.skipFuture {
+            conversationAllowedSSHHighRisk.insert(sessionID)
+        }
+        if answer.allowed, answer.everywhere {
+            setSSHHighRiskAlwaysAllowed(true)
+        }
+        if answer.allowed, let assistantID {
+            setToolProcessSegmentText(id: assistantID, toolCallID: toolCall.id, text: runningToolProcessText(toolCall: toolCall))
+        }
+        return answer.allowed
+    }
+
+    /// 第 344 条：按普通规则，这个对话跑 SSH 命令要不要先问用户（"询问"、没点过"本次对话允许"；开了完全权限不问）。
+    /// 子代理的高危命令主 AI 同意以后，要问的照样再问用户一次。
+    func asksBeforeSSH(sessionID: UUID) -> Bool {
+        settings.asksBeforeUsing(.ssh) && conversationAllowedToolGroups[sessionID]?.contains(.ssh) != true
+    }
+
+    /// 第 344 条：SSH 高危命令"一直允许"开关（询问卡上点"一直允许"、SSH 设置页）。
+    func setSSHHighRiskAlwaysAllowed(_ allowed: Bool) {
+        guard settings.sshHighRiskAlwaysAllowed != allowed else { return }
+        settings.sshHighRiskAlwaysAllowed = allowed
+        persistAppSettings()
+    }
+
+    #if DEBUG
+    /// 回归用：走一遍工具权限（含第 344 条高危命令那张卡），不执行工具。
+    func regressionToolPermissionGranted(_ toolCall: ToolCall, sessionID: UUID) async -> Bool {
+        (try? await toolPermissionGranted(for: toolCall, sessionID: sessionID, assistantID: nil, sendID: nil,
+                                          allowedToolNames: [toolCall.name])) ?? false
+    }
+    #endif
+
+    /// 执行一次工具（正常循环、中断后重试两处共用）：派子代理、问主 AI 这几个由商店自己做（第 329 条），其余交给 `ToolExecutor`。
+    /// 搜旧对话、文件工具看的"别的对话"不含子代理（藏起来的，文件夹也是主对话的）；查工具记录带上这个对话派的子代理（`subagent` 参数）。
+    private func executeToolCall(
+        _ toolCall: ToolCall,
+        session: ChatSession,
+        allowedToolNames: Set<String>,
+        configuration: APIConfiguration
+    ) async -> ToolResult {
+        if let handled = await executeStoreHandledTool(toolCall, session: session, allowedToolNames: allowedToolNames) {
+            return handled
+        }
+        // 第 329 条：子代理删整个文件夹、开来路不明的链接，先给主 AI 审。
+        if session.isSubagent, let blocked = await subagentReviewGate(toolCall, session: session) {
+            return blocked
+        }
+        // 第 329 条（SSH）：要问用户指纹、改设置，在商店里做。
+        if let ssh = await executeSSHTool(toolCall, session: session, allowedToolNames: allowedToolNames) {
+            return ssh
+        }
+        let otherSessions: [ChatSession]
+        if ToolDefinition.conversationSearchToolNames.contains(toolCall.name)
+            || ToolDefinition.fileToolNames.contains(toolCall.name) {
+            otherSessions = visibleSessions
+        } else if toolCall.name == ToolDefinition.retrieveToolHistory.name {
+            otherSessions = subagentSessions(ofParent: session.id)
+        } else {
+            otherSessions = []
+        }
+        return await toolExecutor.execute(
+            toolCall,
+            session: session,
+            allowedToolNames: allowedToolNames,
+            memoryNotes: toolCall.name == ToolDefinition.retrieveToolHistory.name
+                ? memoryChangeNotes(for: session)
+                : [:],
+            otherSessions: otherSessions,
+            otherFoldersAllowed: settings.allConversationFilesAccessible,
+            canSeeToolImages: canSeeToolImages(configuration),
+            fullToolOutput: Self.fullToolOutputLookup
+        )
+    }
+
     private func permissionDeniedResult(_ toolCall: ToolCall) -> ToolResult {
         attachingUserNote(toolPersistenceFailureResult(
             toolCall,
@@ -4629,6 +4961,33 @@ final class ChatStore: ObservableObject {
     }
 
     /// 改正在运行的那一行状态条的文字（等用户同意、拿到同意后换回"正在……"）。
+    /// 第 329 条：子代理页里记一步（主 AI 审核的结果），插在这次工具调用那一行前面；找不到那一行就放在最后。
+    func noteSubagentStep(sessionID: UUID, toolCallID: String?, text: String) {
+        guard let sessionIndex = sessions.firstIndex(where: { $0.id == sessionID }),
+              let messageIndex = sessions[sessionIndex].messages.lastIndex(where: { $0.role == .assistant }) else { return }
+        var session = sessions[sessionIndex]
+        var message = session.messages[messageIndex]
+        let toolIndex = toolCallID.flatMap { id in
+            message.processSegments.lastIndex { $0.kind == .toolActivity && $0.toolCallID == id }
+        }
+        let anchor = toolIndex.map { message.processSegments[$0] } ?? message.processSegments.last
+        let segment = AssistantProcessSegment(
+            kind: .explanation,
+            text: text,
+            toolCallID: toolCallID,
+            toolName: anchor?.toolName,
+            createdAt: Date(),
+            reasoningBoundary: anchor?.reasoningBoundary,
+            batchIndex: anchor?.batchIndex
+        )
+        message.processSegments.insert(segment, at: toolIndex ?? message.processSegments.endIndex)
+        message.markContentChanged()
+        message.saveCurrentAssistantVariant()
+        session.messages[messageIndex] = message
+        touchSession(&session)
+        sessions[sessionIndex] = session
+    }
+
     private func setToolProcessSegmentText(id: UUID, toolCallID: String, text: String) {
         guard let location = messageLocation(id: id) else { return }
         var session = sessions[location.sessionIndex]
@@ -4646,38 +5005,38 @@ final class ChatStore: ObservableObject {
 
     func updateAsksBeforeUndoingMemory(_ asks: Bool) {
         settings.asksBeforeUndoingMemory = asks
-        persist()
+        persistAppSettings()
     }
 
     func updateUndoesMemoryOnRetry(_ undoes: Bool) {
         settings.undoesMemoryOnRetry = undoes
-        persist()
+        persistAppSettings()
     }
 
     func updateExplicitPromptCacheEnabled(_ enabled: Bool) {
         settings.explicitPromptCacheEnabled = enabled
-        persist()
+        persistAppSettings()
     }
 
     func updateLinkOpenMode(_ mode: LinkOpenMode) {
         settings.linkOpenMode = mode
-        persist()
+        persistAppSettings()
     }
 
     /// 第 111 条：高级设置里参数、图片、联网三类的探测方式。以前探测到的结果留着，切回"自动探测"接着用。
     func updateParameterProbeMode(_ mode: CapabilityProbeMode) {
         settings.parameterProbeMode = mode
-        persist()
+        persistAppSettings()
     }
 
     func updateImageInputProbeMode(_ mode: CapabilityProbeMode) {
         settings.imageInputProbeMode = mode
-        persist()
+        persistAppSettings()
     }
 
     func updateWebSearchProbeMode(_ mode: CapabilityProbeMode) {
         settings.webSearchProbeMode = mode
-        persist()
+        persistAppSettings()
     }
 
     /// 附件原文件放进对话文件夹（第 81 条①）：PDF 里取出的图不放；图有原图（`originals`，第 83 条）存原图，
@@ -4707,7 +5066,13 @@ final class ChatStore: ObservableObject {
     /// 高级设置"所有对话可读可编辑"（第 81 条⑦）。
     func updateAllConversationFilesAccessible(_ isOn: Bool) {
         settings.allConversationFilesAccessible = isOn
-        persist()
+        persistAppSettings()
+    }
+
+    /// 第 329 条：设置 → Agent 模式 → 子代理。
+    func updateSubagentModelPolicy(_ policy: SubagentModelPolicy) {
+        settings.subagentModelPolicy = policy
+        persistAppSettings()
     }
 
     /// 和 `retryAssistantMessage` 开头的几道门一致：重新回答明摆着开不了头时，不先撤销记忆。
@@ -5145,7 +5510,7 @@ final class ChatStore: ObservableObject {
         sessionSnapshot.messages = Array(sessions[location.sessionIndex].messages.prefix(upTo: userIndex))
         normalizeContextStateForSnapshot(&sessionSnapshot)
         let transmissionRequest = transmissionRequest(
-            for: ChatRequest(prompt: userMessage.text, attachments: userMessage.attachments),
+            for: ChatRequest(prompt: ModelHistoryMessagePolicy.modelPrompt(userMessage), attachments: userMessage.attachments),
             configuration: configuration
         )
 
@@ -5330,7 +5695,7 @@ final class ChatStore: ObservableObject {
         ) else {
             return
         }
-        let request = ChatRequest(prompt: userMessage.text, attachments: userMessage.attachments)
+        let request = ChatRequest(prompt: ModelHistoryMessagePolicy.modelPrompt(userMessage), attachments: userMessage.attachments)
         var sessionSnapshot = sessions[location.sessionIndex]
         sessionSnapshot.messages = Array(sessions[location.sessionIndex].messages.prefix(upTo: location.messageIndex))
         normalizeContextStateForSnapshot(&sessionSnapshot)
@@ -5875,7 +6240,8 @@ final class ChatStore: ObservableObject {
                     retrievalEnabled: retrievalEnabled,
                     toolHistoryEnabled: effectiveToolHistoryEnabled,
                     readImageEnabled: readImageEnabled,
-                    canSendPDFDerivedImages: canSendPDFDerivedImages
+                    canSendPDFDerivedImages: canSendPDFDerivedImages,
+                    sshConfigured: sshConfigured
                 )
                 // 第 152 条：不带工具的备用那份只在工具循环用不了时才用，用到再做（`sendWithMemoryTools` 的
                 // `fallbackModelContext`）；原来每次发送都先做好，等于把整份上下文多重建一遍。按这一刻的值做，内容和原来一样。
@@ -6713,6 +7079,9 @@ final class ChatStore: ObservableObject {
             // Planning is an all-or-nothing execution gate. If even one intent
             // row is missing, no call in this batch may produce a side effect.
             var shouldStopToolBatch = !unplannedToolCallIDs.isEmpty
+            // 第 334 条：这一批从第一条开始到最后一条做完算一捆。正常跑完在循环后面马上收；中途出错、被停（throw）由 defer 收。
+            setToolBatchRunning(true, id: assistantID)
+            defer { setToolBatchRunning(false, id: assistantID) }
             for (callIndex, toolCall) in result.toolCalls.enumerated() {
                 loopSessionSnapshot = try refreshedToolLoopSession(
                     lease: branchLease,
@@ -6796,18 +7165,11 @@ final class ChatStore: ObservableObject {
                     ) {
                         prepareBrowserCall(toolCall, sessionID: loopSessionSnapshot.id, assistantID: assistantID, allowedToolNames: currentAllowedToolNames)
                         // 询问卡上点"其他"写的话附到结果里（浏览器危险动作、数字地址那些询问在工具里面问）。
-                        toolResult = attachingUserNote(await toolExecutor.execute(
+                        toolResult = attachingUserNote(await executeToolCall(
                             toolCall,
                             session: loopSessionSnapshot,
                             allowedToolNames: currentAllowedToolNames,
-                            memoryNotes: toolCall.name == ToolDefinition.retrieveToolHistory.name
-                                ? memoryChangeNotes(for: loopSessionSnapshot)
-                                : [:],
-                            otherSessions: ToolDefinition.conversationSearchToolNames.contains(toolCall.name)
-                                || ToolDefinition.fileToolNames.contains(toolCall.name) ? sessions : [],
-                            otherFoldersAllowed: settings.allConversationFilesAccessible,
-                            canSeeToolImages: canSeeToolImages(configurationSnapshot),
-                            fullToolOutput: Self.fullToolOutputLookup
+                            configuration: configurationSnapshot
                         ))
                     } else {
                         toolResult = permissionDeniedResult(toolCall)
@@ -7012,6 +7374,8 @@ final class ChatStore: ObservableObject {
                 }
                 await Task.yield()
             }
+            // 一捆跑完：马上收，后面等模型回话、压缩上下文时照常显示"正在思考"和状态。
+            setToolBatchRunning(false, id: assistantID)
             loopSessionSnapshot = try refreshedToolLoopSession(
                 lease: branchLease,
                 sendID: sendID
@@ -7509,7 +7873,8 @@ final class ChatStore: ObservableObject {
                 toolsEnabled: currentMemoryEnabled,
                 advancedToolsEnabled: advancedToolsEnabled,
                 retrievalEnabled: false,
-                toolHistoryEnabled: false
+                toolHistoryEnabled: false,
+                sshConfigured: sshConfigured
             )
             context.loadedSkills = loadedSkills
             context.currentRequest = request
@@ -7541,7 +7906,8 @@ final class ChatStore: ObservableObject {
             retrievalEnabled: modelSession.activeCompactState != nil,
             toolHistoryEnabled: currentToolHistoryEnabled,
             readImageEnabled: readImageEnabled,
-            canSendPDFDerivedImages: canTransmitPDFDerivedImages(for: configuration)
+            canSendPDFDerivedImages: canTransmitPDFDerivedImages(for: configuration),
+            sshConfigured: sshConfigured
         )
     }
 
@@ -8085,17 +8451,32 @@ final class ChatStore: ObservableObject {
         }
 
         var tools: [ToolDefinition] = []
+        // 第 329 条：子代理（`subagentTiers` 不为 nil）只读长期记忆、不问用户、不再派子代理，浏览器、搜旧对话、提醒按派活时给的。
+        let subagentTiers = context.subagentTiers
+        let isSubagent = subagentTiers != nil
+        func allows(_ tier: SubagentToolTier) -> Bool {
+            guard let subagentTiers else { return true }
+            return subagentTiers.isEmpty || subagentTiers.contains(tier)
+        }
         if memoryToolsEnabled {
-            tools.append(.updateMemory)
-            tools.append(.replaceMemory)
-            tools.append(.deleteMemory)
+            if !isSubagent {
+                tools.append(.updateMemory)
+                tools.append(.replaceMemory)
+                tools.append(.deleteMemory)
+            }
             tools.append(.readMemory)
+        }
+        // 第 347 条：查时间，开着记忆或 Agent 模式就给（记忆里记进展要写日期）。
+        if memoryToolsEnabled || advancedToolsEnabled {
+            tools.append(.getCurrentTime)
         }
         if advancedToolsEnabled {
             // 2026-10-21 第 52 条：高级工具开关放代码执行（①）和 App 自己的浏览器（④）；原来的 6 个数学工具已下线。
             tools.append(.runJavaScript)
             // 浏览器（第 75 条）：没读技能只给 load_browser_skill；读过（没被压缩掉）就一直给全套。
-            if context.loadedSkills.contains(ToolDefinition.loadBrowserSkill.name) {
+            if !allows(.browser) {
+                // 第 329 条：派活时没给浏览器的子代理。
+            } else if context.loadedSkills.contains(ToolDefinition.loadBrowserSkill.name) {
                 tools.append(contentsOf: ToolDefinition.webBrowserTools)
                 // 截图、看网页图片只给支持图片输入的模型（协议还要能带图）。
                 if canSeeToolImages(configuration) {
@@ -8110,18 +8491,39 @@ final class ChatStore: ObservableObject {
             } else {
                 tools.append(.loadFileSkill)
             }
-            // 搜旧对话（⑤）：有别的对话才有东西可搜。
-            if sessions.count > 1 {
+            // 搜旧对话（⑤）：有别的对话才有东西可搜（子代理那些藏起来的不算）。
+            if allows(.conversationSearch), visibleSessionCountExceedsOne {
                 tools.append(contentsOf: ToolDefinition.conversationSearchTools)
             }
             // 系统"提醒事项"、闹钟（第 116、117 条；第 120 条改成读技能）：同上，读过才给，闹钟只有 iOS 26 起有。
-            if context.loadedSkills.contains(ToolDefinition.loadPhoneSkill.name) {
+            if !allows(.reminders) {
+                // 第 329 条：派活时没给提醒的子代理。
+            } else if context.loadedSkills.contains(ToolDefinition.loadPhoneSkill.name) {
                 tools.append(contentsOf: ToolDefinition.phoneTools)
             } else {
                 tools.append(.loadPhoneSkill)
             }
-            // AI 问你问题（10-22 晚）。
-            tools.append(.askUser)
+            // 第 329 条（SSH）：设置里配了服务器才给；照浏览器的办法，没读技能只给 load_ssh_skill。
+            if allows(.ssh), sshConfigured {
+                if context.loadedSkills.contains(ToolDefinition.loadSSHSkill.name) {
+                    tools.append(contentsOf: ToolDefinition.sshTools)
+                } else {
+                    tools.append(.loadSSHSkill)
+                }
+            }
+            if isSubagent {
+                // 第 329 条：子代理不直接问用户，问主 AI（主 AI 拿不准再问用户）。
+                tools.append(.askMain)
+            } else {
+                // AI 问你问题（10-22 晚）。
+                tools.append(.askUser)
+                // 第 329 条：子代理照浏览器的办法，读过技能才给派活的三个工具。
+                if context.loadedSkills.contains(ToolDefinition.loadSubagentSkill.name) {
+                    tools.append(contentsOf: ToolDefinition.subagentTools)
+                } else {
+                    tools.append(.loadSubagentSkill)
+                }
+            }
         }
         // 第 104 条：查以前的完整内容（工具记录全文、压缩前的原文）照读浏览器技能的办法：没读只给 load_history_skill，
         // 读过（没被压缩掉）才给查询工具，规则随读技能的结果给。工具列表只在读的那一下变。
@@ -8186,7 +8588,7 @@ final class ChatStore: ObservableObject {
                     didUpdate: &didUpdate
                 )
                 if didUpdate {
-                    persist()
+                    persistAppSettings()   // 第 342 条：只改了设置里这个模型的资料，不碰对话
                 }
             }
         } catch {
@@ -8329,7 +8731,8 @@ final class ChatStore: ObservableObject {
             retrievalEnabled: retrieval,
             toolHistoryEnabled: toolHistory,
             readImageEnabled: readImage,
-            canSendPDFDerivedImages: canTransmitPDFDerivedImages(for: configuration)
+            canSendPDFDerivedImages: canTransmitPDFDerivedImages(for: configuration),
+            sshConfigured: sshConfigured
         )
         let usesTools = isToolCompatible && (memoryToolsOn || advancedTools || retrieval || toolHistory || readImage)
         let tools = usesTools
@@ -8360,7 +8763,7 @@ final class ChatStore: ObservableObject {
         sessions[writeIndex].storeCompactState(compactState)
         sessions[writeIndex].previousResponseID = nil
         touchSession(&sessions[writeIndex])
-        persist()
+        persistChangedSession(id: sessionSnapshot.id)   // 第 342 条：自动压缩只动这一个对话
         return compactState
     }
 
@@ -9257,7 +9660,7 @@ final class ChatStore: ObservableObject {
             updateDiscoveredModelMetadata(metadata, at: index, model: trimmedModel, didUpdate: &didUpdate)
         }
         if didUpdate {
-            persist()
+            persistAppSettings()
         }
     }
 
@@ -9281,7 +9684,7 @@ final class ChatStore: ObservableObject {
         )
 
         if didUpdate {
-            persist()
+            persistAppSettings()   // 第 342 条：只改了设置里这个模型的窗口大小
         }
     }
 
@@ -10486,6 +10889,11 @@ extension ChatStore: WebBrowserHost {
 
     func browserSetStatus(assistantID: UUID, toolCallID: String, text: String) {
         setToolProcessSegmentText(id: assistantID, toolCallID: toolCallID, text: text)
+    }
+
+    func browserSubagentReview(sessionID: UUID, toolCallID: String?, intent: String, detail: String) async -> (allowed: Bool, reason: String)? {
+        guard sessions.first(where: { $0.id == sessionID })?.isSubagent == true else { return nil }
+        return await reviewSubagentAction(sessionID: sessionID, toolCallID: toolCallID, kind: .browserAction, intent: intent, detail: detail)
     }
 
     var browserSkippedCategories: Set<BrowserActionCategory> {

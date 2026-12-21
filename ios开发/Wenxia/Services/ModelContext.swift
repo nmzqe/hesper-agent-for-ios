@@ -52,7 +52,7 @@ enum ModelHistoryMessagePolicy {
         // Only remove an exact assistant placeholder. Real partial output must
         // remain available as history even when the request ended in failure.
         guard isFailurePlaceholder(message) else {
-            return message
+            return withSubagentAppendix(message)
         }
 
         guard !message.attachments.isEmpty else {
@@ -66,6 +66,22 @@ enum ModelHistoryMessagePolicy {
 
     static func project(_ messages: [ChatMessage]) -> [ChatMessage] {
         messages.compactMap { project($0) }
+    }
+
+    /// 第 337 条：跟着用户这句话一起交的子代理汇报（用户停的、App 关掉时停的，界面不显示），给模型时放在这句话前面。
+    /// 发给模型的历史（`project`）、压缩和查历史用的对话文字（`transcriptText`）都走这里，和模型当时看到的一样。
+    /// 加过的那份去掉标记，再过一遍不会加第二次。
+    static func withSubagentAppendix(_ message: ChatMessage) -> ChatMessage {
+        guard message.role == .user, let appendix = message.subagentReport?.appendix, !appendix.isEmpty else { return message }
+        var projected = message
+        projected.text = appendix + "\n\n" + message.text
+        projected.subagentReport = nil
+        return projected
+    }
+
+    /// 重试、从某一轮重来时，用户那句话作为"这一次的问题"重新发：带着跟它一起交的子代理汇报（和第一次发的一样）。
+    static func modelPrompt(_ message: ChatMessage) -> String {
+        withSubagentAppendix(message).text
     }
 }
 
@@ -100,6 +116,8 @@ struct ModelContext: Sendable {
     /// 只这一次请求要说的话（第 104 条："[上下文快满了]"问进度、"[工具循环结束]"）：放在整个请求最后面，不进系统提示、不存。
     /// 在最末尾，下一次请求没有它也只是从这里往后不同，前面照样中缓存。
     var trailingNote: String?
+    /// 第 329 条：子代理的对话（不为 nil）按需给的工具，空 = 全给；主对话是 nil。`ChatStore.memoryTools` 按它挑工具。
+    var subagentTiers: [SubagentToolTier]?
 
     init(
         systemInstruction: String,
@@ -200,7 +218,9 @@ struct ModelContextBuilder: Sendable {
         // This is also the capability gate for historical ordinary images:
         // if the selected format/model cannot carry a confirmed image input,
         // no historical image should reach any protocol encoder.
-        canSendPDFDerivedImages: Bool = false
+        canSendPDFDerivedImages: Bool = false,
+        /// 第 329 条（SSH）：设置里配了服务器（系统提示里 [SSH] 那段按它写）。
+        sshConfigured: Bool = false
     ) -> ModelContext {
         #if DEBUG
         // 第 249 条④：先分段量拼请求各步花多久（只在影子实验打开时记，`context.<步骤>`），量完再定"只算新的"从哪步下手。
@@ -228,7 +248,9 @@ struct ModelContextBuilder: Sendable {
             advancedToolsEnabled: advancedToolsEnabled,
             retrievalEnabled: retrievalEnabled,
             toolHistoryEnabled: toolHistoryEnabled,
-            readImageEnabled: effectiveReadImageEnabled
+            readImageEnabled: effectiveReadImageEnabled,
+            subagentTiers: session.subagent?.toolTiers,
+            sshConfigured: sshConfigured
         )
         // 第 121 条（10-30 用户："告诉模型你是谁来自哪个供应商 这个不必 我觉得去掉就行"）：原来这里还接一段
         // "当前请求配置由 App 注入：供应商、模型、请求格式、上下文上限"，已去掉。
@@ -334,7 +356,7 @@ struct ModelContextBuilder: Sendable {
         )
         lap("7 历史工具批次")
 
-        return ModelContext(
+        var context = ModelContext(
             systemInstruction: routedInstructions,
             compactSummary: compactSummary,
             compactReferenceDirectory: compactDirectory,
@@ -353,6 +375,8 @@ struct ModelContextBuilder: Sendable {
             readImageEnabled: effectiveReadImageEnabled,
             referenceLedger: session.referenceLedger
         )
+        context.subagentTiers = session.subagent?.toolTiers
+        return context
     }
 
     /// 发给模型的压缩摘要；工具循环里查"能用哪些工具"也按它（第 152 条，`ChatStore.toolLoopToolContext`）。
@@ -645,7 +669,7 @@ struct ModelContextTextFormatter: Sendable {
     }
 
     func transcriptText(for message: ChatMessage) -> String {
-        let messageText = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let messageText = ModelHistoryMessagePolicy.withSubagentAppendix(message).text.trimmingCharacters(in: .whitespacesAndNewlines)
         var parts = [messageText].filter { !$0.isEmpty }
         if !message.attachments.isEmpty {
             let attachmentList = message.attachments

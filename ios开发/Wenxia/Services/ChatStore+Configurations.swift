@@ -260,24 +260,6 @@ extension ChatStore {
         return true
     }
 
-    func updateActiveConfiguration(_ configuration: APIConfiguration) {
-        guard let index = activeConfigurationIndex else {
-            settings.configurations = [configuration.normalizedContextWindowConfiguration()]
-            settings.activeConfigurationID = configuration.id
-            return
-        }
-        let previous = settings.configurations[index]
-        let updated = configurationClearingBackendMetadataIfNeeded(
-            configuration,
-            replacing: previous
-        )
-        settings.configurations[index] = updated.normalizedContextWindowConfiguration()
-        settings.activeConfigurationID = configuration.id
-        if responsesContextSourceFieldsChanged(previous, updated) {
-            invalidateResponsesContextChains(boundTo: updated.id)
-        }
-    }
-
     private func configurationClearingBackendMetadataIfNeeded(
         _ configuration: APIConfiguration,
         replacing previous: APIConfiguration
@@ -384,7 +366,8 @@ extension ChatStore {
         }
         if !affectedIndices.isEmpty {
             sessions = candidateSessions
-            _ = persistConversations()
+            // 第 342 条：只存用着这个模型、跟着改了的那几个对话。
+            _ = persistSessions(ids: affectedIndices.map { candidateSessions[$0].id })
         }
         return true
     }
@@ -515,49 +498,6 @@ extension ChatStore {
         persistChangedSession(id: session.id)   // 第 297 条：只动了选中这一个对话
     }
 
-    func refreshSelectedConversationMetadataFromProvider() {
-        guard let index = selectedSessionBindingIndex else {
-            return
-        }
-        var session = sessions[index]
-        var updated = currentConversationConfiguration
-        guard let provider = settings.configurations.first(where: { $0.id == updated.id }) else {
-            return
-        }
-        updated.discoveredModels = provider.discoveredModels
-        updated.discoveredModelMetadata = provider.discoveredModelMetadata
-        session.conversationSettings = ConversationSettings(
-            configuration: updated.normalizedContextWindowConfiguration(),
-            advancedToolsEnabled: session.conversationSettings?.advancedToolsEnabled ?? false
-        )
-        touchSession(&session)
-        sessions[index] = session
-        persist()
-    }
-
-    func reanchorSelectedConversation(to configuration: APIConfiguration) {
-        guard let index = selectedSessionBindingIndex else {
-            return
-        }
-
-        var session = sessions[index]
-        var conversationSettings = session.conversationSettings
-            ?? ConversationSettings(configuration: configuration.normalizedContextWindowConfiguration())
-        conversationSettings.reanchor(to: configuration)
-        session.conversationSettings = conversationSettings
-        session.previousResponseID = nil
-        touchSession(&session)
-        sessions[index] = session
-        persist()
-    }
-
-    func applyTemplate(_ template: ConfigurationTemplate) {
-        var configuration = template.configuration
-        configuration.id = activeConfiguration.id
-        updateActiveConfiguration(configuration)
-        persist()
-    }
-
     private func responsesContextSourceFieldsChanged(
         _ lhs: APIConfiguration,
         _ rhs: APIConfiguration
@@ -574,16 +514,16 @@ extension ChatStore {
     }
 
     private func invalidateResponsesContextChains(boundTo configurationID: UUID) {
-        var didChange = false
+        var changed: [UUID] = []
         for index in sessions.indices
             where sessions[index].conversationSettings?.configurationID == configurationID
                 && sessions[index].responsesContextChain != nil {
             sessions[index].responsesContextChain = nil
             touchSession(&sessions[index])
-            didChange = true
+            changed.append(sessions[index].id)
         }
-        if didChange {
-            _ = persistConversations()
+        if !changed.isEmpty {
+            _ = persistSessions(ids: changed)   // 第 342 条：只存清了链的那几个
         }
     }
 
@@ -974,7 +914,7 @@ extension ChatStore {
         settings.configurations.append(configuration)
         settings.activeConfigurationID = configuration.id
         apiKey = copiedAPIKey
-        persist()
+        persistAppSettings()
     }
 
     @discardableResult

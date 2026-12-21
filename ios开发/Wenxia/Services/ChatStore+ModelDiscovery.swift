@@ -25,7 +25,7 @@ extension ChatStore {
             saveSettings()
         } else {
             keychain.saveAPIKey(apiKey, for: configuration.id)
-            persist()
+            persistAppSettings()   // 第 342 条：只存设置，不碰对话（发送前查窗口大小也走这里）
         }
 
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,7 +143,7 @@ extension ChatStore {
 
         if refreshed != settings.configurations[latestIndex] {
             settings.configurations[latestIndex] = refreshed.normalizedContextWindowConfiguration()
-            persist()
+            persistAppSettings()
         }
 
         return (discoveredModels.count, matchedCount, metadataCount, feedbackCount)
@@ -205,7 +205,7 @@ extension ChatStore {
         guard !isDraft else {
             return
         }
-        persist()
+        persistAppSettings()
 
         if !updated.model.isEmpty {
             scheduleParameterProbeIfNeeded(for: updated, model: updated.model)
@@ -248,7 +248,7 @@ extension ChatStore {
 
         settings.configurations[index] = updated
         parameterSupport.removeModel(configID: configuration.id, model: model)
-        persist()
+        persistAppSettings()
 
         if !updated.model.isEmpty {
             scheduleParameterProbeIfNeeded(for: updated, model: updated.model)

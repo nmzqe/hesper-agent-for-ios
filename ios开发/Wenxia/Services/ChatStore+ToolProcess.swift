@@ -305,6 +305,12 @@ extension ChatStore {
         if PhoneTools.toolNames.contains(toolCall.name) {
             return PhoneTools.runningText(for: toolCall)
         }
+        // 第 329 条：SSH 写上在哪台服务器上跑什么。
+        if toolCall.name == ToolDefinition.sshExec.name {
+            let server = toolCall.normalizedStringArgument(named: "server", limit: 40) ?? ""
+            let name = toolCall.normalizedStringArgument(named: "name", limit: 30) ?? ""
+            return "正在“\(server)”上运行：\(name.isEmpty ? "命令" : name)……"
+        }
         return runningToolProcessText(toolName: toolCall.name)
     }
 
@@ -330,8 +336,15 @@ extension ChatStore {
             return "正在读取查记录技能……"
         case ToolDefinition.loadPhoneSkill.name:
             return "正在读取提醒和闹钟技能……"
+        // 第 329 条 SSH。
+        case ToolDefinition.loadSSHSkill.name:
+            return "正在读取 SSH 技能……"
+        case ToolDefinition.sshJobs.name:
+            return "正在查服务器上的后台任务……"
         case ToolDefinition.readMemory.name:
             return "正在查看长期记忆……"
+        case ToolDefinition.getCurrentTime.name:
+            return "正在查时间……"
         case ToolDefinition.viewEarlierImage.name:
             return "正在查看压缩前的图片……"
         case ToolDefinition.searchConversations.name:
@@ -340,6 +353,19 @@ extension ChatStore {
             return "正在读取旧对话……"
         case ToolDefinition.askUser.name:
             return "等你回答问题……"
+        // 第 329 条子代理。
+        case ToolDefinition.loadSubagentSkill.name:
+            return "正在读取子代理技能……"
+        case ToolDefinition.delegateTasks.name:
+            return "正在派子代理……"
+        case ToolDefinition.messageSubagent.name:
+            return "正在给子代理发话……"
+        case ToolDefinition.closeSubagents.name:
+            return "正在关闭子代理……"
+        case ToolDefinition.stopSubagents.name:
+            return "正在停下子代理……"
+        case ToolDefinition.askMain.name:
+            return "正在问主 AI……"
         default:
             return "正在调用工具……"
         }
@@ -421,8 +447,21 @@ extension ChatStore {
             return (.completed, "已读取查记录技能")
         case ToolDefinition.loadPhoneSkill.name:
             return (.completed, "已读取提醒和闹钟技能")
+        case ToolDefinition.loadSSHSkill.name:
+            return (.completed, "已读取 SSH 技能")
+        case ToolDefinition.sshExec.name:
+            let name = (object["name"] as? String) ?? ""
+            let server = (object["server"] as? String) ?? ""
+            if (object["mode"] as? String) == "background" { return (.completed, "已在“\(server)”上放后台：\(name)") }
+            if let code = object["exit_code"] as? Int, code != 0 { return (.completed, "在“\(server)”上跑完：\(name)（退出码 \(code)）") }
+            return (.completed, "在“\(server)”上跑完：\(name)")
+        case ToolDefinition.sshJobs.name:
+            return (.completed, "已查服务器上的后台任务")
         case ToolDefinition.readMemory.name:
             return (.completed, "已查看长期记忆")
+        case ToolDefinition.getCurrentTime.name:
+            let stamp = [object["date"] as? String, object["time"] as? String, object["weekday"] as? String].compactMap { $0 }.joined(separator: " ")
+            return (.completed, stamp.isEmpty ? "已查时间" : "已查时间：\(stamp)")
         case let name where name == ToolDefinition.loadFileSkill.name || ToolDefinition.fileToolNames.contains(name):
             return (.completed, ConversationFileTool.completedText(object, toolName: name))
         case ToolDefinition.viewEarlierImage.name:
@@ -442,6 +481,25 @@ extension ChatStore {
             let title = toolSummaryLine((object["conversation_title"] as? String) ?? "", limit: 30)
             let count = (object["messages"] as? [Any])?.count ?? 0
             return (.completed, "已读取旧对话\(title.isEmpty ? "" : "《\(title)》")的 \(count) 条消息")
+        case ToolDefinition.loadSubagentSkill.name:
+            return (.completed, "已读取子代理技能")
+        case ToolDefinition.delegateTasks.name, ToolDefinition.messageSubagent.name:
+            let items = object["subagents"] as? [[String: Any]] ?? []
+            // 第 337 条：派完马上返回（dispatched），子代理在后台做；以前的记录（等做完才返回）照原来的写。
+            if object["dispatched"] as? Bool == true {
+                return (.completed, toolName == ToolDefinition.messageSubagent.name
+                    ? "已发给子代理，做完会交回" : "已派出 \(items.count) 个子代理")
+            }
+            let done = items.filter { ($0["status"] as? String) == "done" }.count
+            return (.completed, items.count == done ? "\(items.count) 个子代理已完成" : "子代理已交回（完成 \(done)/\(items.count)）")
+        case ToolDefinition.closeSubagents.name:
+            let closed = (object["closed"] as? [Any])?.count ?? 0
+            return (.completed, "已关闭 \(closed) 个子代理")
+        case ToolDefinition.stopSubagents.name:
+            let stopped = (object["stopped"] as? [Any])?.count ?? 0
+            return (.completed, stopped == 0 ? "没有在干活的子代理" : "已停下 \(stopped) 个子代理")
+        case ToolDefinition.askMain.name:
+            return (.completed, "主 AI 回答了")
         default:
             return (.completed, "工具调用已完成")
         }
@@ -474,6 +532,17 @@ extension ChatStore {
             return
         }
         updateAssistantStatus(id: id, phase: phase)
+    }
+
+    /// 第 334 条：一批工具开跑 / 跑完（中途出错、被停也收）。只改内存里这条回答的标记，和 `clearAssistantStatus` 一样发出去。
+    func setToolBatchRunning(_ running: Bool, id: UUID?) {
+        guard let id, let location = messageLocation(id: id) else { return }
+        var session = sessions[location.sessionIndex]
+        guard session.messages[location.messageIndex].isToolBatchRunning != running else { return }
+        session.messages[location.messageIndex].isToolBatchRunning = running
+        session.messages[location.messageIndex].markContentChanged()
+        touchSession(&session)
+        sessions[location.sessionIndex] = session
     }
 
     func clearAssistantStatus(id: UUID) {

@@ -138,6 +138,16 @@ protocol WebBrowserHost: AnyObject {
     /// 第 317 条：网页里点出来的下载下完了，按"网页下载"这组工具权限问用户存不存（和 web_page_download 同一组、同样的选项）。
     /// 返回 false＝不存（没同意、点了停止）。
     func browserDownloadPermission(sessionID: UUID, title: String, detail: String, detailItems: [AskDetailItem]) async -> Bool
+    /// 第 329 条：子代理在网页上提交、发送这类动作（不管权限怎么设），先给主 AI 审。不是子代理返回 nil（照原来）。
+    /// 返回 (同意没有, 理由)。
+    func browserSubagentReview(sessionID: UUID, toolCallID: String?, intent: String, detail: String) async -> (allowed: Bool, reason: String)?
+}
+
+extension WebBrowserHost {
+    /// 不是聊天那边（回归里的假宿主）：不审。
+    func browserSubagentReview(sessionID: UUID, toolCallID: String?, intent: String, detail: String) async -> (allowed: Bool, reason: String)? {
+        nil
+    }
 }
 
 // MARK: - 认动作、认步骤（纯函数，回归直接测）

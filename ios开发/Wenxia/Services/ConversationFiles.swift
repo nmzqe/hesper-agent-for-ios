@@ -123,7 +123,7 @@ enum ConversationFileError: Error, Equatable {
         case let .unknownFolder(id):
             return "没有编号是 \(id) 的对话文件夹。"
         case .otherFoldersOff:
-            return "设置里没有打开“所有对话可读可编辑”，只能用这个对话自己的文件夹。"
+            return "设置里没有打开“" + AdvancedTools.crossConversationFoldersTitle + "”，只能用这个对话自己的文件夹。"
         case let .io(detail):
             return "读写文件出错：\(detail)"
         }
@@ -145,12 +145,35 @@ enum ConversationFiles {
     }
 
     static func folderURL(for sessionID: UUID) -> URL {
-        rootURL.appendingPathComponent(sessionID.uuidString, isDirectory: true)
+        rootURL.appendingPathComponent(folderOwner(of: sessionID).uuidString, isDirectory: true)
     }
 
     /// 给模型看的文件夹编号：c + 对话 ID 前 8 位（小写），比整串 UUID 短，同一个对话一直不变。
     static func folderID(for sessionID: UUID) -> String {
-        "c" + sessionID.uuidString.replacingOccurrences(of: "-", with: "").prefix(8).lowercased()
+        "c" + folderOwner(of: sessionID).uuidString.replacingOccurrences(of: "-", with: "").prefix(8).lowercased()
+    }
+
+    /// 第 329 条：子代理和派它的主对话共用一个文件夹（不然子代理写的文件主 AI 看不到）。子代理对话 ID → 主对话 ID，
+    /// 读进对话、派出子代理时登记（`ChatStore.registerSubagentFolders`）。文件工具、代码执行都按对话 ID 找文件夹，换在这一处。
+    private static let folderAliasLock = NSLock()
+    nonisolated(unsafe) private static var folderAliases: [UUID: UUID] = [:]
+
+    static func setFolderAlias(_ subagentID: UUID, owner: UUID) {
+        folderAliasLock.lock()
+        folderAliases[subagentID] = owner
+        folderAliasLock.unlock()
+    }
+
+    static func removeFolderAlias(_ subagentID: UUID) {
+        folderAliasLock.lock()
+        folderAliases[subagentID] = nil
+        folderAliasLock.unlock()
+    }
+
+    static func folderOwner(of sessionID: UUID) -> UUID {
+        folderAliasLock.lock()
+        defer { folderAliasLock.unlock() }
+        return folderAliases[sessionID] ?? sessionID
     }
 
     static func isFolderID(_ text: String) -> Bool {
