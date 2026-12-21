@@ -75,6 +75,10 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "tools", name: "widgetVideo", inFullRun: true) { await widgetVideoChecks() },
         SuiteBlock(group: "tools", name: "browser", inFullRun: true) { await webBrowserToolChecks() },
         SuiteBlock(group: "tools", name: "richEditor", inFullRun: true) { await richEditorChecks() },
+        SuiteBlock(group: "tools", name: "customSelect", inFullRun: true) { await customSelectChecks() },
+        SuiteBlock(group: "tools", name: "pageDownloads", inFullRun: true) { await pageDownloadChecks() },
+        SuiteBlock(group: "tools", name: "tapAndJump", inFullRun: true) { await tapAndJumpChecks() },
+        SuiteBlock(group: "tools", name: "agentKeyboard", inFullRun: true) { await agentKeyboardChecks() },
         SuiteBlock(group: "tools", name: "richEditorLive", inFullRun: false) { await richEditorLiveChecks() },
         SuiteBlock(group: "tools", name: "search", inFullRun: true) { await conversationSearchChecks() },
         SuiteBlock(group: "tools", name: "takeover", inFullRun: true) { await browserTakeoverChecks() },
@@ -99,6 +103,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "tools", name: "browserSkill", inFullRun: true) { await browserSkillChecks() },
         SuiteBlock(group: "files", name: "conversationFiles", inFullRun: true) { await conversationFilesChecks() },
         SuiteBlock(group: "files", name: "agentAttachments", inFullRun: true) { await agentAttachmentChecks() },
+        SuiteBlock(group: "files", name: "pdfToWord", inFullRun: true) { await pdfToWordChecks() },
         SuiteBlock(group: "scroll", name: "fullscreenCover", inFullRun: true) { await fullscreenCoverChecks() },
         SuiteBlock(group: "scroll", name: "answerVanish", inFullRun: true) { await answerVanishChecks() },
         SuiteBlock(group: "files", name: "folderLinks", inFullRun: true) { await folderLinkChecks() },
@@ -152,6 +157,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "tools", name: "uiLive", inFullRun: false) { await uiLiveToolLineChecks() },
         SuiteBlock(group: "tools", name: "widgetGesture", inFullRun: false) { await widgetGestureProbe() },
         SuiteBlock(group: "tools", name: "widgetFit", inFullRun: false) { await widgetFitChecks() },
+        SuiteBlock(group: "tools", name: "widgetRef", inFullRun: true) { await widgetRefChecks() },
         SuiteBlock(group: "files", name: "attachmentLimits", inFullRun: false) { await attachmentLimitChecks() },
         SuiteBlock(group: "launch", name: "launchFixture", inFullRun: false) { await launchFixtureChecks() },
         SuiteBlock(group: "chat", name: "longChat", inFullRun: false) { await longChatProbe() },
@@ -4221,11 +4227,14 @@ extension StreamingInteractionRegression {
         agentConfig.hasSelectedRequestFormat = true
         askStore.settings.configurations = [agentConfig]
         askStore.settings.activeConfigurationID = agentConfig.id
-        let chipBefore = accessibilityElements(in: askWindow, label: "Agent已打开").isEmpty
+        // 第 313 条（12-02）：Agent 标签一直在（没开时灰着），打开后亮起来；读屏值写开没开。
+        await pause(400)
+        let agentBefore = accessibilityElements(in: askWindow, label: "Agent").first?.accessibilityValue
         _ = askStore.updateSelectedConversationAdvancedToolsEnabled(true)
         await pause(400)
-        let chipAfter = !accessibilityElements(in: askWindow, label: "Agent已打开").isEmpty
-        check(chipBefore && chipAfter, "ui polish: turning on \(AdvancedTools.displayName) shows an Agent tag next to + (before none: \(chipBefore), after: \(chipAfter))")
+        let agentAfter = accessibilityElements(in: askWindow, label: "Agent").first?.accessibilityValue
+        check(agentBefore == "已关闭" && agentAfter == "已打开",
+              "ui polish: the Agent tag is always next to + and lights up when \(AdvancedTools.displayName) is on (before \(agentBefore ?? "nil"), after \(agentAfter ?? "nil"))")
         screenshot(askWindow, "polish-composer-agent")
         askWindow.isHidden = true
 
@@ -8654,7 +8663,9 @@ extension StreamingInteractionRegression {
         let redOnScreen = pixelCount(onScreen) { r, g, b in r > 200 && g < 70 && b < 70 }
         check(redOnScreen > 100, "js tool chat: the static sine card is on screen (red pixels \(redOnScreen))")
         // 点"播放"：截图换成真的 WebView；两个时刻的画面应当不同（动画在跑）；再点停止就拆掉。
-        widgets.setLive("call_js_3", true)
+        // 第 320 条起新画的图在回答最后，"同时只跑一个"按卡片的位置认（`regressionLiveKey`）。
+        let liveKey = widgets.regressionLiveKey(callID: "call_js_3") ?? "call_js_3"
+        widgets.setLive(liveKey, true)
         await pause(900)
         screenshot(window, "js-widget-live-1")
         let live1 = await liveWebViewPNG(window)
@@ -8663,7 +8674,7 @@ extension StreamingInteractionRegression {
         let live2 = await liveWebViewPNG(window)
         check(findWebView(in: window) != nil, "js tool chat: a live WKWebView is mounted after play")
         check(live1 != nil && live2 != nil && live1 != live2, "js tool chat: two moments of the live widget differ (animation runs)")
-        widgets.setLive("call_js_3", false)
+        widgets.setLive(liveKey, false)
         await pause(400)
         check(findWebView(in: window) == nil, "js tool chat: the WKWebView is torn down after stop")
         screenshot(window, "js-widget-static-again")
@@ -8677,7 +8688,7 @@ extension StreamingInteractionRegression {
         }
         check(widgets.widget(sessionID: session.id, callID: "call_js_2")?.code == sineCode && reloaded != nil,
               "js tool chat: after dropping memory the widget and its snapshot load back from disk")
-        check(widgets.isLive("call_js_3") == false, "js tool chat: a memory warning stops the live widget")
+        check(widgets.isLive(liveKey) == false, "js tool chat: a memory warning stops the live widget")
         // 深色下还没有截图：排队补截，补出来的和浅色那张不一样（底色不同）。
         if let staticWidget {
             widgets.requestSnapshot(staticWidget, darkMode: true)
@@ -8798,6 +8809,412 @@ extension StreamingInteractionRegression {
         check(oldWay == "已记下：第一行|第二行 / 第一行|第二行",
               "rich editor: the old way (set the text directly + a plain input event) is ignored by such an editor, which puts its own content back (\(oldWay ?? "nil")) (292)")
         WebBrowserTool.shared.tearDown()
+        WebBrowserTool.shared.host = nil
+        WebBrowserTool.testPages = [:]
+        WebBrowserTool.allowTestScheme = false
+        #endif
+    }
+
+    /// 第 317 条（12-08 用户："网站的问题"，网站自己做的下拉框选不了）：自制下拉框（只在按下时打开、选项是没有角色的 li）、
+    /// 复选框角色、原生下拉框没有的选项。全在假网页（wxtest://）上跑。
+    static func customSelectChecks() async {
+        #if DEBUG
+        WebBrowserTool.allowTestScheme = true
+        let host = FakeBrowserHost()
+        WebBrowserTool.shared.host = host
+        let pickerPage = """
+            <!doctype html><html><head><meta charset="utf-8"><title>选城市</title>
+            <style>.face { border: 1px solid #999; padding: 8px; cursor: pointer; width: 200px; } .menu { display: none; border: 1px solid #ccc; margin: 0; padding: 0; }
+            .menu.open { display: block; } .menu li { cursor: pointer; padding: 6px; list-style: none; } #agree { padding: 6px; }</style></head><body><main>
+            <h1>选城市</h1>
+            <div class="face" id="face">请选择城市</div>
+            <ul class="menu dropdown-menu" id="menu"><li data-v="bj">北京</li><li data-v="sh">上海</li><li data-v="gz">广州</li></ul>
+            <p id="picked">还没选</p>
+            <div role="checkbox" aria-checked="false" id="agree" tabindex="0">同意条款</div>
+            <select id="size"><option>S</option><option>M</option></select>
+            <script>
+            const face = document.getElementById('face'), menu = document.getElementById('menu');
+            face.addEventListener('mousedown', () => menu.classList.toggle('open'));
+            menu.addEventListener('click', (e) => { const li = e.target.closest('li'); if (!li) return; face.textContent = li.textContent; document.getElementById('picked').textContent = '选了：' + li.dataset.v; menu.classList.remove('open'); });
+            const agree = document.getElementById('agree');
+            agree.addEventListener('click', () => agree.setAttribute('aria-checked', agree.getAttribute('aria-checked') === 'true' ? 'false' : 'true'));
+            </script></main></body></html>
+            """
+        WebBrowserTool.testPages = ["wxtest://site/picker": ("text/html", Data(pickerPage.utf8))]
+        await WebBrowserTool.prepareRules()
+        let sessionID = UUID()
+        WebBrowserTool.shared.callContext = WebBrowserTool.CallContext(sessionID: sessionID, toolCallID: "s", assistantID: nil, imagesAllowed: false)
+        func browse(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            let call = ToolCall(id: "s_\(UUID().uuidString.prefix(6))", name: name, argumentsJSON: json)
+            let result = await WebBrowserTool.shared.execute(call, sessionID: sessionID)
+            return (try? JSONSerialization.jsonObject(with: Data(result.content.utf8)) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        func elements(_ page: [String: Any]) -> [[String: Any]] { (page["elements"] as? [[String: Any]]) ?? [] }
+        func element(_ page: [String: Any], _ text: String) -> [String: Any]? { elements(page).first { ($0["text"] as? String) == text } }
+        let open = ToolDefinition.openWebPage.name, act = ToolDefinition.webPageAct.name
+        let opened = await browse(open, ["url": "wxtest://site/picker"])
+        let face = element(opened, "请选择城市"), agree = element(opened, "同意条款")
+        check(opened["ok"] as? Bool == true && face?["clickable"] as? Bool == true && agree?["role"] as? String == "checkbox" && agree?["checked"] as? Bool == false
+                && element(opened, "北京") == nil,
+              "custom select 317: a plain pointer-cursor box with text is listed as clickable, a role=checkbox shows its state, hidden options are not listed (\(elements(opened).map { "\(($0["text"] as? String) ?? "?")" }))")
+        // 原来的点法（只发 click）打不开这种只认"按下"的下拉框。
+        let oldWay = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID, """
+            document.getElementById('face').click(); return document.getElementById('menu').classList.contains('open') ? 'open' : 'closed';
+            """)
+        let clicked = await browse(act, ["actions": [["action": "click", "ref": face?["ref"] as? String ?? "e?"]]])
+        let first = elements(clicked).first
+        check(oldWay == "closed" && clicked["ok"] as? Bool == true && first?["text"] as? String == "北京" && first?["in_popup"] as? Bool == true
+                && elements(clicked).prefix(3).compactMap { $0["text"] as? String } == ["北京", "上海", "广州"],
+              "custom select 317: click now presses like a finger (pointerdown/mousedown/up/click) so a dropdown that opens on press opens; its options come first, marked in_popup (old click: \(oldWay ?? "nil"); first \(elements(clicked).prefix(4).compactMap { $0["text"] as? String }))")
+        let reopened = await browse(open, ["url": "wxtest://site/picker"])
+        let faceRef = element(reopened, "请选择城市")?["ref"] as? String ?? "e?"
+        let picked = await browse(act, ["actions": [["action": "select", "ref": faceRef, "text": "上海"]]])
+        check(picked["ok"] as? Bool == true && ((picked["text"] as? String) ?? "").contains("选了：sh") && picked["notes"] == nil,
+              "custom select 317: select on a home-made dropdown opens it, finds the option by its words, clicks it and checks it shows (\(picked["error"] ?? picked["text"] ?? "nil"))")
+        // 每次返回都重新编号：用这次结果里的编号（选上以后框上写着"上海"）。
+        let missing = await browse(act, ["actions": [["action": "select", "ref": element(picked, "上海")?["ref"] as? String ?? "e?", "text": "深圳"]]])
+        let missingError = (missing["error"] as? String) ?? ""
+        check(missing["ok"] as? Bool == false && missing["error_code"] as? String == "option_not_found" && missingError.contains("看到的选项：北京、上海、广州")
+                && ((missing["guidance"] as? String) ?? "").contains("先用 click 点开它"),
+              "custom select 317: an option that is not there fails with the options it saw and what to do next (\(missingError))")
+        // 没选上那次没有重新读页面，编号还是上一次结果里的。下拉框还开着：先读一次（wait），选项排最前，再点"同意条款"。
+        let stillOpen = await browse(act, ["actions": [["action": "wait"]]])
+        let checkedPage = await browse(act, ["actions": [["action": "click", "ref": element(stillOpen, "同意条款")?["ref"] as? String ?? "e?"]]])
+        check(checkedPage["ok"] as? Bool == true && element(checkedPage, "同意条款")?["checked"] as? Bool == true,
+              "custom select 317: clicking a role=checkbox flips it and the new state shows in the list (\(element(checkedPage, "同意条款") ?? [:]))")
+        // 下拉框还开着（上面没选上那次点开的，选项都在清单里），再用 select：App 不再点一下（那样会把它关上），直接在开着的列表里找。
+        let faceWhileOpen = elements(checkedPage).first { ($0["clickable"] as? Bool) == true && ($0["in_popup"] as? Bool) != true }
+        let pickedOpen = await browse(act, ["actions": [["action": "select", "ref": faceWhileOpen?["ref"] as? String ?? "e?", "text": "广州"]]])
+        check(element(checkedPage, "北京")?["in_popup"] as? Bool == true && pickedOpen["ok"] as? Bool == true && ((pickedOpen["text"] as? String) ?? "").contains("选了：gz"),
+              "custom select 317: when the model already opened the dropdown, select picks from the open list instead of clicking it shut (\(pickedOpen["error"] ?? pickedOpen["text"] ?? "nil"))")
+        let sizeRef = elements(pickedOpen).first { ($0["tag"] as? String) == "select" }?["ref"] as? String ?? "e?"
+        let nativeMissing = await browse(act, ["actions": [["action": "select", "ref": sizeRef, "text": "XL"]]])
+        let nativeOK = await browse(act, ["actions": [["action": "select", "ref": sizeRef, "text": "m"]]])
+        _ = reopened
+        check(((nativeMissing["error"] as? String) ?? "").contains("有这些选项：S、M") && nativeOK["ok"] as? Bool == true
+                && (elements(nativeOK).first { ($0["tag"] as? String) == "select" }?["value"] as? String) == "M",
+              "custom select 317: a real <select> still works (case-insensitive) and a missing option lists what is there (\(nativeMissing["error"] ?? "nil"))")
+        check(WebBrowserTool.actionErrorMessage("not_editable", ref: "e3", kind: "type", text: "") == "元素 e3 不是输入框，也不是能打字的编辑框",
+              "custom select 317: type on a non-box still says it is not a box")
+        WebBrowserTool.shared.tearDown()
+        WebBrowserTool.shared.host = nil
+        WebBrowserTool.testPages = [:]
+        WebBrowserTool.allowTestScheme = false
+        #endif
+    }
+
+    /// 第 317 条（移动端网页交互）：
+    /// 1. 点击照 iPhone 真手指的顺序发（触摸开始、触摸结束，再鼠标和 click）：只认触摸的列表（像 手机网页邮箱）点得开；
+    ///    网页在触摸结束时处理掉了（preventDefault）就不再补 click，不会点两次。原来只发鼠标和 click，这种列表点不开。
+    /// 2. 网页打开后自己又跳一次（网页邮箱 会跳去手机版）：第一次加载被"取消"，App 等 2 秒看到又在加载，就等新的那次加载完，不再报"被拦下了"。
+    /// 3. 模型自己编了个还没有的网页编号（p6、p8）去开网址：直接另开一个，告诉它编号是 App 给的，不报错。
+    static func tapAndJumpChecks() async {
+        #if DEBUG
+        WebBrowserTool.allowTestScheme = true
+        let host = FakeBrowserHost()
+        WebBrowserTool.shared.host = host
+        let listPage = """
+            <!doctype html><html><head><meta charset="utf-8"><title>收件箱</title>
+            <style>.row { cursor: pointer; padding: 10px; border-bottom: 1px solid #ddd; }</style></head><body><main>
+            <h1>收件箱</h1>
+            <div class="row" data-id="m1">第一封邮件</div><div class="row" data-id="m2">第二封邮件</div>
+            <p id="opened">还没打开</p><p id="ghost">多余点击 0 次</p>
+            <script>
+            let ghost = 0;
+            document.querySelectorAll('.row').forEach((r) => {
+              r.addEventListener('touchend', (e) => { e.preventDefault(); document.getElementById('opened').textContent = '打开了：' + r.dataset.id; });
+              r.addEventListener('click', () => { ghost += 1; document.getElementById('ghost').textContent = '多余点击 ' + ghost + ' 次'; });
+            });
+            </script></main></body></html>
+            """
+        let jumpPage = """
+            <!doctype html><html><head><meta charset="utf-8"><title>跳转中</title></head><body><main><p>正在跳转</p>
+            <img src="wxtest://site/hang-img" alt="">
+            <script>setTimeout(() => { location.href = 'wxtest://site/landed'; }, 300);</script></main></body></html>
+            """
+        let landedPage = "<!doctype html><html><head><meta charset=\"utf-8\"><title>到了</title></head><body><main><h1>到了</h1><p>这是跳过去以后的页面</p></main></body></html>"
+        let tickerPage = "<!doctype html><html><head><meta charset=\"utf-8\"><title>旧页面</title></head><body><main><p>旧页面</p><script>setTimeout(() => { location.href = 'wxtest://site/landed'; }, 1000);</script></main></body></html>"
+        WebBrowserTool.testPages = ["wxtest://site/inbox": ("text/html", Data(listPage.utf8)),
+                                    "wxtest://site/jump": ("text/html", Data(jumpPage.utf8)),
+                                    "wxtest://site/landed": ("text/html", Data(landedPage.utf8)),
+                                    "wxtest://site/ticker": ("text/html", Data(tickerPage.utf8))]
+        WebBrowserTool.testHangingURLs = ["wxtest://site/hang-img", "wxtest://site/slow"]
+        await WebBrowserTool.prepareRules()
+        let sessionID = UUID()
+        WebBrowserTool.shared.callContext = WebBrowserTool.CallContext(sessionID: sessionID, toolCallID: "t", assistantID: nil, imagesAllowed: false)
+        func browse(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            let call = ToolCall(id: "t_\(UUID().uuidString.prefix(6))", name: name, argumentsJSON: json)
+            let result = await WebBrowserTool.shared.execute(call, sessionID: sessionID)
+            return (try? JSONSerialization.jsonObject(with: Data(result.content.utf8)) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        func ref(_ page: [String: Any], _ text: String) -> String {
+            ((page["elements"] as? [[String: Any]]) ?? []).first { ($0["text"] as? String) == text }?["ref"] as? String ?? "e?"
+        }
+        let open = ToolDefinition.openWebPage.name, act = ToolDefinition.webPageAct.name
+        // 1. 只认触摸的列表。
+        let inbox = await browse(open, ["url": "wxtest://site/inbox"])
+        let oldWay = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID, """
+            document.querySelector('.row').click(); return document.getElementById('opened').textContent + '|' + document.getElementById('ghost').textContent;
+            """)
+        _ = await WebBrowserTool.shared.debugPageEvaluate(sessionID: sessionID, "location.reload(); return 1")
+        await pause(800)
+        let reread = await browse(act, ["actions": [["action": "wait"]]])
+        let tapped = await browse(act, ["actions": [["action": "click", "ref": ref(reread, "第二封邮件")]]])
+        let tappedText = (tapped["text"] as? String) ?? ""
+        check(inbox["ok"] as? Bool == true && oldWay == "还没打开|多余点击 1 次" && tapped["ok"] as? Bool == true
+                && tappedText.contains("打开了：m2") && tappedText.contains("多余点击 0 次"),
+              "tap 317: click now sends touchstart/touchend like a real finger, so a touch-only list (like webmail's phone site) opens; the page handled the touch, so no extra click follows (old click: \(oldWay ?? "nil"); now: \(tappedText.contains("打开了：m2")) \(tappedText.contains("多余点击 0 次")))")
+        // 2. 打开后网页自己又跳一次。
+        // r3 实测：开完就自己再跳一次的，WebKit 不把第一次报成"取消"（新代码旧代码都能跟到落脚页），只查跟到了。
+        let jumped = await browse(open, ["url": "wxtest://site/jump"])
+        check(jumped["ok"] as? Bool == true && ((jumped["url"] as? String) ?? "").hasSuffix("landed") && ((jumped["text"] as? String) ?? "").contains("跳过去以后的页面"),
+              "jump 317: a page that jumps on by itself while still loading is followed to where it lands (\(jumped["error_code"] ?? "ok") \(jumped["url"] ?? ""))")
+        // 真会被"取消"的：要开的新地址还没回应，旧页面的脚本自己跳了。原来立刻报"这次加载被拦下了"；现在先等 2 秒，看到在加载新的就等它完。
+        _ = await browse(open, ["url": "wxtest://site/ticker"])
+        let startedCut = Date()
+        let deferredBefore = WebBrowserTool.debugDeferredCancels
+        let cut = await browse(open, ["url": "wxtest://site/slow"])
+        let cutSeconds = Date().timeIntervalSince(startedCut)
+        let deferred = WebBrowserTool.debugDeferredCancels - deferredBefore
+        check(deferred >= 1 && cut["error_code"] as? String != "blocked" && cutSeconds < 20
+                && (cut["ok"] as? Bool == true || (cut["error_code"] as? String == "interrupted" && ((cut["error"] as? String) ?? "").contains("现在页面地址"))),
+              "jump 317: a load cut off because the old page jumped is waited out (follows the new load, or says interrupted with where the page is now), never 'blocked' (\(cut["error_code"] ?? "ok") \(cut["url"] ?? cut["error"] ?? "") \(String(format: "%.1f", cutSeconds))s, waited \(deferred))")
+        // 3. 编了个没有的网页编号。
+        let pagesBefore = ((jumped["open_pages"] as? [[String: Any]]) ?? []).count
+        let madeUp = await browse(open, ["url": "wxtest://site/landed", "page": "p7"])
+        let madeUpNotes = (madeUp["notes"] as? [String]) ?? []
+        check(madeUp["ok"] as? Bool == true && madeUp["page_id"] as? String != "p7" && ((madeUp["open_pages"] as? [[String: Any]]) ?? []).count == pagesBefore + 1
+                && madeUpNotes.contains { $0.contains("没有编号为 p7 的网页，已另开一个") },
+              "page id 317: a page number the model made up opens a new page with a note instead of failing (\(madeUp["error_code"] ?? "ok") \(madeUp["page_id"] ?? "nil") \(madeUpNotes))")
+        check(WebBrowserTool.loadFailureGuidance("interrupted").contains("别急着断定网站打不开"),
+              "jump 317: a load cut off with no follow-up says interrupted and tells the model to look at the page first, not blame the site or network")
+        WebBrowserTool.shared.tearDown()
+        WebBrowserTool.shared.host = nil
+        WebBrowserTool.testPages = [:]
+        WebBrowserTool.testHangingURLs = []
+        WebBrowserTool.allowTestScheme = false
+        #endif
+    }
+
+    static var probeKeyboardShows = 0
+    static var probeResponders: [String] = []
+    static var probeHides = 0
+    /// 第 317 条（12-08 用户："不知道为啥有的时候莫名其妙键盘会自己跑出来 然后回去"；"试一试吧 不走openminis的"）：
+    /// 手机上那次（12-08 23:10）AI 在邮箱里点搜索、打字、回车时键盘自己弹了又收。探路（kb1–kb3）查到：
+    /// 单独一个网页里用脚本聚焦、打字不会拿键盘焦点；走真工具"点搜索按钮（网页自己在点击里聚焦搜索框）→ 打字 → 回车"，
+    /// 停在窗口外的网页就拿到并一直占着键盘焦点（WKContentView），手机上就弹键盘；接手交还后倒不留。
+    /// 改法：AI 用的网页不能被点时不接键盘（`AgentPageWebView`）。这里查：AI 这一串全程没有第一响应者、字照样打进去搜得到；
+    /// 接手时网页照常能拿键盘，交还后不留。模拟器接着电脑键盘，"键盘要出来"的通知不可靠，主要看第一响应者。
+    static func agentKeyboardChecks() async {
+        #if DEBUG
+        // 自己开一个窗口（和 takeover 块一样）：接手界面弹在测试程序自己的主界面上，关掉后主界面重新出现，整套测试会从头再跑一遍（kb4、kb6 两套抢一个浏览器）。
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "agent keyboard 317: no window scene"); return
+        }
+        let keyWindow = UIWindow(windowScene: scene)
+        keyWindow.rootViewController = UIViewController()
+        keyWindow.rootViewController?.view.backgroundColor = .white
+        keyWindow.makeKeyAndVisible()
+        await pause(300)
+        func firstResponder(in view: UIView) -> UIView? {
+            if view.isFirstResponder { return view }
+            for sub in view.subviews { if let found = firstResponder(in: sub) { return found } }
+            return nil
+        }
+        func anyFirstResponder() -> UIView? {
+            for window in scene.windows { if let found = firstResponder(in: window) { return found } }
+            return nil
+        }
+        let hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { probeHides += 1 }
+        }
+        let showObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { probeKeyboardShows += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(hideObserver); NotificationCenter.default.removeObserver(showObserver) }
+        // 对照：这台模拟器上普通输入框弹键盘，通知来不来。
+        let field = UITextField(frame: CGRect(x: 20, y: 120, width: 200, height: 40))
+        keyWindow.addSubview(field)
+        let controlBefore = probeKeyboardShows
+        field.becomeFirstResponder()
+        await pause(900)
+        let controlShows = probeKeyboardShows - controlBefore
+        field.resignFirstResponder()
+        field.removeFromSuperview()
+        await pause(600)
+        // 12-08 kb3 实测：这台模拟器接着电脑键盘，普通输入框拿到焦点也不发"键盘要出来"的通知，所以下面主要看第一响应者。
+        print("agent keyboard 317 control: plain text field keyboard-will-show \(controlShows)")
+
+        WebBrowserTool.allowTestScheme = true
+        let host = FakeBrowserHost()
+        WebBrowserTool.shared.host = host
+        let mailPage = """
+            <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>邮箱</title></head><body><main>
+            <form id="login"><input id="user" placeholder="账号"></form>
+            <button id="s" type="button">搜索邮件</button>
+            <form id="f" hidden onsubmit="return false"><input id="q" type="search" placeholder="在邮件中搜索"></form>
+            <p id="r">没搜</p>
+            <script>
+            document.getElementById('s').addEventListener('click', () => { document.getElementById('f').hidden = false; document.getElementById('q').focus(); });
+            document.getElementById('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { document.getElementById('r').textContent = '搜了：' + e.target.value; e.target.blur(); } });
+            </script></main></body></html>
+            """
+        WebBrowserTool.testPages = ["wxtest://mail/inbox": ("text/html", Data(mailPage.utf8))]
+        await WebBrowserTool.prepareRules()
+        let browser = WebBrowserTool.shared
+        let sessionID = UUID()
+        browser.callContext = WebBrowserTool.CallContext(sessionID: sessionID, toolCallID: "t", assistantID: nil, imagesAllowed: false)
+        func browse(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            let call = ToolCall(id: "t_\(UUID().uuidString.prefix(6))", name: name, argumentsJSON: json)
+            let result = await browser.execute(call, sessionID: sessionID)
+            return (try? JSONSerialization.jsonObject(with: Data(result.content.utf8)) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        func ref(_ page: [String: Any], _ needle: String) -> String {
+            ((page["elements"] as? [[String: Any]]) ?? []).first { element in element.values.contains { ($0 as? String) == needle } }?["ref"] as? String ?? "e?"
+        }
+        let open = ToolDefinition.openWebPage.name, act = ToolDefinition.webPageAct.name
+        // 一轮 AI 操作：点"搜索邮件"、往搜索框打字、回车；期间每 30 毫秒看一次谁是第一响应者。
+        func aiSearchRound(_ label: String) async {
+            let page = await browse(act, ["actions": [["action": "wait"]]])
+            probeResponders = []
+            let showsBefore = probeKeyboardShows, hidesBefore = probeHides
+            let watcher = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let r = anyFirstResponder() {
+                        let name = String(describing: type(of: r))
+                        if !probeResponders.contains(name) { probeResponders.append(name) }
+                    }
+                    try? await Task.sleep(for: .milliseconds(30))
+                }
+            }
+            let clicked = await browse(act, ["actions": [["action": "click", "ref": ref(page, "搜索邮件")]]])
+            let typed = await browse(act, ["actions": [["action": "type", "ref": ref(clicked, "在邮件中搜索"), "text": "发票"],
+                                                       ["action": "press_enter", "ref": ref(clicked, "在邮件中搜索")]]])
+            await pause(800)
+            watcher.cancel()
+            let webView = browser.currentPage(in: sessionID)?.webView
+            let left = webView.flatMap { firstResponder(in: $0) }
+            let shows = probeKeyboardShows - showsBefore, hides = probeHides - hidesBefore
+            let searched = ((typed["text"] as? String) ?? "").contains("搜了：发票")
+            check(shows == 0 && probeResponders.isEmpty && left == nil && searched,
+                  "agent keyboard 317 [\(label)]: the AI clicking the search button, typing and pressing enter never gives the parked page the keyboard, and the text still goes in: keyboard-will-show \(shows), will-hide \(hides), first responders seen \(probeResponders), left in web view \(left.map { String(describing: type(of: $0)) } ?? "none"), searched \(searched) (\(clicked["error_code"] ?? "ok") \(typed["error_code"] ?? "ok"))")
+            _ = await browse(open, ["url": "wxtest://mail/inbox", "page": (page["page_id"] as? String) ?? "new"])
+        }
+        let opened = await browse(open, ["url": "wxtest://mail/inbox"])
+        check(opened["ok"] as? Bool == true, "agent keyboard 317: mail page opened (\(opened["error_code"] ?? "ok"))")
+        await aiSearchRound("AI search")
+
+        // 接手：用户在网页上点了账号框（这里用让网页成为第一响应者再聚焦代替手指点）。
+        let takeoverTask = Task { _ = await browse(ToolDefinition.requestUserTakeover.name, ["purpose": "登录", "user_message": "请登录"]) }
+        for _ in 0..<100 where browser.pendingTakeover == nil { await pause(50) }
+        browser.presentTakeover()
+        await pause(900)
+        let shownWebView = browser.currentPage(in: sessionID)?.webView
+        let becameFirst = shownWebView?.becomeFirstResponder() ?? false
+        _ = await browser.debugPageEvaluate(sessionID: sessionID, "document.getElementById('user').focus(); return 1")
+        await pause(900)
+        let duringTakeover = shownWebView.flatMap { firstResponder(in: $0) }
+        browser.debugFinishTakeover(handedBack: true)
+        await takeoverTask.value
+        await pause(900)
+        let afterHandBack = shownWebView.flatMap { firstResponder(in: $0) }
+        let anyAfter = anyFirstResponder()
+        check(becameFirst && duringTakeover != nil && afterHandBack == nil,
+              "agent keyboard 317 takeover: while the user operates the page it can still take the keyboard, and nothing is left after hand back: during takeover web view became first responder \(becameFirst), responder \(duringTakeover.map { String(describing: type(of: $0)) } ?? "none"); after hand back left in parked web view \(afterHandBack.map { String(describing: type(of: $0)) } ?? "none"), any first responder \(anyAfter.map { String(describing: type(of: $0)) } ?? "none"), parked frame \(shownWebView?.frame.origin.x ?? 0), window \(shownWebView?.window === keyWindow)")
+        keyWindow.endEditing(true)
+        // 和别的浏览器块一样收拾干净。
+        browser.tearDown()
+        browser.host = nil
+        browser.callContext = nil
+        WebBrowserTool.testPages = [:]
+        WebBrowserTool.allowTestScheme = false
+        keyWindow.isHidden = true
+        #endif
+    }
+
+    /// 第 317 条（12-08 用户："好像加入了可以下载文件的功能 为啥没做？？？"）：网页里点出来的下载接住，问过用户存进对话文件夹，结果里报给模型。
+    /// 按钮生成的 blob: 文件、带 download 的 data: 链接、点完几秒才给的文件（下一次调用补报）、用户不同意的（删掉）。全在假网页上跑。
+    static func pageDownloadChecks() async {
+        #if DEBUG
+        WebBrowserTool.allowTestScheme = true
+        let host = FakeBrowserHost()
+        WebBrowserTool.shared.host = host
+        let downloadPage = """
+            <!doctype html><html><head><meta charset="utf-8"><title>下载页</title></head><body><main>
+            <h1>下载页</h1>
+            <button id="csv">导出表格</button>
+            <a href="data:text/plain;base64,aGVsbG8=" download="hello.txt">拿文本</a>
+            <button id="late">稍后给文件</button>
+            <button id="again">再来一个</button>
+            <script>
+            const give = (name, text) => { const b = new Blob([text], { type: 'text/plain' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); };
+            document.getElementById('csv').addEventListener('click', () => setTimeout(() => give('报表.csv', 'a,b\\n1,2'), 800));
+            document.getElementById('late').addEventListener('click', () => setTimeout(() => give('late.txt', 'late file'), 4000));
+            document.getElementById('again').addEventListener('click', () => give('不要的.txt', 'nope'));
+            </script></main></body></html>
+            """
+        WebBrowserTool.testPages = ["wxtest://site/downloads": ("text/html", Data(downloadPage.utf8))]
+        await WebBrowserTool.prepareRules()
+        let sessionID = UUID()
+        let fileStore = ConversationFileStore.shared
+        WebBrowserTool.shared.callContext = WebBrowserTool.CallContext(sessionID: sessionID, toolCallID: "d", assistantID: nil, imagesAllowed: false)
+        func browse(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            let call = ToolCall(id: "d_\(UUID().uuidString.prefix(6))", name: name, argumentsJSON: json)
+            let result = await WebBrowserTool.shared.execute(call, sessionID: sessionID)
+            return (try? JSONSerialization.jsonObject(with: Data(result.content.utf8)) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        func ref(_ page: [String: Any], _ text: String) -> String {
+            ((page["elements"] as? [[String: Any]]) ?? []).first { ($0["text"] as? String) == text }?["ref"] as? String ?? "e?"
+        }
+        func downloads(_ page: [String: Any]) -> [[String: Any]] { (page["downloads"] as? [[String: Any]]) ?? [] }
+        let open = ToolDefinition.openWebPage.name, act = ToolDefinition.webPageAct.name
+        let page = await browse(open, ["url": "wxtest://site/downloads"])
+        // 1. "导出表格"：网页先算一会儿（0.8 秒）再给 blob: 文件；按钮字像下载，App 等它开始、下完、问（同意）、存好。
+        host.downloadAnswers = [true]
+        let exported = await browse(act, ["actions": [["action": "click", "ref": ref(page, "导出表格")]]])
+        let exportedData = try? await fileStore.read(sessionID: sessionID, name: "报表.csv")
+        let exportedInfo = await fileStore.info(sessionID: sessionID, name: "报表.csv")
+        check(exported["ok"] as? Bool == true && downloads(exported).first?["status"] as? String == "saved" && downloads(exported).first?["saved_as"] as? String == "报表.csv"
+                && exportedData == Data("a,b\n1,2".utf8) && exportedInfo?.source == .web && host.downloadAsks.count == 1
+                && host.downloadAsks.first?.contains("报表.csv") == true && ConversationFileTool.writtenPaths(exported) == ["报表.csv"]
+                && ((exported["downloads_note"] as? String) ?? "").contains("别再点一次"),
+              "page downloads 317: an export button that makes a blob: file a moment later is caught, asked once, saved as 网页下载 and reported with a file card (\(downloads(exported)) asks \(host.downloadAsks))")
+        // 2. 带 download 的 data: 链接：没给答案 = 不同意，删掉、报 denied、不挂文件。
+        let refused = await browse(act, ["actions": [["action": "click", "ref": ref(page, "拿文本")]]])
+        let refusedFile = await fileStore.info(sessionID: sessionID, name: "hello.txt")
+        check(refused["ok"] as? Bool == true && downloads(refused).first?["status"] as? String == "denied" && refusedFile == nil && refused["written"] == nil
+                && host.downloadAsks.count == 2,
+              "page downloads 317: a data: link with download asks too; refused means the staged file is deleted and the model is told (\(downloads(refused)))")
+        // 3. 点完 4 秒才给的文件：这次调用里没开始（按钮字不像下载，不等），下一次调用补报。
+        host.downloadAnswers = [true]
+        let lateClick = await browse(act, ["actions": [["action": "click", "ref": ref(page, "稍后给文件")]]])
+        await pause(5_500)
+        let lateReport = await browse(act, ["actions": [["action": "wait"]]])
+        let lateData = try? await fileStore.read(sessionID: sessionID, name: "late.txt")
+        check(lateClick["ok"] as? Bool == true && downloads(lateClick).isEmpty && downloads(lateReport).first?["status"] as? String == "saved"
+                && lateData == Data("late file".utf8),
+              "page downloads 317: a file that arrives after the call returned is saved and reported in the next browser call (\(downloads(lateReport)))")
+        // 4. 这个对话点过"始终允许"（完全权限这类由 ChatStore 管，这里假宿主直接同意）以外：再报一次的不重复报。
+        let quiet = await browse(act, ["actions": [["action": "wait"]]])
+        check(quiet["downloads"] == nil, "page downloads 317: once reported, a download is not reported again")
+        // 5. 设置页里开的浏览器照旧不下载。
+        let settingsSession = WebBrowserTool.settingsSessionID
+        WebBrowserTool.shared.callContext = WebBrowserTool.CallContext(sessionID: settingsSession, toolCallID: "d", assistantID: nil, imagesAllowed: false)
+        let json = String(data: try! JSONSerialization.data(withJSONObject: ["url": "wxtest://site/downloads"], options: [.sortedKeys]), encoding: .utf8)!
+        let settingsPage = await WebBrowserTool.shared.execute(ToolCall(id: "d_s", name: open, argumentsJSON: json), sessionID: settingsSession)
+        let settingsObject = (try? JSONSerialization.jsonObject(with: Data(settingsPage.content.utf8)) as? [String: Any]) ?? [:]
+        let actJSON = String(data: try! JSONSerialization.data(withJSONObject: ["actions": [["action": "click", "ref": ref(settingsObject, "再来一个")]]], options: [.sortedKeys]), encoding: .utf8)!
+        let asksBefore = host.downloadAsks.count
+        let settingsClick = await WebBrowserTool.shared.execute(ToolCall(id: "d_s2", name: act, argumentsJSON: actJSON), sessionID: settingsSession)
+        let settingsClickObject = (try? JSONSerialization.jsonObject(with: Data(settingsClick.content.utf8)) as? [String: Any]) ?? [:]
+        check(settingsClickObject["downloads"] == nil && host.downloadAsks.count == asksBefore,
+              "page downloads 317: the browser opened from settings (not tied to a conversation) still does not download (\(settingsClickObject["error_code"] ?? "ok"))")
+        WebBrowserTool.shared.tearDown()
+        await fileStore.removeFolder(sessionID: sessionID)
         WebBrowserTool.shared.host = nil
         WebBrowserTool.testPages = [:]
         WebBrowserTool.allowTestScheme = false
@@ -9074,8 +9491,30 @@ extension StreamingInteractionRegression {
         let slow = await browse(open, ["url": "wxtest://site/slow"])
         let slowAgain = await browse(more, ["offset": 0])
         let never = await browse(open, ["url": "wxtest://site/never"])
+        // 第 311 条：超时先分析再告诉模型。模拟等的时候进了后台（1.5 秒前进后台、还在后台）。
+        let clock = WebBrowserTool.shared.backgroundClock
+        clock.enterBackground(at: Date().addingTimeInterval(-1.5))
+        let neverInBackground = await browse(open, ["url": "wxtest://site/never"])
+        clock.enterForeground()
         WebBrowserTool.testLoadTimeout = nil
         WebBrowserTool.testHangingURLs = []
+        let neverError = (never["error"] as? String) ?? ""
+        let backgroundError = (neverInBackground["error"] as? String) ?? ""
+        check(neverError.contains("网站一直没有回应") && !neverError.contains("在后台")
+                && ((never["guidance"] as? String) ?? "").contains("不要反复换同一个网站的网址")
+                && failed(neverInBackground, "timeout") && backgroundError.contains("秒在后台") && backgroundError.hasPrefix("页面 2 秒内没加载完。"),
+              "browser 311: a timeout says why — no answer from the site vs the app was in the background — and not to keep switching URLs (\(neverError); \(backgroundError))")
+        let base = Date()
+        let maths = WebBrowserTool.AppBackgroundClock()
+        maths.enterBackground(at: base.addingTimeInterval(-100))
+        maths.enterForeground(at: base.addingTimeInterval(-90))
+        maths.enterBackground(at: base.addingTimeInterval(-20))
+        let partly = maths.seconds(since: base.addingTimeInterval(-95), now: base)
+        let stillIn = maths.isInBackground
+        maths.enterForeground(at: base)
+        check(abs(partly - 25) < 0.01 && stillIn && !maths.isInBackground && maths.note(since: base.addingTimeInterval(-10)) != nil
+                && maths.note(since: base.addingTimeInterval(1)) == nil,
+              "browser 311: the background clock adds up only the part inside the window (\(partly) s)")
         check(slow["ok"] as? Bool == true && ((slow["text"] as? String) ?? "").contains("正文先出来了")
                 && ((slow["notes"] as? [String]) ?? []).contains { $0.contains("没完全加载完") }
                 && failed(never, "timeout") && ((never["error"] as? String) ?? "").contains("2 秒")
@@ -9395,11 +9834,15 @@ extension StreamingInteractionRegression {
               "browser: a cross-sandbox / numeric link left over from the user's own tapping does not leak into the model's next open or click (\(staleOpen["error_code"] ?? "ok") / \(staleClick["error_code"] ?? "ok"))")
         WebBrowserTool.shared.tearDown(sessionID: staleSession)
         index = await browse(open, ["url": "wxtest://site/index"])
+        // 第 317 条（12-08）：点出来的下载 App 接住（blob:、data: 的见 pageDownloads 块）。回归的 wxtest:// 是 App 自己接的假网址，
+        // WebKit 不把它转成下载（r1 实测：一个都没交过来）：等 2 秒没交过来，照以前那样告诉模型用 web_page_download 存，不装作存了。
         let download = await browse(act, ["actions": [["action": "click", "ref": ref(index, text: "下载文件")]]])
-        check(failed(download, "blocked") && ((download["error"] as? String) ?? "").contains("web_page_download") && ((download["error"] as? String) ?? "").contains("file.bin"),
-              "browser: a link that returns a file is cancelled, nothing is downloaded, the model is told to use web_page_download with that address (\(download["error_code"] ?? "ok?") \(download["error"] ?? ""))")
+        check(failed(download, "blocked") && ((download["error"] as? String) ?? "").contains("web_page_download") && ((download["error"] as? String) ?? "").contains("file.bin")
+                && download["downloads"] == nil && download["written"] == nil,
+              "browser 317: a file link WebKit does not hand over as a download (test scheme) falls back to telling the model to use web_page_download with that address (\(download["error_code"] ?? "ok?") \(download["error"] ?? ""))")
         let directDownload = await browse(open, ["url": "wxtest://site/file.bin"])
-        check(failed(directDownload, "blocked"), "browser: opening a file URL directly is blocked (\(directDownload["error_code"] ?? "ok?"))")
+        check(failed(directDownload, "blocked") && ((directDownload["error"] as? String) ?? "").contains("web_page_download") && directDownload["is_file"] == nil,
+              "browser 317: opening such a file URL directly falls back the same way, not 'is a file, see downloads' with nothing there (\(directDownload["error_code"] ?? "ok?"))")
         // 第 184 条（11-13）：web_page_download 存进这个对话的文件夹（同内容不重复存、可改名带子文件夹、只能存自己的文件夹、
         // 网页自己生成的 blob: 也行）；web_page_upload_file 只传这个对话文件夹里的文件，放进选文件框、不提交。
         index = await browse(open, ["url": "wxtest://site/index"])
@@ -10039,6 +10482,13 @@ final class FakeBrowserHost: WebBrowserHost {
     func browserSetStatus(assistantID: UUID, toolCallID: String, text: String) { statuses.append(text) }
     var browserSkippedCategories: Set<BrowserActionCategory> { skipped }
     func browserRememberSkip(_ category: BrowserActionCategory) { remembered.append(category); skipped.insert(category) }
+    /// 第 317 条：网页里点出来的下载问不问存（按顺序给答案，没给就不同意）。
+    var downloadAnswers: [Bool] = []
+    var downloadAsks: [String] = []
+    func browserDownloadPermission(sessionID: UUID, title: String, detail: String, detailItems: [AskDetailItem]) async -> Bool {
+        downloadAsks.append(title)
+        return downloadAnswers.isEmpty ? false : downloadAnswers.removeFirst()
+    }
 }
 
 extension StreamingInteractionRegression {
@@ -10255,6 +10705,10 @@ extension StreamingInteractionRegression {
         let prompt = ToolDefinition.browserSkillRules
         check(prompt.contains("网页版邮箱") && prompt.contains("request_user_takeover") && prompt.contains("web_page_read_file") && prompt.contains("mail.qq.com"),
               "takeover prompt: the browser skill rules explain takeover, file reading and web mail")
+        // 第 311 条：推广装 App 的页面灵活选留在网页里的选项；邮件内容留在对话里（不再说"App 不存，要再看就重新读"）。
+        check(prompt.contains("继续使用网页版") && prompt.contains("别点会跳去别的 App 的按钮") && prompt.contains("读到的邮件和别的网页一样留在这个对话里")
+                && !prompt.contains("邮件内容 App 不存") && !AdvancedTools.panelSummary.contains("邮件内容不保存"),
+              "takeover prompt 311: app-promo pages stay on the web version; mail content stays in the conversation")
 
         #if DEBUG
         // 4. 假网页上的流程。
@@ -10293,6 +10747,7 @@ extension StreamingInteractionRegression {
                 <a href="wxtest://shop/doc.pdf">说明 PDF</a>
                 <a href="wxtest://shop/blob.bin">二进制</a>
                 <input autocomplete="current-password" value="fake-shown-pass" placeholder="显示的密码">
+                <button id="buy" onclick="document.getElementById('note').textContent='已下单'">立即购买</button>
                 """),
             // 第 204 条（11-15 晚）：iframe 里的框。跨域的（wxtest://pay）靠报到的子框架逐个遮；网页脚本写进 about:blank iframe 的由主页面那次够着。
             "wxtest://shop/frames": page("嵌着付款框", """
@@ -10423,36 +10878,35 @@ extension StreamingInteractionRegression {
               && shotObject["image_ref"] as? String == shotResult.media?.imageRef && shotResult.storableForm.media == nil,
               "takeover forced: with an image-capable model the handed-back page carries a screenshot that is never stored (\(shotResult.media?.byteCount ?? 0) bytes; \(WebBrowserTool.lastSnapshotError ?? "no error"))")
 
-        // 4c. 登录过的网站上危险动作先问：不允许 / 允许且不再问 / 不问。
+        // 4c. 登录过的网站上危险动作先问：第 317 条（12-08）起只剩购买、下单问（不允许 / 允许且不再问 / 不问）；删除、提交表单不问了。
         browser.callContext = WebBrowserTool.CallContext(sessionID: sessionID, toolCallID: "t", assistantID: nil, imagesAllowed: false)
-        fakeHost.answers = [.denied]
-        let denied = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "删除")]]]))
-        check(failed(denied, "user_denied") && fakeHost.asks.count == 1 && fakeHost.asks.last?.kind == .action(.delete, mustAsk: false)
-              && fakeHost.asks.last?.title == "AI 想在 shop 上点“删除”（删除）",
-              "takeover ask: clicking 删除 on a site with stored data asks first; 不允许 → user_denied (\(denied["error_code"] ?? "ok?") \(fakeHost.asks.last?.title ?? ""))")
-        fakeHost.answers = [.allowedSkipFuture]
-        let allowed = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "删除")]]]))
-        check(allowed["ok"] as? Bool == true && ((allowed["text"] as? String) ?? "").contains("已删除") && fakeHost.remembered == [.delete] && fakeHost.asks.count == 2,
-              "takeover ask: 允许，这一类以后不再问 runs the click and records the category (\(allowed["error_code"] ?? "ok"))")
-        let skipped = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "删除")]]]))
-        check(skipped["ok"] as? Bool == true && fakeHost.asks.count == 2, "takeover ask: a skipped category is not asked again")
-        fakeHost.answers = [.allowed]
+        let deleted = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "删除")]]]))
+        check(deleted["ok"] as? Bool == true && ((deleted["text"] as? String) ?? "").contains("已删除") && fakeHost.asks.isEmpty,
+              "takeover ask 317: clicking 删除 on a site with stored data runs without asking (\(deleted["error_code"] ?? "ok") asks \(fakeHost.asks.count))")
         let searched = decode(await browse(act, ["actions": [["action": "type", "ref": ref(shop, placeholder: "搜索"), "text": "x"], ["action": "click", "ref": ref(shop, text: "搜索")]]]))
-        check(fakeHost.asks.count == 3 && fakeHost.asks.last?.kind == .action(.submit, mustAsk: false) && (searched["url"] as? String)?.hasSuffix("search?q=x") == true,
-              "takeover ask: a plain form submit on a logged-in site asks as 提交表单 and runs when allowed (\(searched["url"] ?? searched["error"] ?? "nil"))")
-        // 第 255 条：开着"完全权限"，登录过的网站上提交、删除都不问；付款照旧停下交给用户；关掉后删除又问。跑完把询问记录和"不再问"恢复原样，后面的计数不受影响。
+        check(fakeHost.asks.isEmpty && (searched["url"] as? String)?.hasSuffix("search?q=x") == true,
+              "takeover ask 317: a plain form submit on a logged-in site runs without asking (\(searched["url"] ?? searched["error"] ?? "nil"))")
+        shop = decode(await browse(open, ["url": "wxtest://shop/index"]))
+        fakeHost.answers = [.denied]
+        let denied = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "立即购买")]]]))
+        check(failed(denied, "user_denied") && fakeHost.asks.count == 1 && fakeHost.asks.last?.kind == .action(.purchase, mustAsk: false)
+              && fakeHost.asks.last?.title == "AI 想在 shop 上点“立即购买”（购买、下单）",
+              "takeover ask: clicking 立即购买 on a site with stored data asks first; 不允许 → user_denied (\(denied["error_code"] ?? "ok?") \(fakeHost.asks.last?.title ?? ""))")
+        fakeHost.answers = [.allowedSkipFuture]
+        let allowed = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "立即购买")]]]))
+        check(allowed["ok"] as? Bool == true && ((allowed["text"] as? String) ?? "").contains("已下单") && fakeHost.remembered == [.purchase] && fakeHost.asks.count == 2,
+              "takeover ask: 允许，这一类以后不再问 runs the click and records the category (\(allowed["error_code"] ?? "ok"))")
+        let skipped = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "立即购买")]]]))
+        check(skipped["ok"] as? Bool == true && fakeHost.asks.count == 2, "takeover ask: a skipped category is not asked again")
+        // 第 255 条：开着"完全权限"，登录过的网站上下单也不问；付款照旧停下交给用户；关掉后下单又问。跑完把询问记录和"不再问"恢复原样，后面的计数不受影响。
         do {
             let savedAsks = fakeHost.asks, savedSkipped = fakeHost.skipped, savedRemembered = fakeHost.remembered
             fakeHost.skipped = []
             fakeHost.fullPermission = true
             var fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
-            // 第 264 条（11-25）：假商店只有 search?q=x 这一页，原来搜"y"跳过去没有页面、网址停在首页；改搜"x"。
-            let fullSubmit = decode(await browse(act, ["actions": [["action": "type", "ref": ref(fullShop, placeholder: "搜索"), "text": "x"], ["action": "click", "ref": ref(fullShop, text: "搜索")]]]))
-            fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
-            let fullDelete = decode(await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "删除")]]]))
-            check(fakeHost.asks.count == savedAsks.count && (fullSubmit["url"] as? String)?.hasSuffix("search?q=x") == true
-                    && fullDelete["ok"] as? Bool == true && fakeHost.remembered == savedRemembered,
-                  "full permission: on a logged-in site 提交表单 and 删除 run without asking and nothing is remembered (asks +\(fakeHost.asks.count - savedAsks.count); \(fullSubmit["error_code"] ?? fullSubmit["url"] ?? "nil") \(fullDelete["error_code"] ?? "ok"))")
+            let fullBuy = decode(await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "立即购买")]]]))
+            check(fakeHost.asks.count == savedAsks.count && fullBuy["ok"] as? Bool == true && fakeHost.remembered == savedRemembered,
+                  "full permission: on a logged-in site 立即购买 runs without asking and nothing is remembered (asks +\(fakeHost.asks.count - savedAsks.count); \(fullBuy["error_code"] ?? "ok"))")
             fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
             let fullPayTask = Task { await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "立即支付")]]]) }
             let fullPay = await waitTakeover()
@@ -10463,19 +10917,22 @@ extension StreamingInteractionRegression {
             fakeHost.fullPermission = false
             fullShop = decode(await browse(open, ["url": "wxtest://shop/index"]))
             fakeHost.answers = [.denied]
-            let offDelete = decode(await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "删除")]]]))
-            check(failed(offDelete, "user_denied") && fakeHost.asks.count == savedAsks.count + 1 && fakeHost.asks.last?.kind == .action(.delete, mustAsk: false),
-                  "full permission: turned off again, 删除 asks as before (\(offDelete["error_code"] ?? "ok?"))")
+            let offBuy = decode(await browse(act, ["actions": [["action": "click", "ref": ref(fullShop, text: "立即购买")]]]))
+            check(failed(offBuy, "user_denied") && fakeHost.asks.count == savedAsks.count + 1 && fakeHost.asks.last?.kind == .action(.purchase, mustAsk: false),
+                  "full permission: turned off again, 立即购买 asks as before (\(offBuy["error_code"] ?? "ok?"))")
             fakeHost.asks = savedAsks
             fakeHost.skipped = savedSkipped
             fakeHost.remembered = savedRemembered
             fakeHost.answers = []
         }
+        let skippedBeforeNoLogin = fakeHost.skipped
+        fakeHost.skipped = []
         WebBrowserTool.testStoredDomains = []
         shop = decode(await browse(open, ["url": "wxtest://shop/index"]))
-        let noLogin = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "删除")]]]))
-        check(noLogin["ok"] as? Bool == true && fakeHost.asks.count == 3, "takeover ask: on a site without stored data 删除 is not asked")
+        let noLogin = decode(await browse(act, ["actions": [["action": "click", "ref": ref(shop, text: "立即购买")]]]))
+        check(noLogin["ok"] as? Bool == true && fakeHost.asks.count == 2, "takeover ask: on a site without stored data 立即购买 is not asked")
         WebBrowserTool.testStoredDomains = ["shop"]
+        fakeHost.skipped = skippedBeforeNoLogin
 
         // 4d. 网页想唤起别的 App：每次都问；用户不同意就不开。
         fakeHost.answers = [.denied]
@@ -10540,59 +10997,40 @@ extension StreamingInteractionRegression {
         check(decode(fileImage)["kind"] as? String == "image" && fileImage.media?.isBrowserImage == true, "takeover read file: an image attachment is handed to an image-capable model")
         browser.callContext = WebBrowserTool.CallContext(sessionID: sessionID, toolCallID: "t", assistantID: nil, imagesAllowed: false)
 
-        // 4f. 网页邮箱：内容不落盘；发送先问，新地址一定问；邮件里的链接先问；没登录强制接手。
+        // 4f. 网页邮箱：第 311 条（12-02 用户定"保存到对话"）起内容和别的网页一样原样存进对话（原来第 52 条落盘换占位）；
+        // 发送先问，新地址一定问；邮件里的链接先问；没登录强制接手。
         let inboxResult = await browse(open, ["url": "wxtest://mail/inbox"])
         let inbox = decode(inboxResult)
-        let placeholder = (try? JSONSerialization.jsonObject(with: Data((inboxResult.persistedContent ?? "{}").utf8)) as? [String: Any]) ?? [:]
+        let inboxStored = (try? JSONSerialization.jsonObject(with: Data(inboxResult.storableForm.content.utf8)) as? [String: Any]) ?? [:]
+        var inboxRound = ChatRequest(prompt: "")
+        inboxRound.toolCalls = [call(open, ["url": "wxtest://mail/inbox"])]
+        inboxRound.toolResults = [inboxResult]
+        inboxRound.archiveCurrentToolRound()
+        inboxRound.toolCalls = []
+        inboxRound.toolResults = []
+        let inboxNextStep = inboxRound.modelVisibleToolRounds.first?.toolResults.first?.content ?? ""
         check(inbox["ok"] as? Bool == true && ((inbox["text"] as? String) ?? "").contains("老板") && inbox["mailbox"] as? String == "mail"
-              && placeholder["transient"] as? Bool == true && (placeholder["note"] as? String) == WebMailSites.placeholderNote
-              && !(inboxResult.persistedContent ?? "").contains("老板") && inboxResult.storableForm.content == inboxResult.persistedContent,
-              "takeover mail: the inbox text goes to the model but the stored form is only the placeholder (\(inbox["error"] ?? inbox["mailbox"] ?? "nil"))")
-        check(WebBrowserTool.completedText(placeholder) == "读了邮箱网页（内容不保存）", "takeover mail: the status row for a mailbox page says the content is not kept")
-        // 10-22 用户定：邮箱站上模型填的字（web_page_act 的参数）落盘也换占位；执行用的还是原参数；别的站、别的对话不动。
-        let typedCall = call(act, ["actions": [["action": "type", "ref": "e2", "text": "秘密正文"]], "purpose": "回信", "user_message": "我来回一封"])
-        let hidden = browser.hidingMailArguments(in: [typedCall], sessionID: sessionID)
-        let hiddenEncoded = (try? JSONEncoder().encode(hidden)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        let hiddenDecoded = (try? JSONDecoder().decode([ToolCall].self, from: Data(hiddenEncoded.utf8)))?.first
-        let elsewhere = browser.hidingMailArguments(in: [typedCall], sessionID: UUID())
-        let afterShop = browser.hidingMailArguments(in: [call(open, ["url": "wxtest://shop/index"]), typedCall], sessionID: sessionID)
-        let afterMail = browser.hidingMailArguments(in: [call(open, ["url": "wxtest://mail/folder"]), typedCall], sessionID: UUID())
-        check(hidden.first?.argumentsJSON == typedCall.argumentsJSON && hidden.first?.storedArgumentsJSON.contains(WebMailSites.hiddenArgumentsNote) == true
-              && hidden.first?.storedArgumentsJSON.contains("秘密正文") == false && hidden.first?.storedArgumentsJSON.contains("我来回一封") == true
-              && !hiddenEncoded.contains("秘密正文") && hiddenDecoded?.argumentsJSON.contains(WebMailSites.hiddenArgumentsNote) == true && hiddenDecoded?.persistedArgumentsJSON == nil
-              && elsewhere.first?.persistedArgumentsJSON == nil && afterShop.last?.persistedArgumentsJSON == nil && afterMail.last?.persistedArgumentsJSON != nil,
-              "takeover mail: typed text on a mailbox page is hidden in the stored arguments only (stored \(hidden.first?.storedArgumentsJSON ?? "nil"))")
-        // 第 237 条（11-18）：不记"发过的地址"了；网页邮箱里发送每次都问，卡片上写"发给这些人，请仔细核对"，详细信息里列页面上找到的全部地址。
-        fakeHost.answers = [.allowed]
+              && inboxResult.persistedContent == nil && inboxResult.storableForm.content == inboxResult.content
+              && ((inboxStored["text"] as? String) ?? "").contains("老板") && inboxStored["transient"] == nil
+              && inboxNextStep.contains("老板") && ((inbox["mailbox_note"] as? String) ?? "").contains("留在这个对话里"),
+              "takeover mail 311: the inbox text is stored as-is and the next step in the same answer still sees it (\(inbox["error"] ?? inbox["mailbox"] ?? "nil"))")
+        // 以前存成占位的旧记录：状态条照旧认得出。
+        let oldPlaceholder: [String: Any] = ["ok": true, "transient": true, "note": WebMailSites.placeholderNote]
+        check(WebBrowserTool.completedText(oldPlaceholder) == "读了邮箱网页（内容不保存）", "takeover mail: an old placeholder record still shows as not kept")
+        // 第 317 条（12-08 用户：发邮件"我说不行别问了"）：网页邮箱里发送不再问（原来第 237 条每次都问），靠提示词让模型发之前自己核对。
+        let asksBeforeSend = fakeHost.asks.count
         let firstSend = decode(await browse(act, ["actions": [["action": "click", "ref": ref(inbox, text: "发送")]]]))
-        let firstAsk = fakeHost.asks.last
-        check(firstSend["ok"] as? Bool == true && (firstSend["url"] as? String)?.contains("mail/sent") == true && firstAsk?.kind == .action(.send, mustAsk: true)
-              && firstAsk?.message.contains("发给这些人，请仔细核对：") == true && firstAsk?.message.contains("friend@example.com") == true
-              && firstAsk?.message.contains("没发过") == false && firstAsk?.question.contains("上发送吗") == true
-              && firstAsk?.detailItems.contains { $0.title.hasPrefix("App 从页面上找到的全部邮箱地址") && $0.body.contains("friend@example.com") } == true,
-              "takeover mail: sending from a mailbox asks, lists who it goes to and says to check (\(firstSend["error"] ?? firstSend["url"] ?? "nil"))")
-        let inbox2 = decode(await browse(open, ["url": "wxtest://mail/inbox"]))
-        fakeHost.skipped = [.send]
-        fakeHost.answers = [.allowed]
-        let askCount = fakeHost.asks.count
-        let secondSend = decode(await browse(act, ["actions": [["action": "click", "ref": ref(inbox2, text: "发送")]]]))
-        check(secondSend["ok"] as? Bool == true && fakeHost.asks.count == askCount + 1 && fakeHost.asks.last?.kind == .action(.send, mustAsk: true),
-              "takeover mail: even with 发送 skipped, sending from a mailbox asks again (no memory of past recipients)")
-        fakeHost.skipped = []
-        // 第 255 条：开着"完全权限"，网页邮箱里发送、点邮件里的链接照旧问（都拒绝，不留下什么）。
+        check(firstSend["ok"] as? Bool == true && (firstSend["url"] as? String)?.contains("mail/sent") == true && fakeHost.asks.count == asksBeforeSend,
+              "takeover mail 317: sending from a mailbox no longer asks (\(firstSend["error"] ?? firstSend["url"] ?? "nil"), asks +\(fakeHost.asks.count - asksBeforeSend))")
+        // 第 255 条：开着"完全权限"，点邮件里的链接照旧问（拒绝，不留下什么）；发送本来就不问了。
         do {
             fakeHost.fullPermission = true
-            let inboxFull = decode(await browse(open, ["url": "wxtest://mail/inbox"]))
+            let inboxFull2 = decode(await browse(open, ["url": "wxtest://mail/inbox"]))
             let asksBeforeFullMail = fakeHost.asks.count
             fakeHost.answers = [.denied]
-            let fullMailSend = decode(await browse(act, ["actions": [["action": "click", "ref": ref(inboxFull, text: "发送")]]]))
-            let fullMailSendAsk = fakeHost.asks.last
-            let inboxFull2 = decode(await browse(open, ["url": "wxtest://mail/inbox"]))
-            fakeHost.answers = [.denied]
             let fullMailLink = decode(await browse(act, ["actions": [["action": "click", "ref": ref(inboxFull2, text: "邮件里的链接")]]]))
-            check(failed(fullMailSend, "user_denied") && fullMailSendAsk?.kind == .action(.send, mustAsk: true)
-                    && failed(fullMailLink, "mail_link_denied") && fakeHost.asks.last?.kind == .mailLink && fakeHost.asks.count == asksBeforeFullMail + 2,
-                  "full permission: sending from a mailbox and opening a mail link still ask (\(fullMailSend["error_code"] ?? "ok?") \(fullMailLink["error_code"] ?? "ok?"))")
+            check(failed(fullMailLink, "mail_link_denied") && fakeHost.asks.last?.kind == .mailLink && fakeHost.asks.count == asksBeforeFullMail + 1,
+                  "full permission: opening a mail link still asks (\(fullMailLink["error_code"] ?? "ok?"))")
             fakeHost.fullPermission = false
             fakeHost.answers = []
         }
@@ -10727,14 +11165,14 @@ extension StreamingInteractionRegression {
               "takeover chat: the row ends with 你自己操作完了 (saw \(rows.map(\.text)))")
         check(records.count == 2 && records[1].output.contains("user_took_over") && records[1].status == .completed && browser.pendingTakeover == nil,
               "takeover chat: the record keeps the handed-back page (\(records.map { "\($0.status) \($0.output.prefix(50))" }))")
-        // 危险动作的三按钮弹框：允许且不再问 → 设置里记下类别。
+        // 危险动作的三按钮弹框：允许且不再问 → 设置里记下类别。第 317 条起只剩购买、下单问：点"立即购买"（e15，排在"显示的密码"后面）。
         StreamingReplayURLProtocol.configureRequests([
             [toolPacket("call_t3", index: 0, open, ["url": "wxtest://shop/index"]), finish, done],
-            [toolPacket("call_t4", index: 0, act, ["actions": [["action": "click", "ref": "e9"]]]), finish, done],
-            [StreamingPipelineRegression.packet(["content": "删好了。"], delay: 10), done]
+            [toolPacket("call_t4", index: 0, act, ["actions": [["action": "click", "ref": "e15"]]]), finish, done],
+            [StreamingPipelineRegression.packet(["content": "下好单了。"], delay: 10), done]
         ])
         let assistant2 = ChatMessage(role: .assistant, text: "", isStreaming: true)
-        let session2 = ChatSession(title: "删除", messages: [ChatMessage(role: .user, text: "帮我删掉"), assistant2])
+        let session2 = ChatSession(title: "下单", messages: [ChatMessage(role: .user, text: "帮我下单"), assistant2])
         let store2 = ChatStore(regressionSessions: [session2])
         store2.settings.browserPermission = .always
         window.rootViewController = UIHostingController(rootView: ChatView(store: store2).preferredColorScheme(.light))
@@ -10748,19 +11186,19 @@ extension StreamingInteractionRegression {
         }
         await pause(700)
         screenshot(window, "takeover-ask-bar")
-        check(askPending?.kind == .browserAction(.delete, mustAsk: false) && askPending?.title == "AI 想在 shop 上点“删除”（删除）"
-              && askPending?.alwaysAllowNote == "“删除”这一类以后不再问",
-              "takeover chat: 删除 on a logged-in site shows the three-button bar (saw \(askPending?.title ?? "nil"))")
+        check(askPending?.kind == .browserAction(.purchase, mustAsk: false) && askPending?.title == "AI 想在 shop 上点“立即购买”（购买、下单）"
+              && askPending?.alwaysAllowNote == "“购买、下单”这一类以后不再问",
+              "takeover chat: 立即购买 on a logged-in site shows the three-button bar (saw \(askPending?.title ?? "nil"))")
         store2.resolvePendingToolPermission(allowed: true, skipFuture: true)
         for _ in 0..<300 {
-            if let message = store2.message(id: assistant2.id), !message.isStreaming, message.text.contains("删好了") { break }
+            if let message = store2.message(id: assistant2.id), !message.isStreaming, message.text.contains("下好单了") { break }
             await pause(100)
         }
         _ = await task2.value
         let rows2 = (store2.message(id: assistant2.id)?.processSegments ?? []).filter { $0.kind == .toolActivity }
-        check(store2.settings.browserSkippedAskCategories == [.delete] && rows2.count == 2 && rows2[1].status == .completed && rows2[1].text.hasPrefix("已在网页上操作 1 步"),
+        check(store2.settings.browserSkippedAskCategories == [.purchase] && rows2.count == 2 && rows2[1].status == .completed && rows2[1].text.hasPrefix("已在网页上操作 1 步"),
               "takeover chat: 允许，这一类以后不再问 records the category in settings and the click runs (\(rows2.map(\.text)))")
-        store2.updateBrowserSkippedCategory(.delete, skipped: false)
+        store2.updateBrowserSkippedCategory(.purchase, skipped: false)
         check(store2.settings.browserSkippedAskCategories.isEmpty, "takeover settings: a skipped category can be switched back to asking")
         // 点停止：等接手时停止 → 卡片收掉、这行不算完成。
         StreamingReplayURLProtocol.configureRequests([
@@ -12888,6 +13326,70 @@ extension StreamingInteractionRegression {
               "settings reorg: + only holds 拍照 / 照片 / 文件, no 常用提示词 (\(menuLabels.filter { ["拍照", "照片", "文件", "常用", "联网", "上下文", "Agent"].contains(where: $0.hasPrefix) }))")
         screenshot(composer, "reorg-plus-menu")
         composer.isHidden = true
+
+        // 9. 第 312、313 条（12-02 用户定）：输入框下面固定"+"、对话设置、文件夹、Agent，不再有"联网"标签；Agent 没开时文件夹、Agent 都灰着。
+        //    回答时这几个都能点；回答中途在对话设置里关掉长期记忆，这次回答后面那一批照样给记忆工具（用发送时那份），下一次发送才不给。
+        let tag312 = String(UUID().uuidString.prefix(6))
+        let memoryArguments = String(data: try! JSONSerialization.data(withJSONObject: [
+            "purpose": "记住用户的学习情况", "user_message": "记一下", "content": "回归测试记忆：第 312 条 \(tag312)"
+        ], options: [.sortedKeys]), encoding: .utf8)!
+        StreamingReplayURLProtocol.configureRequests([
+            [raw(["choices": [["index": 0, "delta": ["role": "assistant", "tool_calls": [[
+                "index": 0, "id": "call_312", "type": "function",
+                "function": ["name": "update_memory", "arguments": memoryArguments]
+             ]]]]]], delay: 1_200),
+             raw(["choices": [["index": 0, "delta": [String: String](), "finish_reason": "tool_calls"]]], delay: 10), done],
+            [text("记好了。"), done]
+        ])
+        var webConfiguration = configuration
+        webConfiguration.nativeWebSearchEnabled = true
+        let sendingAssistant = ChatMessage(role: .assistant, text: "", isStreaming: true)
+        let sendingSession = ChatSession(title: "回答时改设置", messages: [ChatMessage(role: .user, text: "记一下我在学高数"), sendingAssistant],
+                                         conversationSettings: ConversationSettings(configuration: webConfiguration))
+        let sendingStore = ChatStore(regressionSessions: [sendingSession])
+        sendingStore.settings.configurations = [webConfiguration]
+        sendingStore.settings.activeConfigurationID = webConfiguration.id
+        let sendingWindow = UIWindow(windowScene: scene)
+        sendingWindow.frame = CGRect(x: 0, y: 0, width: width, height: 844)
+        sendingWindow.rootViewController = UIHostingController(rootView: ChatView(store: sendingStore)
+            .environment(\.appThemeStyle, sendingStore.settings.themeStyle).preferredColorScheme(.light))
+        sendingWindow.makeKeyAndVisible()
+        await pause(1_000)
+        func element(_ label: String) -> NSObject? { accessibilityElements(in: sendingWindow, label: label).first }
+        let rowLabels = ["更多功能", "对话设置", "文件夹", "Agent"]
+        let rowFrames = rowLabels.map { element($0)?.accessibilityFrame }
+        let inOrder = rowFrames.allSatisfy { $0 != nil }
+            && zip(rowFrames.dropLast(), rowFrames.dropFirst()).allSatisfy { ($0.0?.maxX ?? 999) <= ($0.1?.minX ?? 0) + 1 }
+        check(inOrder && element("联网已打开") == nil
+                && !accessibilityLabels(in: sendingWindow).contains("联网")
+                && element("Agent")?.accessibilityValue == "已关闭"
+                && element("文件夹")?.accessibilityHint == "打开\(AdvancedTools.displayName)后可用",
+              "composer 313: + / 对话设置 / 文件夹 / Agent always sit in a row, no 联网 tag even with web search on, 文件夹 and Agent dim while Agent is off "
+                + "(frames \(rowFrames.map { $0.map { Int($0.minX) } ?? -1 }), Agent \(element("Agent")?.accessibilityValue ?? "nil"), folder hint \(element("文件夹")?.accessibilityHint ?? "nil"))")
+        let loop = await sendingStore.regressionStartManagedToolLoop(assistantID: sendingAssistant.id)
+        for _ in 0..<200 where StreamingReplayURLProtocol.progress().requests < 1 { await pause(10) }
+        await pause(300)
+        let notEnabled = rowLabels.filter { (element($0)?.accessibilityTraits ?? .notEnabled).contains(.notEnabled) }
+        check(sendingStore.isSending && notEnabled.isEmpty,
+              "composer 312: while answering, + / 对话设置 / 文件夹 / Agent can all be tapped (sending \(sendingStore.isSending), not enabled \(notEnabled))")
+        screenshot(sendingWindow, "composer-312-while-answering")
+        // 回答中途（第一批工具还没回来）在对话设置里关掉这个对话的长期记忆。
+        sendingStore.updateSelectedConversationLongTermMemory(false)
+        let memoryOffMidway = !sendingStore.longTermMemoryEnabled(in: sendingStore.selectedSession)
+        _ = await loop.value
+        await pause(300)
+        func toolNames(_ body: String) -> [String] {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any],
+                  let tools = object["tools"] as? [[String: Any]] else { return [] }
+            return tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+        }
+        let bodies312 = StreamingReplayURLProtocol.requestBodies()
+        let secondTools = bodies312.count > 1 ? toolNames(bodies312[1]) : []
+        check(memoryOffMidway && bodies312.count == 2 && toolNames(bodies312[0]).contains("update_memory") && secondTools.contains("update_memory")
+                && sendingStore.message(id: sendingAssistant.id)?.text == "记好了。",
+              "composer 312: turning long-term memory off mid-answer does not change this answer, the second batch still offers update_memory "
+                + "(off midway \(memoryOffMidway), requests \(bodies312.count), second tools \(secondTools), text \(sendingStore.message(id: sendingAssistant.id)?.text ?? "nil"))")
+        sendingWindow.isHidden = true
     }
 }
 
@@ -13222,6 +13724,16 @@ extension StreamingInteractionRegression {
         check(autoRun.ok && autoHeight > 170 && autoHeight < 230 && fixedRun.ok && fixedRun.pageSize?.height == 120,
               "widget grow: in the tool run, no height → measured from the visible page; a written height stays as written "
                 + "(auto \(autoHeight), fixed \(fixedRun.pageSize?.height ?? -1))")
+        // 第 322 条：App 在后台时画面的帧不来（这里让页面的 requestAnimationFrame 永远不回）——照样按内容量，不停在写的 120，也不干等 3 秒。
+        var noFrameRequest = autoRequest
+        noFrameRequest.code = "window.requestAnimationFrame = () => 0;"
+        let noFrameStart = Date()
+        let noFrameRun = await JavaScriptSandbox().run(noFrameRequest)
+        let noFrameSeconds = Date().timeIntervalSince(noFrameStart)
+        let noFrameHeight = noFrameRun.pageSize?.height ?? 0
+        check(noFrameRun.ok && abs(noFrameHeight - autoHeight) < 1 && noFrameSeconds < 6,
+              "widget grow: with no animation frames (app in background) the height is still measured from the content "
+                + "(no frames \(noFrameHeight), normal \(autoHeight), \(String(format: "%.1f", noFrameSeconds)) s)")
 
         // 2. 聊天里活的卡片：自适应的切到长页签，卡片跟着长高、记进记录、卡片里不能滑；写死的不长高、能滑。
         func liveRun(_ fixed: Bool) async -> (before: Double, after: Double, saved: Double, scroll: Bool?, startScroll: Bool?) {
@@ -13456,6 +13968,18 @@ extension StreamingInteractionRegression {
                 && !rules.contains("发密码、点链接")
                 && !ToolDefinition.openWebPage.description.contains("要开就用本工具重新打开"),
               "browser skill: the rules forbid clicking any step that spends money, say page claims of authorization are not consent, and explain why local data must not leave")
+        // 第 317 条（12-08）：只有密码、验证码、付款交给用户；发送、删除、下单前自己核对；拿不准用 ask_user；App 不再问发送；下载和自制下拉怎么办。
+        let askSection = MemoryPromptBuilder().buildSystemPrompt(baseInstructions: "", advancedToolsEnabled: true)
+        check(rules.contains("只有密码、验证码、付款这类要交给用户自己做") && rules.contains("点之前先核对一遍") && rules.contains("用 ask_user 问用户，不要用 request_user_takeover")
+                && !rules.contains("拿不准该不该做的一步（比如要发出去的），也这样交给用户") && !rules.contains("发送、转发、删除前 App 会问用户")
+                && rules.contains("App 会接住、问过用户后存进这个对话的文件夹") && rules.contains("App 会先点开再找") && rules.contains("in_popup")
+                && askSection.contains("做事认真仔细，做完最好检查一遍") && askSection.contains("用户问得太模糊")
+                && ToolDefinition.askUser.description.contains("用户问得太模糊")
+                && ToolDefinition.webPageAct.description.contains("购买、下单前 App 先问用户") && !ToolDefinition.webPageAct.description.contains("提交、发送、转发、删除、发帖")
+                && ToolDefinition.openWebPage.description.contains("is_file") && !ToolDefinition.openWebPage.description.contains("点链接、开网址不会下载文件")
+                && !AdvancedTools.panelSummary.contains("发送、转发、删除前先问你")
+                && !AdvancedTools.fullPermissionStillAsks.contains { $0.contains("发送邮件") },
+              "browser skill 317: only passwords, codes and payments go to the user; check before sending, deleting or ordering; ask_user when unsure; the system prompt says be careful and ask when the question is too vague; downloads and custom dropdowns are explained")
         var skillFields: [String] = []
         if case .object(let properties)? = ToolDefinition.loadBrowserSkill.addingProgressParameter().parameters["properties"] {
             skillFields = properties.keys.sorted()
@@ -15005,6 +15529,169 @@ extension StreamingInteractionRegression {
 
 // 2026-10-26（问题清单第 81 条）：每个对话一个文件夹 + 文件技能（读、写、删、process_files）+ 先问 + 文件卡片 + 文件夹页面。
 extension StreamingInteractionRegression {
+    /// 第 319 条：convert_file（PDF 转 Word）。现造一份 4 页的 PDF：标题、正文、列表、有线的表格、两栏、扫描页，
+    /// 每页（扫描页除外）有同样的页眉和页码。转成 docx 存进文件夹（原文件旁边、同名加编号），字一个不少，表格是 Word 表格，
+    /// 两栏页分栏，页眉页脚进 Word 的页眉页脚，扫描页认出字、原图也在；App 自己的 read_file 读得出来；
+    /// 不是 PDF、格式不对、坏文件、重名的报错；权限组、询问的话、状态条、规则里有它。
+    static func pdfToWordChecks() async {
+        let store = ConversationFileStore.shared
+        let session = ChatSession(messages: [])
+        func call(_ name: String, _ arguments: [String: Any]) -> ToolCall {
+            var arguments = arguments
+            arguments["purpose"] = "把 PDF 转成 Word"
+            arguments["user_message"] = "我把这个 PDF 转成 Word"
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            return ToolCall(id: "pw_\(UUID().uuidString.prefix(6))", name: name, argumentsJSON: json)
+        }
+        func run(_ name: String, _ arguments: [String: Any]) async -> [String: Any] {
+            let result = await ConversationFileTool.execute(call(name, arguments), session: session, sessions: [session], otherFoldersAllowed: false)
+            return ((try? JSONSerialization.jsonObject(with: Data(result.content.utf8))) as? [String: Any]) ?? ["parse_error": result.content]
+        }
+        func wordText(_ xml: String) -> String {
+            let regex = try! NSRegularExpression(pattern: "<w:t(?: [^>]*)?>([^<]*)</w:t>")
+            return regex.matches(in: xml, range: NSRange(xml.startIndex..., in: xml))
+                .map { (xml as NSString).substring(with: $0.range(at: 1)) }.joined()
+        }
+
+        // 造 PDF（UIKit 画的字是真的文字层；第 4 页是一整张图，当扫描页）。
+        let page = CGRect(x: 0, y: 0, width: 595, height: 842)
+        func draw(_ text: String, _ rect: CGRect, size: CGFloat, bold: Bool = false, align: NSTextAlignment = .natural,
+                  indent: CGFloat = 0, color: UIColor = .black) {
+            let style = NSMutableParagraphStyle()
+            style.alignment = align
+            style.firstLineHeadIndent = indent
+            style.lineSpacing = 4
+            NSAttributedString(string: text, attributes: [.font: bold ? UIFont.boldSystemFont(ofSize: size) : UIFont.systemFont(ofSize: size),
+                                                          .foregroundColor: color, .paragraphStyle: style]).draw(in: rect)
+        }
+        let scan = UIGraphicsImageRenderer(size: page.size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 2; return f }()).image { _ in
+            UIColor.white.setFill(); UIRectFill(page)
+            draw("SCAN TEST 2026", CGRect(x: 72, y: 120, width: 451, height: 40), size: 28, bold: true)
+            draw("扫描页的文字由系统认出来", CGRect(x: 72, y: 180, width: 451, height: 30), size: 20)
+        }
+        let leftText = "左栏第一段：" + String(repeating: "这是左边一栏的正文，用来测试两栏排版能不能照原样分栏。", count: 7)
+        let rightText = "右栏第二段：" + String(repeating: "这是右边一栏的正文，转换以后应该还在右边那一栏里。", count: 7)
+        let pdf = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            for number in 1...4 {
+                context.beginPage()
+                if number == 4 { scan.draw(in: page); continue }
+                draw("测试文档 · 转换测试", CGRect(x: 72, y: 30, width: 451, height: 14), size: 9, color: .darkGray)
+                context.cgContext.setLineWidth(0.6)
+                context.cgContext.stroke(CGRect(x: 72, y: 46, width: 451, height: 0))
+                draw("第 \(number) 页", CGRect(x: 72, y: 800, width: 451, height: 14), size: 9, align: .center)
+                switch number {
+                case 1:
+                    draw("季度工作报告", CGRect(x: 72, y: 80, width: 451, height: 30), size: 22, bold: true, align: .center)
+                    draw("本季度公司整体运行平稳，各项业务按计划推进。" + String(repeating: "在市场需求逐步回暖的背景下，主营业务收入保持增长。", count: 3),
+                         CGRect(x: 72, y: 130, width: 451, height: 90), size: 12, align: .justified, indent: 24)
+                    for (index, item) in ["收入同比增长百分之十二。", "客户满意度达到九十二分。", "研发投入占收入的两成。"].enumerated() {
+                        draw("•", CGRect(x: 80, y: 240 + CGFloat(index) * 24, width: 10, height: 18), size: 12)
+                        draw(item, CGRect(x: 96, y: 240 + CGFloat(index) * 24, width: 420, height: 18), size: 12)
+                    }
+                case 2:
+                    draw("二、数据表格", CGRect(x: 72, y: 80, width: 451, height: 24), size: 16, bold: true)
+                    let rows = [["部门", "收入", "增长率"], ["华东", "1250", "12.5%"], ["华南", "760", "-2.3%"], ["合计", "2010", "6.1%"]]
+                    let widths: [CGFloat] = [120, 120, 120]
+                    let top: CGFloat = 120, height: CGFloat = 26
+                    context.cgContext.setLineWidth(0.8)
+                    for row in 0...rows.count {
+                        context.cgContext.stroke(CGRect(x: 72, y: top + CGFloat(row) * height, width: widths.reduce(0, +), height: 0))
+                    }
+                    var x: CGFloat = 72
+                    for column in 0...widths.count {
+                        context.cgContext.stroke(CGRect(x: x, y: top, width: 0, height: CGFloat(rows.count) * height))
+                        if column < widths.count { x += widths[column] }
+                    }
+                    for (r, row) in rows.enumerated() {
+                        var cellX: CGFloat = 72
+                        for (c, cell) in row.enumerated() {
+                            draw(cell, CGRect(x: cellX + 6, y: top + CGFloat(r) * height + 6, width: widths[c] - 12, height: 16), size: 11, bold: r == 0)
+                            cellX += widths[c]
+                        }
+                    }
+                default:
+                    draw(leftText, CGRect(x: 72, y: 80, width: 215, height: 600), size: 11, align: .justified)
+                    draw(rightText, CGRect(x: 308, y: 80, width: 215, height: 600), size: 11, align: .justified)
+                }
+            }
+        }
+        do {
+            _ = try await store.write(pdf, sessionID: session.id, name: "资料/报告.pdf", source: .user, overwrite: false)
+            _ = try await store.write(Data("不是 PDF".utf8), sessionID: session.id, name: "说明.txt", source: .user, overwrite: false)
+            _ = try await store.write(Data("%PDF-1.4 坏了".utf8), sessionID: session.id, name: "坏.pdf", source: .user, overwrite: false)
+        } catch {
+            check(false, "pdf to word: could not put the test files into the folder (\(error))")
+            return
+        }
+
+        let started = Date()
+        let first = await run(ToolDefinition.convertFile.name, ["name": "资料/报告.pdf", "to": "docx"])
+        let seconds = Date().timeIntervalSince(started)
+        let second = await run(ToolDefinition.convertFile.name, ["name": "资料/报告.pdf", "to": "docx"])
+        let names = [first, second].map { (($0["written"] as? [[String: Any]])?.first?["name"] as? String) ?? "-" }
+        let notes = (first["notes"] as? [String]) ?? []
+        check(first["ok"] as? Bool == true && names == ["资料/报告.docx", "资料/报告 2.docx"] && (first["pages"] as? NSNumber)?.intValue == 4
+                && (first["tables"] as? NSNumber)?.intValue == 1 && first["problems"] == nil
+                && notes.contains { $0.contains("页眉页脚") } && notes.contains { $0.contains("第 4 页是扫描的") } && notes.contains { $0.contains("第 3 页按原样分栏") }
+                && ConversationFileTool.completedText(first, toolName: ToolDefinition.convertFile.name) == "已转好 资料/报告.docx"
+                && ConversationFileTool.writtenPaths(first) == ["资料/报告.docx"],
+              String(format: "pdf to word: convert_file saves 资料/报告.docx next to the PDF in %.1f s, a second one becomes 报告 2.docx, 4 pages, 1 table, notes say header/footer, scanned page 4, columns on page 3 (%@, pages %@, tables %@, notes %@)",
+                     seconds, names.joined(separator: ", "), "\(first["pages"] ?? "-")", "\(first["tables"] ?? "-")", notes.joined(separator: " | ")))
+
+        let docx = (try? await store.read(sessionID: session.id, name: "资料/报告.docx")) ?? Data()
+        let info = await store.info(sessionID: session.id, name: "资料/报告.docx")
+        let documentXML = ChatAttachment.zipEntry(named: "word/document.xml", in: docx).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let headerXML = ChatAttachment.zipEntry(named: "word/header1.xml", in: docx).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let footerXML = ChatAttachment.zipEntry(named: "word/footer1.xml", in: docx).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let text = wordText(documentXML)
+        let table = documentXML.range(of: "<w:tbl>").flatMap { start in
+            documentXML.range(of: "</w:tbl>", range: start.upperBound..<documentXML.endIndex).map { String(documentXML[start.lowerBound..<$0.upperBound]) }
+        } ?? ""
+        let wanted = ["季度工作报告", "本季度公司整体运行平稳", "收入同比增长百分之十二", "研发投入占收入的两成", "二、数据表格", "左栏第一段", "右栏第二段", "SCAN TEST 2026"]
+        let missing = wanted.filter { !text.contains($0) }
+        check(info?.source == .ai && ConversationFileTool.officeProblem(docx, name: "报告.docx") == nil && missing.isEmpty
+                && ["部门", "华东", "-2.3%", "合计"].allSatisfy { wordText(table).contains($0) }
+                && documentXML.contains("w:num=\"2\"") && documentXML.contains("<w:drawing")
+                && wordText(headerXML).contains("测试文档") && footerXML.contains("PAGE") && !text.contains("测试文档 · 转换测试"),
+              "pdf to word: the docx opens, every piece of text is there, the table is a Word table, page 3 has two columns, the scan image is kept, the header and page number moved into Word's header/footer (missing \(missing), \(docx.count) bytes, table \(wordText(table).prefix(40)))")
+
+        // App 自己读 docx 也读得出来（read_file）。
+        let readBack = await run(ToolDefinition.readFile.name, ["name": "资料/报告.docx"])
+        let readText = (readBack["text"] as? String) ?? ""
+        check(readBack["ok"] as? Bool == true && readText.contains("季度工作报告") && readText.contains("华东") && readText.contains("右栏第二段"),
+              "pdf to word: read_file reads the converted docx back (\(readText.count) chars)")
+
+        // 报错：不是 PDF、格式不对、坏文件、output 不是 docx、output 重名不覆盖；写了 overwrite 才覆盖。
+        let notPDF = await run(ToolDefinition.convertFile.name, ["name": "说明.txt", "to": "docx"])
+        let badFormat = await run(ToolDefinition.convertFile.name, ["name": "资料/报告.pdf", "to": "xlsx"])
+        let broken = await run(ToolDefinition.convertFile.name, ["name": "坏.pdf", "to": "docx"])
+        let badOutput = await run(ToolDefinition.convertFile.name, ["name": "资料/报告.pdf", "to": "docx", "output": "结果.pdf"])
+        let taken = await run(ToolDefinition.convertFile.name, ["name": "资料/报告.pdf", "to": "docx", "output": "资料/报告.docx"])
+        let replaced = await run(ToolDefinition.convertFile.name, ["name": "资料/报告.pdf", "to": "docx", "output": "资料/报告.docx", "overwrite": true])
+        let codes = [notPDF, badFormat, broken, badOutput, taken].map { ($0["error_code"] as? String) ?? "-" }
+        check(codes == ["unsupported_source", "unsupported_format", "convert_failed", "invalid_name", "file_exists"]
+                && replaced["ok"] as? Bool == true && replaced["overwritten"] as? Bool == true
+                && (replaced["note"] as? String)?.contains("回收站") == true,
+              "pdf to word: a txt, another format, a broken PDF, a non-docx output and a taken name come back as errors; overwrite replaces and says the old one is in the trash (\(codes))")
+
+        // 权限、询问、状态条、规则。
+        let askCall = call(ToolDefinition.convertFile.name, ["name": "资料/报告.pdf", "to": "docx"])
+        let namedCall = call(ToolDefinition.convertFile.name, ["name": "报告.pdf", "to": "docx", "output": "新报告.docx", "overwrite": true])
+        check(ToolDefinition.fileToolNames.contains(ToolDefinition.convertFile.name)
+                && AdvancedTools.PermissionGroup.group(for: askCall, sessionID: session.id) == .fileWrite
+                && AdvancedTools.askQuestion(for: askCall) == "要让 AI 把它转成 Word 文件，存进对话文件夹吗？"
+                && ConversationFileTool.askDetail(for: askCall) == "资料/报告.pdf → 资料/报告.docx"
+                && ConversationFileTool.askDetail(for: namedCall) == "报告.pdf → 新报告.docx（已有的会被覆盖，旧的放进回收站）"
+                && ConversationFileTool.runningText(for: askCall) == "正在把 资料/报告.pdf 转成 Word……"
+                && ConversationFileTool.actionName(forTool: ToolDefinition.convertFile.name) == "转换格式"
+                && ToolIconKind(toolName: ToolDefinition.convertFile.name) == .files
+                && ToolDefinition.fileSkillRules.contains("convert_file")
+                && ToolDefinition.loadFileSkill.description.contains("把 PDF 直接转成 Word")
+                && ToolDefinition.convertFile.description.contains("扫描页"),
+              "pdf to word: convert_file comes with the file skill, asks under 改文件 with its own question and detail, shows its own status line and icon, and the rules mention it")
+        await store.removeFolder(sessionID: session.id)
+    }
+
     static func conversationFilesChecks() async {
         typealias Packet = StreamingReplayURLProtocol.Packet
         func object(_ result: ToolResult) -> [String: Any] {
@@ -21929,4 +22616,231 @@ final class ReasoningProbeStubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+}
+
+// MARK: - 第 320 条（2026-12-09）：AI 在正式回答里写画图引用，图出在引用的位置
+
+extension StreamingInteractionRegression {
+    static func widgetRefChecks() async {
+        // 一、引用的写法、复制时换成的字、尾巴里藏不藏。
+        let line = WidgetReference.markdown(title: "红[图]", callID: "call_x1")
+        check(line == "![红图](widget:call_x1)" && WidgetReference.callID(fromSource: "widget:call_x1") == "call_x1"
+              && WidgetReference.callID(fromSource: "https://a.b/c.png") == nil,
+              "widget ref: the embed line drops brackets from the title and widget: sources give the call id (\(line))")
+        let answer = "先看图：\n\n![红图](widget:call_x1)\n\n中间\n\n![](widget:call_x1)\n后面"
+        check(WidgetReference.callIDs(in: answer) == ["call_x1", "call_x1"]
+              && WidgetReference.plainText(answer) == "先看图：\n\n[图：红图]\n\n中间\n\n[图]\n后面",
+              "widget ref: references are found in order and copy as [图：标题] (\(WidgetReference.plainText(answer)))")
+        check(WidgetReference.normalized(answer) == "先看图：\n\n![红图](widget:call_x1)\n\n中间\n\n![](widget:call_x1)\n\n后面"
+              && WidgetReference.normalized("![a](widget:b)\n") == "![a](widget:b)\n"
+              && WidgetReference.normalized("没有引用\n的字") == "没有引用\n的字",
+              "widget ref: a reference line directly followed by text gets a blank line, only once the next text arrives")
+        let tails: [(String, String)] = [
+            ("说明\n![红图](widget:call_x1)\n后面", "说明\n\n后面"),
+            ("说明\n![红", "说明\n"), ("说明\n![红图]", "说明\n"), ("说明\n![红图](wid", "说明\n"),
+            ("说明\n![红图](widget:call_", "说明\n"), ("说明\n!", "说明\n"),
+            ("太好了!", "太好了!"), ("![照片](https://a.b/c.png", "![照片](https://a.b/c.png"),
+        ]
+        let tailResults = tails.map { WidgetReference.hidingInTail($0.0) }
+        check(zip(tails, tailResults).allSatisfy { $0.0.1 == $0.1 },
+              "widget ref: the streaming tail hides complete and half-written references but nothing else (\(tailResults))")
+
+        // 二、解析：引用自成一块，把段落切开。
+        func kinds(_ source: String) -> [String] {
+            RichMarkdownParser.parse(source).map { block in
+                switch block {
+                case let .widget(callID, title): return "w:\(callID):\(title)"
+                case .paragraph: return "p"
+                default: return "other"
+                }
+            }
+        }
+        let parsed = [kinds("前面\n\n![红图](widget:call_x1)\n\n后面"), kinds("如图![红图](widget:call_x1)所示"),
+                      kinds(WidgetReference.normalized("![红图](widget:call_x1)\n后面")), kinds("![照片](https://a.b/c.png)")]
+        check(parsed[0] == ["p", "w:call_x1:红图", "p"] && parsed[1] == ["p", "w:call_x1:红图", "p"]
+              && parsed[2] == ["w:call_x1:红图", "p"] && parsed[3] == ["p"],
+              "widget ref: a reference becomes its own widget block and splits the paragraph; ordinary images stay inline (\(parsed))")
+        // 12-10 补漏：标题行、表格格子、代码块里的引用出不了图，不算放过了（图照样接在最后）；列表、引用块、段落中间的算。
+        let shownSource = "# 标题 ![a](widget:h1)\n\n| 列 |\n| --- |\n| ![b](widget:t1) |\n\n```\n![c](widget:c1)\n```\n\n"
+            + "- ![d](widget:l1)\n\n> ![e](widget:q1)\n\n正文![f](widget:p1)正文"
+        let shown = WidgetReference.shownCallIDs(in: shownSource)
+        check(shown == ["l1", "q1", "p1"] && WidgetReference.shownCallIDs(in: shownSource) == shown,
+              "widget ref: references in a heading, a table cell or a code block don't count as placed; list, quote and paragraph ones do (\(shown))")
+
+        // 三、图的记录：引用旧版显示最后一版、没引用到的放最后、工具行不挂、停下时出现过的留着。
+        let widgets = JSWidgetStore.shared
+        let sid = UUID()
+        func make(_ id: String, title: String = "图", answerRef: Bool? = true) -> JSWidgetStore.Widget {
+            var widget = JSWidgetStore.Widget(callID: id, sessionID: sid, html: "<div>\(id)</div>", code: "", display: "static",
+                                             width: 200, height: 100, title: title)
+            widget.answerRef = answerRef
+            return widget
+        }
+        widgets.answerDidStart(sessionID: sid)
+        for id in ["v1", "v2", "solo", "old"] {
+            widgets.save(make(id, answerRef: id == "old" ? nil : true), snapshot: nil, darkMode: false)
+            widgets.didFinishDrawing(sessionID: sid, callID: id)
+        }
+        widgets.markReplaced(sessionID: sid, callID: "v1", by: "v2")
+        let heldResolves = widgets.referencedWidget(sessionID: sid, callID: "v1")?.callID == "v2"
+        let toolLine = widgets.toolLineWidget(sessionID: sid, callID: "solo") == nil
+        widgets.answerDidFinish(sessionID: sid, finishedCallIDs: ["v1", "v2", "solo", "old"])
+        let finishedResolves = widgets.referencedWidget(sessionID: sid, callID: "v1")?.callID == "v2"
+        let restNone = widgets.unreferencedWidgets(sessionID: sid, callIDs: ["v1", "v2", "solo", "old"], referenced: []).map(\.callID)
+        let restRef = widgets.unreferencedWidgets(sessionID: sid, callIDs: ["v1", "v2", "solo", "old"], referenced: ["v1"]).map(\.callID)
+        let oldOnLine = widgets.toolLineWidget(sessionID: sid, callID: "old") != nil
+        check(heldResolves && finishedResolves && toolLine && oldOnLine && restNone == ["v2", "solo"] && restRef == ["solo"],
+              "widget ref: a reference to a replaced version shows the latest; unreferenced finished pictures go to the end; new pictures never hang under the tool line, old records still do (held \(heldResolves), finished \(finishedResolves), tool line \(toolLine), old \(oldOnLine), rest \(restNone), rest with v1 \(restRef))")
+        // 12-10 补漏：引用只写在表格格子里的图，回答写完后接在最后（原来算放过了，图丢了）。
+        var tableAnswer = ChatMessage(role: .assistant, text: "| 图 |\n| --- |\n| ![表格里](widget:solo) |")
+        tableAnswer.processSegments = [AssistantProcessSegment(kind: .toolActivity, text: "已生成小部件", toolCallID: "solo",
+                                                               toolName: ToolDefinition.runJavaScript.name, status: .completed)]
+        let tableShown = MessageBubble.answerDisplayText(of: tableAnswer, sessionID: sid)
+        check(tableShown.hasSuffix("\n\n![图](widget:solo)"),
+              "widget ref: a picture referenced only inside a table cell is added at the end of the answer (\(tableShown.suffix(40)))")
+        // 停下：引用处出现过的留着（记成看过），没出现过的照旧不出来（第 183 条）。
+        widgets.answerDidStart(sessionID: sid)
+        widgets.save(make("s1"), snapshot: nil, darkMode: false)
+        widgets.didFinishDrawing(sessionID: sid, callID: "s1")
+        widgets.save(make("s2"), snapshot: nil, darkMode: false)
+        widgets.didFinishDrawing(sessionID: sid, callID: "s2")
+        widgets.noteShownInline(sessionID: sid, callID: "s1")
+        let notYet = widgets.widget(sessionID: sid, callID: "s1")?.answerFinished == false
+        widgets.answerDidFinish(sessionID: sid)
+        let kept = widgets.widget(sessionID: sid, callID: "s1")?.answerFinished == true
+        let hidden = widgets.widget(sessionID: sid, callID: "s2")?.answerFinished == false
+            && widgets.unreferencedWidgets(sessionID: sid, callIDs: ["s1", "s2"], referenced: ["s1"]).isEmpty
+        check(notYet && kept && hidden,
+              "widget ref: after a stop, a picture already shown at its reference stays (saved as seen), one never shown stays hidden (not yet \(notYet), kept \(kept), hidden \(hidden))")
+        widgets.removeSession(sid)
+
+        await widgetRefChatChecks()
+    }
+
+    /// 真的走一遍：画一张红图，正式回答里写引用；写的过程中引用前不出图、尾巴不露引用，写到引用图就出来（回答还没写完），
+    /// 图在引用前后两段字中间、只出一张（工具行下面不挂）；复制的字是"[图：红图]"。再来一条不写引用的：图在回答最后。
+    static func widgetRefChatChecks() async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "widget ref chat: no window scene"); return
+        }
+        typealias Packet = StreamingReplayURLProtocol.Packet
+        func raw(_ object: [String: Any], delay: Int) -> Packet {
+            let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+            return .init(delayMS: delay, data: Data("data: ".utf8) + data + Data("\r\n\r\n".utf8))
+        }
+        let done = Packet(delayMS: 5, data: Data("data: [DONE]\r\n\r\n".utf8))
+        func jsCall(_ id: String, _ arguments: [String: Any]) -> Packet {
+            let json = String(data: try! JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys]), encoding: .utf8)!
+            return raw(["choices": [["index": 0, "delta": ["role": "assistant", "tool_calls": [[
+                "index": 0, "id": id, "type": "function", "function": ["name": "run_javascript", "arguments": json]
+            ]]]]]], delay: 10)
+        }
+        let finish = raw(["choices": [["index": 0, "delta": [String: String](), "finish_reason": "tool_calls"]]], delay: 10)
+        let red = "<div style=\"height:120px;background:#ff3b30\"></div>"
+        func redBand(_ image: UIImage) -> ClosedRange<CGFloat>? {
+            guard let cg = image.cgImage else { return nil }
+            let width = cg.width, height = cg.height
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
+            var rows: [Int] = []
+            for y in 0..<height {
+                var count = 0
+                for x in stride(from: 0, to: width, by: 2) {
+                    let i = (y * width + x) * 4
+                    if pixels[i] > 220 && pixels[i + 1] < 90 && pixels[i + 2] < 80 { count += 1 }
+                }
+                if count > 20 { rows.append(y) }
+            }
+            guard let first = rows.first, let last = rows.last else { return nil }
+            return CGFloat(first) / image.scale...CGFloat(last) / image.scale
+        }
+        func frame(_ window: UIWindow, containing text: String) -> CGRect? {
+            accessibilityElements(in: window) { $0.contains(text) }.map(\.accessibilityFrame).min { $0.height < $1.height }
+        }
+
+        // 1. 写引用的：引用后面分几口慢慢写，好在回答还没写完时看到图。
+        StreamingReplayURLProtocol.configureRequests([
+            [jsCall("call_ref_1", ["purpose": "画红图", "user_message": "画一张红图", "code": "", "html": red, "display": "static", "title": "红图"]),
+             finish, done],
+            [StreamingPipelineRegression.packet(["content": "先看图："], delay: 300),
+             StreamingPipelineRegression.packet(["content": "\n\n![红图](widget:call_"], delay: 300),
+             StreamingPipelineRegression.packet(["content": "ref_1)\n\n这是一张"], delay: 300),
+             StreamingPipelineRegression.packet(["content": "红色的图。"], delay: 600),
+             StreamingPipelineRegression.packet(["content": "\n\n就这些。"], delay: 900),
+             StreamingPipelineRegression.packet(["content": "再补一句。"], delay: 900), done]
+        ])
+        let assistant = ChatMessage(role: .assistant, text: "", isStreaming: true)
+        let session = ChatSession(title: "引用", messages: [ChatMessage(role: .user, text: "画个红图"), assistant])
+        let store = ChatStore(regressionSessions: [session])
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+        window.makeKeyAndVisible()
+        _ = await SessionLoadingRegression.waitVisible(session.id, after: 0)
+        await pause(300)
+        let task = await store.regressionStartManagedToolLoop(assistantID: assistant.id, advancedTools: true)
+        final class Flag { var value = false }
+        let finished = Flag()
+        Task { @MainActor in _ = await task.value; finished.value = true }
+        var redBeforeRef = 0, redWhileWriting = false, rawRefShown = false, samples = 0
+        for _ in 0..<800 {
+            if finished.value { break }
+            let message = store.message(id: assistant.id)
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+            let band = redBand(image)
+            if !(message?.text.contains("ref_1)") ?? false) { redBeforeRef = max(redBeforeRef, band == nil ? 0 : 1) }
+            if message?.isStreaming == true, band != nil { redWhileWriting = true }
+            if accessibilityLabels(in: window).contains(where: { $0.contains("widget:") }) { rawRefShown = true }
+            samples += 1
+            await pause(50)
+        }
+        _ = await task.value
+        await pause(1500)
+        screenshot(window, "widget-ref-inline")
+        check(redBeforeRef == 0 && redWhileWriting && !rawRefShown && samples > 10,
+              "widget ref: no picture before the reference, the picture shows while the answer is still being written, the raw reference never shows (before \(redBeforeRef), while writing \(redWhileWriting), raw \(rawRefShown), samples \(samples))")
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let band = redBand(image)
+        let above = frame(window, containing: "先看图")
+        let below = frame(window, containing: "这是一张红色的图")
+        let titles = accessibilityElements(in: window, label: "红图").count
+        let placed = band.map { band in (above.map { $0.maxY <= band.lowerBound + 2 } ?? false) && (below.map { band.upperBound <= $0.minY + 2 } ?? false) } ?? false
+        check(placed && titles == 1,
+              "widget ref: the picture sits between the text before and after its reference, shown once (band \(String(describing: band)), above \(String(describing: above)), below \(String(describing: below)), titles \(titles))")
+        if let message = store.message(id: assistant.id) {
+            let copied = MessageBubble.selectableText(of: message)
+            check(copied.contains("[图：红图]") && !copied.contains("widget:"),
+                  "widget ref: selected / copied text shows [图：红图] instead of the reference (\(copied.prefix(80)))")
+        }
+        JSWidgetStore.shared.removeSession(session.id)
+        window.isHidden = true
+
+        // 2. 不写引用的：图在回答最后（字下面）。
+        StreamingReplayURLProtocol.configureRequests([
+            [jsCall("call_ref_2", ["purpose": "画红图", "user_message": "画一张红图", "code": "", "html": red, "display": "static", "title": "红图二"]),
+             finish, done],
+            [StreamingPipelineRegression.packet(["content": "画好了，就是这样。"], delay: 200), done]
+        ])
+        let assistant2 = ChatMessage(role: .assistant, text: "", isStreaming: true)
+        let session2 = ChatSession(title: "没引用", messages: [ChatMessage(role: .user, text: "画个红图"), assistant2])
+        let store2 = ChatStore(regressionSessions: [session2])
+        let window2 = UIWindow(windowScene: scene)
+        window2.rootViewController = UIHostingController(rootView: ChatView(store: store2).preferredColorScheme(.light))
+        window2.makeKeyAndVisible()
+        _ = await SessionLoadingRegression.waitVisible(session2.id, after: 0)
+        await pause(300)
+        let task2 = await store2.regressionStartManagedToolLoop(assistantID: assistant2.id, advancedTools: true)
+        _ = await task2.value
+        await pause(2000)
+        screenshot(window2, "widget-ref-bottom")
+        let image2 = UIGraphicsImageRenderer(bounds: window2.bounds).image { _ in window2.drawHierarchy(in: window2.bounds, afterScreenUpdates: true) }
+        let band2 = redBand(image2)
+        let text2 = frame(window2, containing: "画好了")
+        check(band2 != nil && text2.map { $0.maxY <= band2!.lowerBound + 2 } == true
+              && accessibilityElements(in: window2, label: "红图二").count == 1,
+              "widget ref: a picture the answer never referenced shows once, below the answer text (band \(String(describing: band2)), text \(String(describing: text2)))")
+        JSWidgetStore.shared.removeSession(session2.id)
+        window2.isHidden = true
+    }
 }

@@ -299,6 +299,8 @@ enum RichStressProbe {
                 lines.append(pad + "htmlBlock " + String(value.prefix(80)).replacingOccurrences(of: "\n", with: "⏎"))
             case .thematicBreak:
                 lines.append(pad + "hr")
+            case let .widget(callID, title):
+                lines.append(pad + "widget \(callID) \(title)")
             }
         }
         return lines
@@ -1328,6 +1330,7 @@ enum RichStressProbe {
         case let .table(table): return "table \(table.headers.count)列×\(table.rows.count)行"
         case .htmlBlock: return "htmlBlock"
         case .thematicBreak: return "hr"
+        case .widget: return "widget"
         }
     }
 
@@ -1343,6 +1346,7 @@ enum RichStressProbe {
         case .table: return "table"
         case .htmlBlock: return "html"
         case .thematicBreak: return "hr"
+        case .widget: return "widget"
         }
     }
 

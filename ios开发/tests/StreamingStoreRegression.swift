@@ -248,7 +248,8 @@ extension ChatStore {
             shouldUsePreviousResponseID: false, previousResponseID: nil, referenceLedger: .init())
         let result = try await sendWithMemoryTools(request: request, sessionSnapshot: session,
             configurationSnapshot: configuration, apiKeySnapshot: "offline-unused",
-            modelContext: context, fallbackModelContext: context, memoryToolsEnabled: true,
+            // 第 312 条起一次回答里不再每批重看长期记忆开没开，这里和正式发送一样按发送时这个对话开没开给（原来固定 true，靠每批重看把关掉的对话去掉）。
+            modelContext: context, fallbackModelContext: context, memoryToolsEnabled: longTermMemoryEnabled(in: session),
             // 和正式发送一样算（第 76 条：开着别的工具就一直给查工具记录）。
             advancedToolsEnabled: advancedTools,
             toolHistoryEnabled: shouldOfferToolHistoryLookup(session: session, isToolCompatibleProtocol: true, otherToolsOffered: true),
