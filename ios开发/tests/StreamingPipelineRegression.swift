@@ -32,10 +32,15 @@ final class StreamingReplayURLProtocol: URLProtocol, @unchecked Sendable {
         state.lock.lock(); defer { state.lock.unlock() }
         return (state.delivered, state.requests)
     }
+    /// 第 329 条（2.0 子代理）：几个对话同时发请求，先后不定，按请求体里的字挑回什么（不为 nil 时优先于 scripts / packets）。
+    nonisolated(unsafe) static var router: (@Sendable (String) -> [Packet]?)?
     private static func begin(body: Data) -> [Packet] {
         state.lock.lock(); defer { state.lock.unlock() }
         state.requests += 1
         state.bodies.append(body)
+        if let router, let routed = router(String(decoding: body, as: UTF8.self)) {
+            return routed
+        }
         if !state.scripts.isEmpty {
             return state.scripts[min(state.requests, state.scripts.count) - 1]
         }

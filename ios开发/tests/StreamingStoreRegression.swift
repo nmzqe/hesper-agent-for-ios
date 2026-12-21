@@ -420,6 +420,20 @@ extension ChatStore {
     }
 
     /// 2026-10-04 撤销记忆：这个会话改用离线配置，整轮重来走真实的 retryAssistantMessage → startSend。
+    /// 第 336 条真杀进程测试：当前选中的对话换成离线配置、开 Agent 工具（正式发送那条路，配置也设成当前的）。
+    func regressionPrepareKillSession(_ configuration: APIConfiguration) -> UUID? {
+        guard let id = selectedSessionID, let index = sessions.firstIndex(where: { $0.id == id }) else { return nil }
+        if !settings.configurations.contains(where: { $0.id == configuration.id }) {
+            settings.configurations.append(configuration)
+        }
+        settings.activeConfigurationID = configuration.id
+        if sessions[index].conversationSettings?.configurationID != configuration.id
+            || sessions[index].conversationSettings?.advancedToolsEnabled != true {
+            sessions[index].conversationSettings = ConversationSettings(configuration: configuration, advancedToolsEnabled: true)
+        }
+        return id
+    }
+
     func regressionBindOfflineConfiguration(sessionID: UUID) {
         let configuration = regressionOfflineConfiguration()
         settings.configurations.append(configuration)
@@ -553,8 +567,8 @@ enum RegressionBrowserSkill { nonisolated(unsafe) static var forced: Bool? = tru
 
 extension ChatStore {
     /// 第 90 条：跑一遍开 App 选对话那一步（真的提交），返回期间收藏、设置、参数表一共写了几次；
-    /// 再新建一个对话做对照（新建照旧写，证明计数是通的）。
-    func regressionLaunchAppSettingsWrites() -> (committed: Bool, launchWrites: Int, createWrites: Int) {
+    /// 第 339 条起新建对话只存新的那一个（也不写这三样）；最后直接存一次设置做对照（写 3 次，证明计数是通的）。
+    func regressionLaunchAppSettingsWrites() -> (committed: Bool, launchWrites: Int, createWrites: Int, controlWrites: Int) {
         let before = persistence.debugAppSettingsWriteCount
         let committed = prepareLaunchSession(
             storedSelectedSessionID: nil,
@@ -562,6 +576,8 @@ extension ChatStore {
         )
         let afterLaunch = persistence.debugAppSettingsWriteCount
         _ = createSession()
-        return (committed, afterLaunch - before, persistence.debugAppSettingsWriteCount - afterLaunch)
+        let afterCreate = persistence.debugAppSettingsWriteCount
+        persistAppSettings()
+        return (committed, afterLaunch - before, afterCreate - afterLaunch, persistence.debugAppSettingsWriteCount - afterCreate)
     }
 }
