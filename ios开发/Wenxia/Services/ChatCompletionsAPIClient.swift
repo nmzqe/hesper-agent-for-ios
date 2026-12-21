@@ -72,7 +72,6 @@ struct ChatCompletionsAPIClient: Sendable {
             reasoningText: reasoningText,
             responseID: nil,
             usage: decoded.usage?.clientUsage,
-            hasReasoningContent: !reasoningText.isEmpty,
             toolCalls: message.toolCalls.map(\.toolCall)
         )
     }

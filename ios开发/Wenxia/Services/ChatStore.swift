@@ -51,6 +51,8 @@ final class ChatStore: ObservableObject {
         let entryCount: Int
         /// 从第几轮重来（第 66 条）：1 是整轮重来。
         var round: Int = 1
+        /// 第 305 条：从你那条下面点的重试（确认后撤记忆、把你那条存成新版本再重发）。
+        var userMessageID: UUID?
     }
     @Published private(set) var pendingMemoryUndo: PendingMemoryUndo?
     /// 高级工具权限是"询问"时，模型要用工具前先弹框问一声（2026-10-21 第 52 条）。
@@ -2726,15 +2728,8 @@ final class ChatStore: ObservableObject {
                 regenerateWholeTurn(assistantID: message.id)
             }
         case .user:
-            if let location = messageLocation(id: message.id),
-               let assistantIndex = nextAssistantMessageIndex(
-                sessionIndex: location.sessionIndex,
-                after: location.messageIndex
-               ) {
-                regenerateWholeTurn(assistantID: sessions[location.sessionIndex].messages[assistantIndex].id)
-            } else {
-                retryUserMessage(id: message.id)
-            }
+            // 第 305 条：版本存在你这条上（原来是在后面那条 AI 回答上加一个"整轮重来"的版本）。
+            retryUserMessageAsNewVersion(id: message.id)
         case .system:
             break
         }
@@ -3610,49 +3605,125 @@ final class ChatStore: ObservableObject {
         guard session.messages[location.messageIndex].text != trimmed else {
             return
         }
-        let continuationStart = location.messageIndex + 1
-        let continuationMessages = Array(session.messages[continuationStart...])
-        let message = session.messages[location.messageIndex]
-        switch message.role {
+        switch session.messages[location.messageIndex].role {
         case .assistant:
+            let continuationStart = location.messageIndex + 1
             session.messages[location.messageIndex].startEditedAssistantVariant(
                 text: trimmed,
-                archiving: continuationMessages
+                archiving: Array(session.messages[continuationStart...])
             )
+            session.messages.removeSubrange(continuationStart...)
         case .user:
-            let copiedAttachments = message.attachments.map { attachment in
-                ChatAttachment(
-                    kind: attachment.kind,
-                    filename: attachment.filename,
-                    mimeType: attachment.mimeType,
-                    byteCount: attachment.byteCount,
-                    base64Data: attachment.base64Data,
-                    isMissing: attachment.isMissing,
-                    textEncoding: attachment.textEncoding,
-                    contentDigest: attachment.contentDigest,
-                    derivedFromAttachmentID: attachment.derivedFromAttachmentID,
-                    sourcePDFPageNumber: attachment.sourcePDFPageNumber,
-                    sourcePDFSequence: attachment.sourcePDFSequence,
-                    representationNotes: attachment.representationNotes,
-                    localPDFMarkdownPages: attachment.localPDFMarkdownPages,
-                    folderFileName: attachment.folderFileName
-                )
+            guard startUserVariant(&session, at: location.messageIndex, text: trimmed) else {
+                return
             }
-            session.messages[location.messageIndex].startEditedUserVariant(
-                text: trimmed,
-                attachments: copiedAttachments,
-                archiving: continuationMessages
-            )
         case .system:
             return
         }
-        session.messages.removeSubrange(continuationStart...)
-        if message.role == .user,
-           let branchFingerprint = session.toolInteractionBranchFingerprint(through: message.id) {
-            let editedMessage = session.messages[location.messageIndex]
+        invalidateModelContextState(for: &session)
+        touchSession(&session)
+        sessions[location.sessionIndex] = session
+        persist()
+    }
+
+    /// 第 305 条（12-01 用户："从用户侧重拾就在用户侧显示a/b 同理ai侧也一样"、"记得兼容旧的数据"）：你那条下面的重试。
+    /// 后面有回答时，先把你这条存成一个新版本（字不变，和编辑改了字一样存），原来的回答和再往后聊的收进旧版本，再重新回答；
+    /// 你那条下面就有"‹ 2 / 2 ›"，翻回去是原来那次。原来是在后面那条 AI 回答上加一个"整轮重来"的版本，调过工具时切换钮还藏在第 1 轮下面。
+    /// AI 回答下面的重试不变（版本还在 AI 那条上）；以前存下的版本不挪、不改格式。
+    /// 后面什么都没有（上次没发出去）就直接重发，不多存版本。没发起来（没配模型、附件超限……）就把刚存的版本撤回去。
+    /// "重试时撤销 AI 改的记忆"（第 67 条）照原来整轮重来那样：看后面那条回答改过的记忆，要问就先弹框，确认后再存版本、重发。
+    private func retryUserMessageAsNewVersion(id: UUID) {
+        guard isConversationDatabaseReady,
+              !isUpdatingMemory,
+              let location = messageLocation(id: id),
+              sessions[location.sessionIndex].messages[location.messageIndex].role == .user,
+              !isSendingOrCompacting(sessionID: sessions[location.sessionIndex].id) else {
+            return
+        }
+        guard settings.undoesMemoryOnRetry,
+              let assistantIndex = nextAssistantMessageIndex(sessionIndex: location.sessionIndex, after: location.messageIndex),
+              case let assistantID = sessions[location.sessionIndex].messages[assistantIndex].id,
+              canStartRegeneration(assistantID: assistantID),
+              let plan = memoryUndoPlan(for: assistantID) else {
+            resendUserMessageAsNewVersion(id: id)
+            return
+        }
+        if settings.asksBeforeUndoingMemory {
+            pendingMemoryUndo = PendingMemoryUndo(assistantID: assistantID, entryCount: plan.entryIDs.count, userMessageID: id)
+            return
+        }
+        guard undoMemoryChanges(plan, assistantID: assistantID) else { return }
+        resendUserMessageAsNewVersion(id: id)
+    }
+
+    /// 第 305 条：存新版本、重发（记忆那一步已经过了）。
+    private func resendUserMessageAsNewVersion(id: UUID) {
+        guard let location = messageLocation(id: id),
+              sessions[location.sessionIndex].messages[location.messageIndex].role == .user else {
+            return
+        }
+        let sessionID = sessions[location.sessionIndex].id
+        guard !isSendingOrCompacting(sessionID: sessionID) else {
+            return
+        }
+        guard location.messageIndex + 1 < sessions[location.sessionIndex].messages.endIndex else {
+            retryUserMessage(id: id)
+            return
+        }
+        let original = sessions[location.sessionIndex]
+        var session = original
+        let text = session.messages[location.messageIndex].text
+        guard startUserVariant(&session, at: location.messageIndex, text: text) else {
+            return
+        }
+        sessions[location.sessionIndex] = session
+        // 后面已经拿掉了，这里就是"直接重发"那条路（它自己清上下文状态、记更新时间）。
+        retryUserMessage(id: id)
+        // 发起来了（`startSend` 当场就记上"正在发"）就由发送那边存；没发起来就退回原样。
+        guard !isSendingOrCompacting(sessionID: sessionID),
+              let index = sessions.firstIndex(where: { $0.id == sessionID }) else {
+            return
+        }
+        sessions[index] = original
+        persist()
+    }
+
+    /// 你那条消息存一个新版本（文字 `text`），后面接着的（回答、再往后聊的）收进旧版本、从对话里拿掉。
+    /// 编辑（改了字）和第 305 条的重试（字不变）都走这里。图片登记失败时不改 `session`、返回 false。
+    private func startUserVariant(_ session: inout ChatSession, at messageIndex: Int, text: String) -> Bool {
+        var draft = session
+        let continuationStart = messageIndex + 1
+        let continuationMessages = Array(draft.messages[continuationStart...])
+        let message = draft.messages[messageIndex]
+        let copiedAttachments = message.attachments.map { attachment in
+            ChatAttachment(
+                kind: attachment.kind,
+                filename: attachment.filename,
+                mimeType: attachment.mimeType,
+                byteCount: attachment.byteCount,
+                base64Data: attachment.base64Data,
+                isMissing: attachment.isMissing,
+                textEncoding: attachment.textEncoding,
+                contentDigest: attachment.contentDigest,
+                derivedFromAttachmentID: attachment.derivedFromAttachmentID,
+                sourcePDFPageNumber: attachment.sourcePDFPageNumber,
+                sourcePDFSequence: attachment.sourcePDFSequence,
+                representationNotes: attachment.representationNotes,
+                localPDFMarkdownPages: attachment.localPDFMarkdownPages,
+                folderFileName: attachment.folderFileName
+            )
+        }
+        draft.messages[messageIndex].startEditedUserVariant(
+            text: text,
+            attachments: copiedAttachments,
+            archiving: continuationMessages
+        )
+        draft.messages.removeSubrange(continuationStart...)
+        if let branchFingerprint = draft.toolInteractionBranchFingerprint(through: message.id) {
+            let editedMessage = draft.messages[messageIndex]
             do {
                 for attachment in editedMessage.attachments where attachment.kind == .image {
-                    try session.referenceLedger.registerImage(
+                    try draft.referenceLedger.registerImage(
                         targetUUID: attachment.id,
                         messageID: editedMessage.id,
                         branchFingerprint: branchFingerprint,
@@ -3661,13 +3732,11 @@ final class ChatStore: ObservableObject {
                 }
             } catch {
                 attachmentErrorMessage = error.localizedDescription
-                return
+                return false
             }
         }
-        invalidateModelContextState(for: &session)
-        touchSession(&session)
-        sessions[location.sessionIndex] = session
-        persist()
+        session = draft
+        return true
     }
 
     func selectPreviousMessageVariant(_ message: ChatMessage) {
@@ -4336,7 +4405,9 @@ final class ChatStore: ObservableObject {
         if let plan = memoryUndoPlan(for: pending.assistantID, fromRound: pending.round) {
             guard undoMemoryChanges(plan, assistantID: pending.assistantID) else { return }
         }
-        if pending.round > 1 {
+        if let userMessageID = pending.userMessageID {
+            resendUserMessageAsNewVersion(id: userMessageID)
+        } else if pending.round > 1 {
             retryFromRound(id: pending.assistantID, round: pending.round)
         } else {
             retryAssistantMessage(id: pending.assistantID)
@@ -5859,6 +5930,7 @@ final class ChatStore: ObservableObject {
                                     continue
                                 case let .tokenUsage(usage):
                                     tokenUsage = usage
+                                    noteRequestInput(usage, assistantID: assistantID, configuration: probedConfiguration)
                                     continue
                                 case .toolCall:
                                     continue
@@ -5898,11 +5970,7 @@ final class ChatStore: ObservableObject {
                                     id: assistantID,
                                     responseID: responseID,
                                     tokenUsage: tokenUsage,
-                                    contextTokenCount: tokenUsage?.contextTokenCount(
-                                        hasReasoningContent: !accumulated.reasoningText
-                                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                                            .isEmpty
-                                    ),
+                                    contextTokenCount: tokenUsage?.contextTokenCount,
                                     configurationSnapshot: probedConfiguration,
                                     apiKeySnapshot: apiKeySnapshot,
                                     writeLease: responsesContextWriteLease
@@ -8605,6 +8673,14 @@ final class ChatStore: ObservableObject {
         session.messages[location.messageIndex].saveCurrentAssistantVariant()
         touchSession(&session)
         sessions[location.sessionIndex] = session
+    }
+
+    /// 第 306 条（12-01 用户："下一次的输入一来，就换成它"）：Claude 格式一开头先报这次的输入（只有输入、还没输出），
+    /// 这就是这次真发出去的上下文，右上角马上换成它，不等写完；中途停了记在回答上的也是它。选了本机估算的不看。
+    func noteRequestInput(_ usage: ClientTokenUsage, assistantID: UUID, configuration: APIConfiguration) {
+        guard usage.outputTokenCount == nil, let input = usage.inputTokenCount,
+              configuration.contextTokenSource != .local else { return }
+        liveContextTokens[assistantID] = input
     }
 
     /// 第 183 条（11-13）：回答没正常写完（停了、断了、出错）时，把中途最后算到的上下文数记在这条回答上，右上角之后按它算。

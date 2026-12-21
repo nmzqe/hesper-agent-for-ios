@@ -40,10 +40,10 @@ struct AnthropicAPIClient: Sendable {
                 ClientTokenUsage(
                     inputTokenCount: $0.totalInputTokens,
                     outputTokenCount: $0.outputTokens,
+                    reasoningTokenCount: $0.outputTokensDetails?.thinkingTokens,
                     cachedInputTokenCount: $0.cacheReadInputTokens
                 )
             },
-            hasReasoningContent: !reasoning.isEmpty,
             toolCalls: decoded.toolCalls
         )
     }
@@ -99,7 +99,12 @@ struct AnthropicAPIClient: Sendable {
                         let cacheRead = Self.intValue(usage["cache_read_input_tokens"])
                         let parts = [usage["input_tokens"], usage["cache_creation_input_tokens"], usage["cache_read_input_tokens"]]
                             .compactMap { Self.intValue($0) }
-                        usageAccumulator.setInput(parts.isEmpty ? nil : parts.reduce(0, +), cached: cacheRead)
+                        let input = parts.isEmpty ? nil : parts.reduce(0, +)
+                        usageAccumulator.setInput(input, cached: cacheRead)
+                        // 第 306 条：这次真发出去的有多少，开头就报（只有输入、没有输出）；右上角拿它当准数，不等写完。
+                        if let input {
+                            deltaBuffer.yieldEvent(.tokenUsage(ClientTokenUsage(inputTokenCount: input, cachedInputTokenCount: cacheRead)))
+                        }
                     }
                 }
 
@@ -139,7 +144,8 @@ struct AnthropicAPIClient: Sendable {
 
             case "message_delta":
                 if let usage = object["usage"] as? [String: Any] {
-                    usageAccumulator.setOutput(Self.intValue(usage["output_tokens"]))
+                    usageAccumulator.setOutput(Self.intValue(usage["output_tokens"]),
+                                               thinking: Self.thinkingTokens(usage["output_tokens_details"]))
                 }
 
             case "error":
@@ -344,6 +350,11 @@ struct AnthropicAPIClient: Sendable {
 
     private static func intValue(_ value: Any?) -> Int? {
         (value as? Int) ?? (value as? NSNumber)?.intValue
+    }
+
+    /// 第 306 条：`output_tokens_details.thinking_tokens`（思考占了输出多少）；没给就是 nil。
+    private static func thinkingTokens(_ details: Any?) -> Int? {
+        intValue((details as? [String: Any])?["thinking_tokens"])
     }
 
 }
@@ -586,6 +597,8 @@ private struct AnthropicUsage: Decodable {
     let outputTokens: Int?
     let cacheCreationInputTokens: Int?
     let cacheReadInputTokens: Int?
+    /// 第 306 条：输出里思考占多少（官方 `usage.output_tokens_details.thinking_tokens`），给了上下文就能减掉思考。
+    let outputTokensDetails: AnthropicOutputTokensDetails?
 
     /// input_tokens 不含缓存读写那两部分。
     var totalInputTokens: Int? {
@@ -598,6 +611,15 @@ private struct AnthropicUsage: Decodable {
         case outputTokens = "output_tokens"
         case cacheCreationInputTokens = "cache_creation_input_tokens"
         case cacheReadInputTokens = "cache_read_input_tokens"
+        case outputTokensDetails = "output_tokens_details"
+    }
+}
+
+private struct AnthropicOutputTokensDetails: Decodable {
+    let thinkingTokens: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case thinkingTokens = "thinking_tokens"
     }
 }
 
@@ -605,6 +627,7 @@ private final class AnthropicUsageAccumulator: @unchecked Sendable {
     private let lock = NSLock()
     private var inputTokens: Int?
     private var outputTokens: Int?
+    private var thinkingTokens: Int?
     private var cachedInputTokens: Int?
 
     var usage: ClientTokenUsage? {
@@ -616,6 +639,7 @@ private final class AnthropicUsageAccumulator: @unchecked Sendable {
         return ClientTokenUsage(
             inputTokenCount: inputTokens,
             outputTokenCount: outputTokens,
+            reasoningTokenCount: thinkingTokens,
             cachedInputTokenCount: cachedInputTokens
         )
     }
@@ -628,10 +652,11 @@ private final class AnthropicUsageAccumulator: @unchecked Sendable {
         lock.unlock()
     }
 
-    func setOutput(_ value: Int?) {
+    func setOutput(_ value: Int?, thinking: Int?) {
         guard let value else { return }
         lock.lock()
         outputTokens = value
+        if let thinking { thinkingTokens = thinking }
         lock.unlock()
     }
 }

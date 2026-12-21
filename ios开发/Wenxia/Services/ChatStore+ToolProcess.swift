@@ -546,6 +546,7 @@ extension ChatStore {
                     continue
                 case let .tokenUsage(usage):
                     tokenUsage = usage
+                    noteRequestInput(usage, assistantID: assistantID, configuration: configurationSnapshot)
                     continue
                 case let .toolCall(toolCall):
                     toolCalls.append(toolCall)
@@ -694,9 +695,6 @@ extension ChatStore {
                 reasoningText: accumulatedReasoning.value,
                 responseID: responseID,
                 usage: tokenUsage,
-                hasReasoningContent: !accumulatedReasoning.value
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .isEmpty,
                 toolCalls: toolCalls
             ),
             usedNonStreamingFallback: false

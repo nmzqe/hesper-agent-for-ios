@@ -205,7 +205,6 @@ struct DashScopeAPIClient: Sendable {
             reasoningText: reasoning,
             responseID: chunk.requestID,
             usage: chunk.tokenUsage,
-            hasReasoningContent: !reasoning.isEmpty,
             toolCalls: chunk.toolCalls
         )
     }

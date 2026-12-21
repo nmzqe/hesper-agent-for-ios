@@ -126,17 +126,15 @@ struct ClientTokenUsage: Sendable {
         return lhs + rhs
     }
 
-    func contextTokenCount(hasReasoningContent: Bool) -> Int? {
+    /// 这次请求以后的上下文（下一次要读的全部）：输入 + 输出，给了思考数就减掉思考（思考下次不发回去）。
+    /// 第 306 条（12-01 用户："直接输出加上输入不就完了"）：没给思考数时不再空着——多算的只是这一次的思考，
+    /// 往大了算、很少（手机上各家"上次输入 + 输出"比下一次真实输入，中位只差几十到一两百）。
+    /// 以前有思考文字又没思考数就不记，右上角拿回答上几次请求加起来的输入顶，大好几倍、还乱压缩。
+    var contextTokenCount: Int? {
         guard let inputTokenCount, let outputTokenCount else {
             return nil
         }
-        if let reasoningTokenCount {
-            return inputTokenCount + max(0, outputTokenCount - reasoningTokenCount)
-        }
-        guard !hasReasoningContent else {
-            return nil
-        }
-        return inputTokenCount + outputTokenCount
+        return inputTokenCount + max(0, outputTokenCount - (reasoningTokenCount ?? 0))
     }
 }
 
@@ -517,7 +515,6 @@ struct ClientResult: Sendable {
         reasoningText: String = "",
         responseID: String?,
         usage: ClientTokenUsage?,
-        hasReasoningContent: Bool,
         toolCalls: [ToolCall] = []
     ) {
         self.init(
@@ -527,7 +524,7 @@ struct ClientResult: Sendable {
             tokenCount: usage?.totalTokenCount,
             inputTokenCount: usage?.inputTokenCount,
             outputTokenCount: usage?.outputTokenCount,
-            contextTokenCount: usage?.contextTokenCount(hasReasoningContent: hasReasoningContent),
+            contextTokenCount: usage?.contextTokenCount,
             reasoningTokenCount: usage?.reasoningTokenCount,
             cachedInputTokenCount: usage?.cachedInputTokenCount,
             toolCalls: toolCalls
