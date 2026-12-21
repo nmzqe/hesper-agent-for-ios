@@ -39,9 +39,10 @@ def show(cells, width=90):
     print(f'{n} | {date} | {state} | {what} | {f.name if f else where}')
 
 
-# 一条的开头有三种写法：`183. `；几条合写的 `257～261. `（第 257～261 条都在这段里）；
-# 功能设想里的 `- **254.（`。2026-11-29 补后两种（原来这几条 --详情 找不到，后一条的正文还会接上合写那段）。
-ITEM_START = re.compile(r'^(?:(\d+)～(\d+)\. |(\d+)\. |- \*\*(\d+)\.)')
+# 一条的开头有四种写法：`183. `；几条合写的 `257～261. `（第 257～261 条都在这段里）；
+# 功能设想里的 `- **254.（`；第 319 条起的标题 `## 第 326 条（`。2026-11-29 补第二、三种（原来这几条 --详情 找不到，
+# 后一条的正文还会接上合写那段）；2026-12-13 补第四种（Codex 文档意见：319～326 --详情 找不到正文）。
+ITEM_START = re.compile(r'^(?:(\d+)～(\d+)\. |(\d+)\. |- \*\*(\d+)\.|## 第 (\d+) 条)')
 
 
 def starts_item(line, n=None):
@@ -50,7 +51,7 @@ def starts_item(line, n=None):
         return bool(m)
     if m.group(1):
         return int(m.group(1)) <= int(n) <= int(m.group(2))
-    return (m.group(3) or m.group(4)) == str(n)
+    return (m.group(3) or m.group(4) or m.group(5)) == str(n)
 
 
 def detail(n, where):
