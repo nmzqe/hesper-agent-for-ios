@@ -35,6 +35,18 @@ add({'id': 'swift-cmark-0.8.0', 'name': 'swift-cmark（cmark-gfm）', 'version':
      'usage': 'Markdown 解析', 'bundledIn': [],
      'versionNote': '版本依据 Package.resolved（提交 924936d）。'},
     [('COPYING', open(f'{SW}/cmark-COPYING').read(), None)])
+# 第 329 条（2.0，12-14）：SSH 用的 swift-nio-ssh 和真正编进 App 的依赖（swift-system、swift-asn1 在 Package.resolved 里但没编进去，不列）。
+# 原文：https://raw.githubusercontent.com/apple/<名字>/<版本>/LICENSE.txt（和 NOTICE.txt），存成 D/swift/<名字>-LICENSE.txt、<名字>-NOTICE.txt。
+for name, ver, rev, cp, usage in [
+        ('swift-nio-ssh', '0.15.4', '787f7de', 'Copyright (c) 2019-2020 Apple Inc. and the SwiftNIO project authors', 'SSH 连接'),
+        ('swift-nio', '2.106.0', '7934ad3', 'Copyright 2017, 2018 The SwiftNIO Project', '网络连接（SSH 用）'),
+        ('swift-crypto', '5.2.0', 'b0b1963', 'Copyright 2019 The SwiftCrypto Project', '加密（SSH 用）'),
+        ('swift-atomics', '1.3.1', '0442cb5', 'Copyright (c) 2020 - 2025 Apple Inc. and the Swift project authors', '并发支持（SSH 的依赖）'),
+        ('swift-collections', '1.7.7', '1fafba0', 'Copyright (c) 2021 - 2026 Apple Inc. and the Swift project authors', '数据结构（SSH 的依赖）')]:
+    texts = [(fn, open(f'{SW}/{name}-{fn}').read(), None) for fn in ('LICENSE.txt', 'NOTICE.txt') if os.path.exists(f'{SW}/{name}-{fn}')]
+    add({'id': f'{name}-{ver}', 'name': name, 'version': ver, 'group': 'app', 'license': 'Apache-2.0', 'copyright': cp,
+         'source': f'https://github.com/apple/{name}', 'usage': usage, 'bundledIn': [],
+         'versionNote': f'版本依据 Package.resolved（提交 {rev}）。'}, texts)
 USAGE = {'mathjs': '数学计算', 'chart.js': '图表绘制', 'simple-statistics': '统计计算', 'papaparse': 'CSV 读写',
          'exceljs': 'Excel 文件读写', 'docx': 'Word 文件生成', 'pptxgenjs': 'PowerPoint 文件生成', 'pdf-lib': 'PDF 处理',
          'jszip': 'ZIP 文件读写', 'sql.js': 'SQLite 数据库读写', 'js-yaml': 'YAML 读写'}
