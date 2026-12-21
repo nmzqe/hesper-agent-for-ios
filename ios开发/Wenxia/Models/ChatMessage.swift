@@ -528,6 +528,11 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     var statusText: String
     var toolUserMessages: [String]
     var processSegments: [AssistantProcessSegment]
+    /// 第 334 条（12-14 用户："一次性不管执行多少个指令 都直接当作一捆"）：这条回答正在跑一批工具——从这批第一条开始到最后一条做完。
+    /// 界面据此把一批当一捆：中间不冒"正在思考"，那一行一直是"在跑"。只在内存里，不存盘（不在 CodingKeys 里，读回来是 false）。
+    var isToolBatchRunning = false
+    /// 第 337 条：这条用户消息带着子代理汇报（见 `SubagentReportNote`）。旧数据没有这一项，是 nil。
+    var subagentReport: SubagentReportNote? = nil
 
     init(
         id: UUID = UUID(),
@@ -611,6 +616,7 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
         case statusText
         case toolUserMessages
         case processSegments
+        case subagentReport
     }
 
     init(from decoder: Decoder) throws {
@@ -643,6 +649,7 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
         toolUserMessages = try container.decodeIfPresent([String].self, forKey: .toolUserMessages) ?? []
         processSegments = try container.decodeIfPresent([AssistantProcessSegment].self, forKey: .processSegments)
             ?? toolUserMessages.map { AssistantProcessSegment(kind: .explanation, text: $0) }
+        subagentReport = try? container.decodeIfPresent(SubagentReportNote.self, forKey: .subagentReport)
         normalizeAssistantVariantState()
     }
 
@@ -661,6 +668,7 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
               lhs.role == rhs.role,
               lhs.streamRevision == rhs.streamRevision,
               lhs.isStreaming == rhs.isStreaming,
+              lhs.isToolBatchRunning == rhs.isToolBatchRunning,
               lhs.activeAssistantVariantIndex == rhs.activeAssistantVariantIndex,
               lhs.activeUserVariantIndex == rhs.activeUserVariantIndex,
               lhs.isImageDataMissing == rhs.isImageDataMissing,
@@ -686,7 +694,8 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
               lhs.assistantVariants == rhs.assistantVariants,
               lhs.userVariants == rhs.userVariants,
               lhs.toolUserMessages == rhs.toolUserMessages,
-              lhs.processSegments == rhs.processSegments else {
+              lhs.processSegments == rhs.processSegments,
+              lhs.subagentReport == rhs.subagentReport else {
             return false
         }
         switch (lhs.imageDataURL, rhs.imageDataURL) {

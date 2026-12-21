@@ -162,6 +162,19 @@ struct AppSettings: Codable, Equatable, Sendable {
     var fullAgentPermission: Bool
     /// 首页显示什么（第 64 条）。
     var homeScreen: HomeScreenSettings
+    /// 第 329 条：子代理能用哪些模型（设置 → Agent 模式 → 子代理），默认只用主 AI 的模型。
+    var subagentModelPolicy: SubagentModelPolicy = .mainModelOnly
+    /// 第 329 条（2.0，第 82 条）：设置 → Agent 模式 → SSH 里的服务器（密码、私钥不在这里，在钥匙串）。
+    var sshServers: [SSHServer] = []
+    /// 第 333 条（12-15 用户："ssh和模型配置一样也要有一个保存草稿 草稿不给ai看"）：没填完的服务器单独放这里，AI 只读 `sshServers`。
+    var sshServerDrafts: [SSHServer] = []
+    /// SSH 跑命令的权限，默认每条先问；开了完全权限就不问。
+    var sshPermission: ToolPermissionLevel = .ask
+    /// SSH 页的使用须知点过"接受"（12-14 用户定：不接受不给用 SSH）。
+    var sshNoticeAccepted = false
+    /// 第 344 条：SSH 高危命令（删整个目录、格式化、关机重启……）"一直允许"：默认关＝每次单独问（开了完全权限也问）；
+    /// 高危询问卡上点"一直允许"或 SSH 设置里改。子代理的高危命令不管这个，每条照样先给主 AI 审。
+    var sshHighRiskAlwaysAllowed = false
 
     init(
         configurations: [APIConfiguration],
@@ -293,6 +306,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         case confirmedAlwaysToolGroups
         case fullAgentPermission
         case homeScreen
+        case subagentModelPolicy
+        case sshServers
+        case sshServerDrafts
+        case sshPermission
+        case sshNoticeAccepted
+        case sshHighRiskAlwaysAllowed
     }
 
     init(from decoder: Decoder) throws {
@@ -349,6 +368,12 @@ struct AppSettings: Codable, Equatable, Sendable {
         confirmedAlwaysToolGroups = try container.decodeIfPresent(Set<AdvancedTools.PermissionGroup>.self, forKey: .confirmedAlwaysToolGroups) ?? []
         fullAgentPermission = try container.decodeIfPresent(Bool.self, forKey: .fullAgentPermission) ?? false
         homeScreen = try container.decodeIfPresent(HomeScreenSettings.self, forKey: .homeScreen) ?? .defaults
+        subagentModelPolicy = (try? container.decodeIfPresent(SubagentModelPolicy.self, forKey: .subagentModelPolicy)) ?? .mainModelOnly
+        sshServers = (try? container.decodeIfPresent([SSHServer].self, forKey: .sshServers)) ?? []
+        sshServerDrafts = (try? container.decodeIfPresent([SSHServer].self, forKey: .sshServerDrafts)) ?? []
+        sshPermission = (try? container.decodeIfPresent(ToolPermissionLevel.self, forKey: .sshPermission)) ?? .ask
+        sshNoticeAccepted = (try? container.decodeIfPresent(Bool.self, forKey: .sshNoticeAccepted)) ?? false
+        sshHighRiskAlwaysAllowed = (try? container.decodeIfPresent(Bool.self, forKey: .sshHighRiskAlwaysAllowed)) ?? false
     }
 
     /// 新装的 App 没有模型配置，用户自己在"设置 → 模型配置"里加（11-02 用户："空白的app 会有一个默认的空的模型配置 不要 删掉"）。

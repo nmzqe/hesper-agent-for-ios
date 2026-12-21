@@ -13,10 +13,12 @@ import UIKit
 /// 第 264 条（11-25 App 备案通过，用户："你先改协议啥的"）：两份协议换成备案后的版本（`备案/协议草稿/` 两轮审核后的定稿）：
 /// 隐私政策补"本地网络"权限（多了一项）、写备案号和备案关联域名、内购一次性解锁不含额度、相机麦克风说准；
 /// 用户协议补 AI 风险与免责（含"完全权限"）、行为规范。照第 202 条的先例，版本 4 → 5，所有人重新同意一次。
+/// 第 335 条（12-14，2.0）：两份协议补 SSH（连你的服务器、存什么发什么、加密算法、核对指纹、防爆破、风险）和子代理（可能发到别的配置），
+/// 多了接收方和处理，版本 5 → 6，所有人重新同意一次。
 enum PrivacyConsent {
     static let versionKey = "privacyConsent.agreedVersion"
     static let dateKey = "privacyConsent.agreedAt"
-    static let currentVersion = 5
+    static let currentVersion = 6
 
     /// 第 264 条（11-25 备案号下来，用户："我说放里面就行了别放网站了"）：App 备案号，"关于"页显示（只放号、不放查询网站链接）；
     /// 两份协议里写的是同一个号，legal 回归核对两边一致。

@@ -668,6 +668,10 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
     /// 手动压缩成功后那一行"上下文已压缩"压在哪条消息下面（第 206 条，11-16 用户："应该变成上下文已压缩 然后一直留着的"）。
     /// 回答中途、发前自动压缩的那一行记在回答的过程行里，不在这。
     var compactionMarks: Set<UUID> = []
+    /// 第 329 条：不为 nil 就是主 AI 派出去的子代理（藏起来的对话，见 `SubagentInfo`）。旧数据没有这个键，读成 nil。
+    var subagent: SubagentInfo?
+
+    var isSubagent: Bool { subagent != nil }
 
     /// 当前这条线上"上下文已压缩"有几行：回答过程行里压完的，加上手动压缩记下的（第 206 条，右上角"压缩次数"）。
     var compactionMarkerCount: Int {
@@ -1375,6 +1379,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         case memorySnapshot
         case memoryChangeMarks
         case compactionMarks
+        case subagent
     }
 
     init(from decoder: Decoder) throws {
@@ -1428,6 +1433,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         memorySnapshot = try? container.decodeIfPresent(MemorySnapshot.self, forKey: .memorySnapshot)
         memoryChangeMarks = (try? container.decodeIfPresent([UUID: String].self, forKey: .memoryChangeMarks)) ?? [:]
         compactionMarks = (try? container.decodeIfPresent(Set<UUID>.self, forKey: .compactionMarks)) ?? []
+        subagent = try? container.decodeIfPresent(SubagentInfo.self, forKey: .subagent)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1463,6 +1469,7 @@ struct ChatSession: Identifiable, Codable, Equatable, Sendable {
         if !compactionMarks.isEmpty {
             try container.encode(compactionMarks, forKey: .compactionMarks)
         }
+        try container.encodeIfPresent(subagent, forKey: .subagent)
     }
 }
 
