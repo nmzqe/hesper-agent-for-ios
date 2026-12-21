@@ -209,6 +209,10 @@ extension ChatStore {
             return
         }
         let previousValue = apiKey(for: configuration)
+        // 第 310 条：API Key 输入框获得焦点时也会把同样的值写回来，没变就不写钥匙串、不刷新。
+        guard previousValue != newValue else {
+            return
+        }
         if configuration.id == activeConfiguration.id {
             apiKey = newValue
         }

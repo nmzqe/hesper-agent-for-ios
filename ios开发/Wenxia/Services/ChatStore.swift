@@ -6484,8 +6484,11 @@ final class ChatStore: ObservableObject {
             let tools = memoryTools(
                 for: loopContext,
                 configuration: configurationSnapshot,
-                memoryToolsEnabled: memoryToolsEnabled
-                    && longTermMemoryEnabled(in: loopSessionSnapshot),
+                memoryToolsEnabled: memoryToolsOffered(
+                    sendTimeEnabled: memoryToolsEnabled,
+                    assistantID: assistantID,
+                    liveSession: loopSessionSnapshot
+                ),
                 advancedToolsEnabled: advancedToolsEnabled,
                 toolHistoryEnabled: toolHistoryEnabled
                     || ((assistantID != nil || userMessageID != nil)
@@ -6573,9 +6576,8 @@ final class ChatStore: ObservableObject {
                 }
             }
             }
-            guard var result = roundResult else { throw APIError.emptyResponse }
-            // 邮箱站上模型填的字不落盘（第 52 条，10-22 用户定）：先标好，后面 tool_calls、检查点、档案都存占位。
-            result.toolCalls = WebBrowserTool.shared.hidingMailArguments(in: result.toolCalls, sessionID: branchLease.sessionID)
+            guard let result = roundResult else { throw APIError.emptyResponse }
+            // 第 311 条：邮箱站上模型填的字不再换占位，和别的网页一样原样存进对话（原来第 52 条 10-22 定的是不存）。
             loopSessionSnapshot = try refreshedToolLoopSession(
                 lease: branchLease,
                 sendID: sendID
@@ -6626,8 +6628,11 @@ final class ChatStore: ObservableObject {
             let executionTools = memoryTools(
                 for: executionContext,
                 configuration: configurationSnapshot,
-                memoryToolsEnabled: memoryToolsEnabled
-                    && longTermMemoryEnabled(in: loopSessionSnapshot),
+                memoryToolsEnabled: memoryToolsOffered(
+                    sendTimeEnabled: memoryToolsEnabled,
+                    assistantID: assistantID,
+                    liveSession: loopSessionSnapshot
+                ),
                 advancedToolsEnabled: advancedToolsEnabled,
                 toolHistoryEnabled: toolHistoryEnabled
                     || ((assistantID != nil || userMessageID != nil)
@@ -6724,8 +6729,11 @@ final class ChatStore: ObservableObject {
                     memoryTools(
                         for: currentExecutionContext,
                         configuration: configurationSnapshot,
-                        memoryToolsEnabled: memoryToolsEnabled
-                            && longTermMemoryEnabled(in: loopSessionSnapshot),
+                        memoryToolsEnabled: memoryToolsOffered(
+                            sendTimeEnabled: memoryToolsEnabled,
+                            assistantID: assistantID,
+                            liveSession: loopSessionSnapshot
+                        ),
                         advancedToolsEnabled: advancedToolsEnabled,
                         toolHistoryEnabled: toolHistoryEnabled
                             || ((assistantID != nil || userMessageID != nil)
@@ -7048,6 +7056,7 @@ final class ChatStore: ObservableObject {
                     guard !midTurnCompactionFailed else { break }
                     switch await compactDuringToolLoop(
                         sessionID: branchLease.sessionID,
+                        sendTimeSession: sessionSnapshot,
                         assistantID: assistantID,
                         configuration: configurationSnapshot,
                         apiKey: apiKeySnapshot
@@ -7348,11 +7357,13 @@ final class ChatStore: ObservableObject {
     /// 返回 true = 压了，false = 压缩请求失败（这一轮不再试），nil = 没东西可压或不该压。
     private func compactDuringToolLoop(
         sessionID: UUID,
+        sendTimeSession: ChatSession,
         assistantID: UUID,
         configuration: APIConfiguration,
         apiKey: String
     ) async -> Bool? {
-        guard contextCompactionMode(in: sessions.first(where: { $0.id == sessionID })) == .automatic,
+        // 第 312 条：压不压按发送时这个对话的设置（回答中途在对话设置里改了压缩方式，下一次发送才算）。
+        guard contextCompactionMode(in: sendTimeSession) == .automatic,
               !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !compactingSessionIDs.contains(sessionID),
               let liveSession = sessions.first(where: { $0.id == sessionID }),
@@ -7453,6 +7464,17 @@ final class ChatStore: ObservableObject {
         return session
     }
 
+    /// 第 312 条（12-02 用户："本次完整回复完或者用户手动停下前更改的配置都不生效 只有下一次输入或者重试才生效"）：
+    /// 一次回答从头到尾用发送时那份设置。回答中途在对话设置里关了长期记忆，这次照样给记忆工具，下一次发送才不给
+    /// （原来每一批工具前都重看一次现在开没开）。后台整理记忆没有回答那条，不算一次回答，照旧看现在开没开。
+    private func memoryToolsOffered(
+        sendTimeEnabled: Bool,
+        assistantID: UUID?,
+        liveSession: ChatSession
+    ) -> Bool {
+        sendTimeEnabled && (assistantID != nil || longTermMemoryEnabled(in: liveSession))
+    }
+
     private func refreshedToolLoopContext(
         request: ChatRequest,
         liveSession: ChatSession,
@@ -7464,8 +7486,11 @@ final class ChatStore: ObservableObject {
         userMessageID: UUID?,
         assistantMessageID: UUID?
     ) throws -> ModelContext {
-        let currentMemoryEnabled = memoryToolsEnabled
-            && longTermMemoryEnabled(in: liveSession)
+        let currentMemoryEnabled = memoryToolsOffered(
+            sendTimeEnabled: memoryToolsEnabled,
+            assistantID: assistantMessageID,
+            liveSession: liveSession
+        )
         // 第 104 条：这一轮里每一批都用这一轮开始时那份记忆，记忆工具改了的在它的结果里给，不换这里。
         let currentMemoryText = currentMemoryEnabled
             ? (initialContext.memorySnapshot ?? "")
@@ -10473,6 +10498,41 @@ extension ChatStore: WebBrowserHost {
 
     func browserRememberSkip(_ category: BrowserActionCategory) {
         updateBrowserSkippedCategory(category, skipped: true)
+    }
+
+    /// 第 317 条（12-08 用户："下载直接消防代码执行 就是同意 本次同意 永远同意 不同意这样的就行"）：网页里点出来的下载下完了，
+    /// 照工具权限那样问（"询问"的、"始终"但还没确认过的问；这个对话里点过"始终允许"的、开了完全权限的不问）。
+    func browserDownloadPermission(sessionID: UUID, title: String, detail: String, detailItems: [AskDetailItem]) async -> Bool {
+        let group = AdvancedTools.PermissionGroup.webDownload
+        guard settings.asksBeforeUsing(group), conversationAllowedToolGroups[sessionID]?.contains(group) != true else { return true }
+        let context = WebBrowserTool.shared.callContext
+        if let assistantID = context?.assistantID, let toolCallID = context?.toolCallID {
+            setToolProcessSegmentText(id: assistantID, toolCallID: toolCallID, text: "等你同意：存网页下载的文件……")
+        }
+        let answer = await askUser(PendingToolPermission(
+            id: UUID(),
+            sessionID: sessionID,
+            toolCallID: context?.toolCallID ?? "",
+            toolName: ToolDefinition.webPageDownload.name,
+            kind: .toolPermission(group),
+            title: title,
+            message: "",
+            question: "要把这个文件存进对话文件夹吗？",
+            detail: detail,
+            aiMessage: context?.aiMessage ?? "",
+            aiPurpose: context?.aiPurpose ?? "",
+            detailItems: detailItems
+        ))
+        if answer.allowed, answer.skipFuture || answer.everywhere {
+            conversationAllowedToolGroups[sessionID, default: []].insert(group)
+        }
+        if answer.allowed, answer.everywhere {
+            updateToolPermission(.always, for: group)
+        }
+        if let assistantID = context?.assistantID, let toolCallID = context?.toolCallID {
+            setToolProcessSegmentText(id: assistantID, toolCallID: toolCallID, text: "正在操作网页……")
+        }
+        return answer.allowed
     }
 }
 

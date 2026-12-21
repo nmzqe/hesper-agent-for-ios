@@ -265,7 +265,7 @@ struct ToolCall: Identifiable, Codable, Sendable, Equatable {
     /// 协议要求在工具续轮中原样回传的不透明签名（当前用于 Gemini thoughtSignature）。
     var providerOpaqueSignature: String? = nil
     /// 2026-10-22 第 52 条（邮箱站上模型填的字也不存）：不为 nil 时，落盘（tool_calls、检查点、档案）用它代替 argumentsJSON；
-    /// 执行、发给模型的续轮照常用 argumentsJSON。和 `ToolResult.persistedContent` 一个道理。
+    /// 执行、发给模型的续轮照常用 argumentsJSON。和 `ToolResult.persistedContent` 一个道理。第 311 条（12-02）起邮箱站不再设它。
     var persistedArgumentsJSON: String? = nil
 
     /// 落盘用的参数。
@@ -356,6 +356,7 @@ struct ToolResult: Codable, Sendable, Equatable {
     var pendingMemoryMutation: MemoryMutationPlan? = nil
     /// 2026-10-21 第 52 条（网页邮箱"内容坚决不存"）：不为 nil 时，落盘（tool_calls、检查点、档案）用它代替 content；
     /// 给模型的这一次照常用 content。浏览器拿到的图（media.source == browser）一律不落盘。
+    /// 第 311 条（12-02）起邮箱站不再设它（邮箱内容和别的网页一样存进对话）；机制留着，旧记录里的占位就是它当时写的。
     var persistedContent: String? = nil
     /// 第 108 条（10-30 用户："全量上下文 必须得全"）：给模型的 content 截过时，截之前的完整原文（同样结构的 JSON）。
     /// 只进本地档案（`tool_full_outputs`），不发给模型、不进检查点；没截就是 nil。

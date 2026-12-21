@@ -22,7 +22,7 @@ enum AdvancedTools {
     /// 也兼做"网页内容会发给模型"的提醒，不另弹第一次使用说明。加了新本事（邮件）要在这里补一句。
     /// 第 273 条：iPad 上"在手机上"说成"在 iPad 上"。
     @MainActor static var panelSummary: String { DeviceWording.local(panelSummaryText) }
-    private static let panelSummaryText = "打开后，AI 可以在手机上运行代码、画图表和小部件，打开网页并在网页上点按（默认先问你；密码、付款、验证码永远由你自己输），在你登录过的网页邮箱里读信、发信（发送、转发、删除前先问你，邮件内容不保存），搜你以前的对话，读写这个对话的文件夹（你发的附件原文件会放进去，读、改、删前先问你），在系统“提醒事项”里查看、新建、修改、删除提醒，定闹钟（iOS 26 起；这两样每次动之前先问你）。网页、邮件、文件和提醒的内容会发给模型；AI 的回答照常存在聊天记录里。"
+    private static let panelSummaryText = "打开后，AI 可以在手机上运行代码、画图表和小部件，打开网页并在网页上点按（默认先问你；密码、付款、验证码永远由你自己输），在你登录过的网页邮箱里读信、发信，搜你以前的对话，读写这个对话的文件夹（你发的附件原文件会放进去，读、改、删前先问你），在系统“提醒事项”里查看、新建、修改、删除提醒，定闹钟（iOS 26 起；这两样每次动之前先问你）。网页、邮件、文件和提醒的内容会发给模型，并和 AI 的回答一样存在这个对话里。"
     /// "完全权限"（第 255 条，11-24 用户："好就这样 就按照当前的ui做 就算b"）的字都在这里。
     /// "仍需询问"那几条要和代码里照旧弹的卡对得上：网页邮箱里发送 / 发往页面上的邮箱地址（`mustAsk`）、邮件里的链接（`.mailLink`）、
     /// 互联网网页跳进局域网（`.localRedirect`）和用过局域网网页后再动互联网网页（`ChatStore` 的局域网后再问）、
@@ -36,14 +36,13 @@ enum AdvancedTools {
     static let fullPermissionIntro = "打开后，Agent 模式下的工具将直接执行，不再逐项询问。"
     static let fullPermissionNoLongerAsks = [
         "运行代码",
-        "网页中的点按、填写、提交、发送、转发、删除、发布、下单",
+        "网页中的点按、填写、下单",
         "网页文件的下载与上传",
         "对话文件夹中文件的读取、写入与删除",
         "搜索历史对话、读取附件",
         "提醒事项与闹钟的查看、新建、修改与删除"
     ]
     static let fullPermissionStillAsks = [
-        "在网页邮箱中发送邮件，或向页面上出现的邮箱地址发送",
         "打开邮件中的链接",
         "互联网网页跳转到局域网地址，或用过局域网网页后再操作互联网网页",
         "首次访问数字地址或局域网设备名",
@@ -301,6 +300,7 @@ extension ToolDefinition {
         console.log 的内容也会一起返回。没有 fetch/XMLHttpRequest 联网能力；浏览器自带 Math、Intl、Canvas、SVG、Web Worker 都能用。\
         需要库时用 libraries 指定（不填就没有），处理文件的那几个库这里也能用：\(ToolDefinition.processFilesLibraries.map { "\($0.name)（全局 \($0.global)）" }.joined(separator: "、"))；没有 d3、numpy。\
         display 决定画面：none 只要结果；static 把页面截成一张静态图放进聊天；interactive 把页面作为可交互小部件放进聊天（出现在用户屏幕上就运行，用户直接操作）。\
+        画好的图由你在正式回答里放出来：结果里的 widget.embed 是一行引用，在回答里想让图出现的位置单独写一行、原样照抄（上下各空一行），图就显示在那里；同一张图可以写几次。没写的图放在回答最后。改图前的说明只写在 user_message 里，不要先写进正文。\
         可交互小部件里 localStorage 能用（只用 getItem/setItem/removeItem/clear），存在用户手机上、每个小部件一份、最多 2MB；\
         做可交互小部件时把用户操作出来的东西（画的笔画、选的、填的、进度、分数）随时用 localStorage.setItem 存成 JSON，页面开始时先 getItem 读回来接着显示，\
         这样用户滑走、重开 App 再回来还在（小部件滑出屏幕会停掉，再出现时页面重新运行一遍）。工具这次运行时 localStorage 是空的。\
@@ -655,6 +655,9 @@ final class JSToolExecutor {
                 widget.videoSeconds = result.video?.fullSeconds
                 widget.videoLoopSeconds = result.video?.loopSeconds
                 widget.videoLoopStart = result.video.flatMap { $0.loopStart > 0 ? $0.loopStart : nil }
+                // 第 320 条：给 AI 一行引用，它在正式回答里写在哪，图就出在哪。
+                widget.answerRef = true
+                widgetInfo["embed"] = WidgetReference.markdown(title: title, callID: toolCall.id)
                 JSWidgetStore.shared.save(widget, snapshot: result.snapshot, darkMode: darkMode)
                 // 第 118 条：回答还没结束就先扣着，接着放框。
                 JSWidgetStore.shared.didFinishDrawing(sessionID: sessionID, callID: toolCall.id)
@@ -780,6 +783,9 @@ final class JSWidgetStore: ObservableObject {
         var videoLoopStart: Double?
         /// 第 270 条：高度是 AI 写死的（run_javascript 写了 height）：卡片不跟着内容长高、里面能上下滑。旧记录、自适应的没有这一项。
         var fixedHeight: Bool?
+        /// 第 320 条（12-09 用户："ai在正式回答可以通过引用链接直接决定图放到哪里"）：画好时给过 AI 引用（结果里的 widget.embed）。
+        /// 有这一项的图不挂在工具那一行下面：正文里写了引用的出在引用的位置，没写的放在回答最后（等字放完）。旧记录没有这一项，照旧挂在工具行下面。
+        var answerRef: Bool?
 
         var kind: JavaScriptSandbox.Display { JavaScriptSandbox.Display(rawValue: display) ?? .none }
 
@@ -807,6 +813,7 @@ final class JSWidgetStore: ObservableObject {
             videoLoopSeconds = try container.decodeIfPresent(Double.self, forKey: .videoLoopSeconds)
             videoLoopStart = try container.decodeIfPresent(Double.self, forKey: .videoLoopStart)
             fixedHeight = try container.decodeIfPresent(Bool.self, forKey: .fixedHeight)
+            answerRef = try container.decodeIfPresent(Bool.self, forKey: .answerRef)
         }
     }
 
@@ -861,6 +868,10 @@ final class JSWidgetStore: ObservableObject {
         let prefix = sessionID.uuidString + "/"
         return Set(snapshots.values.filter { $0.sessionID == sessionID }.map { String($0.card.dropFirst(prefix.count)) })
     }
+    /// 第 320 条：屏幕上这张图的卡片在"同时只跑一个"里认的名字（正文里的带位置，`JSWidgetCard.liveKey`）。
+    func regressionLiveKey(callID: String) -> String? {
+        onScreen.first { $0.callID == callID || $0.callID.hasPrefix(callID + "#") }?.callID
+    }
 #endif
     private var snapshotByteLimit: Int {
 #if DEBUG
@@ -901,6 +912,9 @@ final class JSWidgetStore: ObservableObject {
     /// 第 183 条（11-14）：停下、中断、出错的回答不放出来（记在小部件文件的 `answerFinished` 里，App 关了再开也不放）。
     private var answeringSessions: Set<UUID> = []
     private var held: Set<String> = []
+    /// 第 320 条：回答还在写时、在正文引用处已经出现过的图。这条回答结束（写完、停下、出错都算）时记成给用户看过（`answerFinished = true`），
+    /// 停下、关了 App 再开也留着；回答还在写时照旧算这条回答画的，新版本能换掉它。
+    private var shownInline: Set<String> = []
 
     init() {
         memoryWarningObserver = NotificationCenter.default.addObserver(
@@ -990,6 +1004,61 @@ final class JSWidgetStore: ObservableObject {
     /// 第 118 条：这条回答结束前画好的，还扣着不给看。
     func isHeld(sessionID: UUID, callID: String) -> Bool {
         held.contains(Self.key(sessionID: sessionID, callID: callID))
+    }
+
+    /// 第 320 条：挂在工具那一行下面的卡片。给过 AI 引用的（`answerRef`）不挂这里，出在正文引用处或回答最后。
+    func toolLineWidget(sessionID: UUID, callID: String) -> Widget? {
+        guard let widget = cardWidget(sessionID: sessionID, callID: callID), widget.answerRef != true else { return nil }
+        return widget
+    }
+
+    /// 第 320 条：正文里引用的那张图要显示哪一版。引用的是被换掉的旧版时顺着往后找最后一版（用户定"显示最后一版"）；
+    /// 后面那版是停下、中断的回答里画的（没写完、也不在这条回答里扣着）就停在前一版。引用处不管扣没扣着：写到引用就是正式回答，直接出。
+    func referencedWidget(sessionID: UUID, callID: String) -> Widget? {
+        guard var current = widget(sessionID: sessionID, callID: callID) else { return nil }
+        var seen: Set<String> = [callID]
+        while let next = current.replacedBy, !seen.contains(next), let newer = widget(sessionID: sessionID, callID: next),
+              newer.kind != .none,
+              newer.answerFinished != false || isHeld(sessionID: sessionID, callID: next)
+                || shownInline.contains(Self.key(sessionID: sessionID, callID: next)) {
+            seen.insert(next)
+            current = newer
+        }
+        return current.kind == .none ? nil : current
+    }
+
+    /// 第 320 条：引用处的卡片出现了。回答还在写就先记下，结束时一起记成看过；回答已经结束（停下后、重开 App）直接记。
+    func noteShownInline(sessionID: UUID, callID: String) {
+        guard var widget = widget(sessionID: sessionID, callID: callID), widget.answerFinished == false else { return }
+        if answeringSessions.contains(sessionID) {
+            shownInline.insert(Self.key(sessionID: sessionID, callID: callID))
+        } else {
+            widget.answerFinished = true
+            write(widget)
+        }
+    }
+
+    /// 第 320 条：给过引用、回答正常写完、正文里却没引用到的图，按画的先后放在回答最后。
+    /// `referenced` 是正式回答里写到的编号；引用了旧版的，后面换上的那几版也算引用到了。
+    /// 停下、中断、出错的回答里画的（`answerFinished` 不是 true）不放（第 183 条）；被这条回答里写完的新版本换掉的不放。
+    func unreferencedWidgets(sessionID: UUID, callIDs: [String], referenced: [String]) -> [Widget] {
+        var covered: Set<String> = []
+        for id in referenced {
+            var current: String? = id
+            while let next = current, !covered.contains(next) {
+                covered.insert(next)
+                current = widget(sessionID: sessionID, callID: next)?.replacedBy
+            }
+        }
+        return callIDs.compactMap { id in
+            guard !covered.contains(id), let widget = widget(sessionID: sessionID, callID: id),
+                  widget.answerRef == true, widget.kind != .none, widget.answerFinished == true,
+                  !isHeld(sessionID: sessionID, callID: id),
+                  widget.replacedBy.map({ self.widget(sessionID: sessionID, callID: $0)?.answerFinished == false }) ?? true else {
+                return nil
+            }
+            return widget
+        }
     }
 
     /// 内存里有的截图。卡片 body 里只查这个，不读文件。
@@ -1133,7 +1202,10 @@ final class JSWidgetStore: ObservableObject {
         answeringSessions.remove(sessionID)
         let prefix = sessionID.uuidString + "/"
         var changed = false
-        for callID in finishedCallIDs {
+        // 第 320 条：在正文引用处已经给用户看过的，停下、出错也算数（用户定"图留着"）。
+        let shown = shownInline.filter { $0.hasPrefix(prefix) }
+        shownInline.subtract(shown)
+        for callID in finishedCallIDs.union(shown.map { String($0.dropFirst(prefix.count)) }) {
             guard var widget = widget(sessionID: sessionID, callID: callID), widget.answerFinished == false else { continue }
             widget.answerFinished = true
             write(widget)
@@ -1238,6 +1310,7 @@ final class JSWidgetStore: ObservableObject {
         unsavedStateKeys = unsavedStateKeys.filter { !$0.hasPrefix(prefix) }
         drawings = drawings.filter { !$0.hasPrefix(prefix) }
         held = held.filter { !$0.hasPrefix(prefix) }
+        shownInline = shownInline.filter { !$0.hasPrefix(prefix) }
         onScreen.removeAll { $0.sessionID == sessionID }
         // 活的那个可能就在被删的对话里；不去分辨，一律停掉（停掉没有代价）。
         liveCallID = nil
@@ -1548,7 +1621,7 @@ extension ToolDefinition {
     static let askUser = ToolDefinition(
         name: "ask_user",
         description: """
-        在卡片上问用户 1～4 道选择题，等用户选完再接着做。只在你真的拿不准、而且用户的选择会改变你接下来怎么做时用：\
+        在卡片上问用户 1～4 道选择题，等用户选完再接着做。实在拿不准、或者用户问得太模糊时用，尤其是用户的选择会改变你接下来怎么做的：\
         几种做法各有取舍、要求有歧义、要用户定偏好或范围。能自己合理决定的不要问；不要用它问"可以开始了吗""还有别的吗"。\
         每道题 2～4 个选项：label 简短（几个字），description 一句话说清选它会怎样；推荐的放第一个，label 末尾加"（推荐）"。\
         App 会在每道题最后自动加一行"其他"让用户自己写，你不要再加"其他"。要问的一次问完，不要连着调用好几次。\

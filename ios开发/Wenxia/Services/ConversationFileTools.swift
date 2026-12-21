@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 extension ToolDefinition {
     static let loadFileSkill = ToolDefinition(
         name: "load_file_skill",
-        description: "读取文件技能：调用后 App 给你加上读写这个对话文件夹的工具（列出、读、写、删、建子文件夹、移动改名、复制，用 JavaScript 处理 Excel、Word、PPT、PDF 这类文件，把 run_javascript 做好的动画录成 mp4 视频），并在结果里给出使用规则和文件夹里现在有哪些文件、子文件夹。要读用户放进来的文件原件、或要做出一个文件给用户时先调用它；用不到文件就不要调用；工具列表里已经有 read_file 就不用再读。",
+        description: "读取文件技能：调用后 App 给你加上读写这个对话文件夹的工具（列出、读、写、删、建子文件夹、移动改名、复制，用 JavaScript 处理 Excel、Word、PPT、PDF 这类文件，把 PDF 直接转成 Word，把 run_javascript 做好的动画录成 mp4 视频），并在结果里给出使用规则和文件夹里现在有哪些文件、子文件夹。要读用户放进来的文件原件、或要做出一个文件给用户时先调用它；用不到文件就不要调用；工具列表里已经有 read_file 就不用再读。",
         parameters: [
             "type": .string("object"),
             "properties": .object([
@@ -31,6 +31,7 @@ extension ToolDefinition {
         list_files 看有哪些文件和子文件夹（空的子文件夹也列）；read_file 读文字（txt、md、csv、json、代码这类文本，以及 docx、rtf、pdf 能直接读出文字，长的按 offset 分段读）；write_file 把文字写成文件（txt、md、csv、json、html、svg、代码）；delete_file 删文件或子文件夹——删的都进回收站，用户 \(ConversationFiles.trashDays) 天内能恢复，你看不到回收站；make_folder 新建子文件夹（可以一次建几层）；move_file 把文件或子文件夹移到别的子文件夹、或者改名（同一个对话的文件夹里）；copy_file 复制文件或子文件夹，原来的不动（开了“所有对话可读可编辑”时也能在不同对话的文件夹之间复制）。
         PDF 按需要选读法：只要文字用 mode=text（最省）；有表格、图表、扫描页时用 mode=parsed 按页读，再对要看的页用 mode=image 看画面或页里的图（一次一张）。用户的文件可能很大，先读开头几页或一段，判断够不够再往下读，不要一口气全读。
         Excel、Word、PPT、PDF、ZIP、SQLite 这类要读出表格、改内容、或做成这些格式时用 process_files：在隔离的 JavaScript 环境里运行代码读写文件，需要的库用 libraries 加载：读写 xlsx 用 exceljs（await new ExcelJS.Workbook().xlsx.load(数据)，writeBuffer() 写出）；新建 docx 用 docx（docx.Packer.toBlob）；新建 pptx 用 pptxgenjs（new PptxGenJS()，write({ outputType: "uint8array" })）；改 PDF 用 pdf-lib；SQLite 用 sqljs（const SQL = await initSqlJs(); new SQL.Database(数据)）。
+        PDF 转 Word 用 convert_file（to=docx）：在手机上直接转，排版、表格、图片尽量照原样，扫描页会认字；不用先读文件，也不要用 process_files 自己拼。结果的 notes 是和原来不一样的地方，回答里简单说一下。
         改已有的 Word、PPT：没有现成的编辑库，用 jszip 打开，改里面的 XML（DOMParser 解析，XMLSerializer 写回），再 generateAsync({ type: "uint8array" }) 存成新文件；文字和格式都能改。Word 正文在 word/document.xml：段落 w:p 的格式在 w:pPr（行距 w:spacing 的 w:line，240 = 单倍、360 = 1.5 倍、480 = 2 倍，配 w:lineRule="auto"；段前段后 w:before / w:after，单位 1/20 磅；缩进 w:ind；对齐 w:jc），文字 w:r 的格式在 w:rPr（字体 w:rFonts，中文写 w:eastAsia、英文写 w:ascii 和 w:hAnsi；字号 w:sz 和 w:szCs，单位半磅，28 = 14 磅；加粗 w:b；颜色 w:color）；整篇默认的格式在 word/styles.xml 的 w:docDefaults 和各个样式里。PPT 每页在 ppt/slides/slideN.xml，文字格式在 a:rPr（sz 单位 1/100 磅，1800 = 18 磅；字体 a:latin、a:ea），行距在 a:pPr 的 a:lnSpc。新加元素用 createElementNS（命名空间照原文件），子元素按 Word 规定的先后放（w:pPr 里 w:spacing 在 w:ind 前、w:jc 在它们后面，w:rPr 里 w:rFonts 在最前、w:sz 在 w:color 后面），次序不对 Word 可能打不开。
         文件夹可以分子文件夹：名字里用 / 分层，例如“资料/2024/报表.xlsx”，写的时候没有的子文件夹会自动建好；list_files 列出所有层的文件（name 带路径）和 folders（所有子文件夹，空的也列）。用户问文件夹里有什么、有几个文件夹时，文件和子文件夹都要算上；读技能时结果里的 files、folders 就是现在的样子。用户让整理文件时，可以 make_folder 建好分类，再用 move_file 把文件挪进去。名字就是用户看到的样子，可以用中文；子文件夹不能叫 c 加 8 位十六进制数（那是对话文件夹编号的写法）。解压 zip 时照原来的目录写出（write_files 写 "*"，名字带上原来的路径）。改用户的文件时默认另存一个新名字（例如“报表-整理后.xlsx”），用户明确要覆盖时才用 overwrite；覆盖时原来的会放进回收站，用户 \(ConversationFiles.trashDays) 天内能恢复。
         读、写、删之前 App 会按设置问用户；用户没同意（permission_denied）就不要再提交同样的操作，可以说明你要它做什么。
@@ -263,9 +264,48 @@ extension ToolDefinition {
         ]
     )
 
+    /// 第 319 条（12-08 用户："有的时候用户就只需要转换格式啥的"、"可以搞一个转换器给ai用 不用单独摘出来"）：
+    /// 转换格式，在手机上算（`PDFWordConverter`），不经过模型。现在只有 PDF 转 Word。
+    static let convertFile = ToolDefinition(
+        name: "convert_file",
+        description: """
+        把文件夹里的一个文件转成别的格式，存成新文件，原文件不动；在手机上直接转，不联网，文字一个字不改。现在能做的：PDF 转 Word（to 填 docx）。\
+        转出来的 Word 尽量和原来一样：字体、字号、粗细、颜色、对齐照原样，一行行拼回段落，标题、列表照原样；有线的表格和三线表转成能改的 Word 表格；\
+        图片放在原来的位置；分栏照原样分栏，每页重复的页眉页脚放进 Word 的页眉页脚；扫描页用系统认字转成文字，原来的扫描图放在后面一页；\
+        公式和画出来的图表转成图片；纸张大小、页边距、分页照原文。\
+        用户要转格式时直接用它，不用先读文件内容，也不要用 process_files 自己拼。结果的 notes 是和原来不一样的地方，回答里简单告诉用户。
+        """,
+        parameters: [
+            "type": .string("object"),
+            "properties": .object([
+                "purpose": purposeParameter,
+                "user_message": userMessageParameter,
+                "name": .object([
+                    "type": .string("string"),
+                    "description": .string("要转的文件（list_files 里的 name，子文件夹里的带路径）；别的对话的写成“文件夹编号/文件名”。")
+                ]),
+                "to": .object([
+                    "type": .string("string"),
+                    "enum": .array([.string("docx")]),
+                    "description": .string("转成什么格式。现在只有 docx（Word）。")
+                ]),
+                "output": .object([
+                    "type": .string("string"),
+                    "description": .string("可选。转好的文件名（带 .docx，可以带子文件夹路径）。不填就放在原文件旁边、用原来的名字，同名的不覆盖，自动加编号。")
+                ]),
+                "overwrite": .object([
+                    "type": .string("boolean"),
+                    "description": .string("可选。output 已有同名文件时是否覆盖，默认 false。")
+                ])
+            ]),
+            "required": .array([.string("purpose"), .string("user_message"), .string("name"), .string("to")]),
+            "additionalProperties": .bool(false)
+        ]
+    )
+
     /// 读过文件技能以后带的工具。
     static let fileTools: [ToolDefinition] = [listFiles, readFile, writeFile, deleteFile, makeFolder, moveFile, copyFile, processFiles,
-                                              recordWidgetVideo]
+                                              convertFile, recordWidgetVideo]
     static let fileToolNames: Set<String> = Set(fileTools.map(\.name))
 }
 
@@ -364,6 +404,8 @@ enum ConversationFileTool {
                 return try await copy(toolCall, object: object, session: session, sessions: sessions, otherFoldersAllowed: otherFoldersAllowed)
             case ToolDefinition.processFiles.name:
                 return try await process(toolCall, object: object, session: session, sessions: sessions, otherFoldersAllowed: otherFoldersAllowed)
+            case ToolDefinition.convertFile.name:
+                return try await convert(toolCall, object: object, session: session, sessions: sessions, otherFoldersAllowed: otherFoldersAllowed)
             case ToolDefinition.recordWidgetVideo.name:
                 // 第 265 条：动画录成 mp4，存进这个对话的文件夹。
                 return await WidgetVideoTool.execute(toolCall, object: object, session: session)
@@ -609,6 +651,75 @@ enum ConversationFileTool {
         return success(toolCall, payload)
     }
 
+    /// 第 319 条：convert_file。读原文件，在后台线程转（用户停下时跟着停），写成新文件。
+    private static func convert(_ toolCall: ToolCall, object: [String: Any], session: ChatSession, sessions: [ChatSession],
+                                otherFoldersAllowed: Bool) async throws -> ToolResult {
+        let source = try resolve(object["name"], session: session, sessions: sessions, otherFoldersAllowed: otherFoldersAllowed)
+        let format = ((object["to"] as? String) ?? "docx").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard format == "docx" || format == "word" else {
+            return failure(toolCall, code: "unsupported_format", error: "现在只能转成 Word（docx）。",
+                           guidance: "to 填 docx；要别的格式就告诉用户现在还不能直接转。")
+        }
+        guard (source.name as NSString).pathExtension.lowercased() == "pdf" else {
+            return failure(toolCall, code: "unsupported_source", error: "“\(source.path)”不是 PDF；现在只能把 PDF 转成 Word。",
+                           guidance: "告诉用户现在只能转 PDF；别的文件要改格式可以用 process_files 自己做。")
+        }
+        let overwrite = (object["overwrite"] as? Bool) ?? false
+        let output: Target
+        if let raw = (object["output"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            output = try resolve(raw, session: session, sessions: sessions, otherFoldersAllowed: otherFoldersAllowed)
+            guard (output.name as NSString).pathExtension.lowercased() == "docx" else {
+                return failure(toolCall, code: "invalid_name", error: "output 要以 .docx 结尾。", guidance: "改成 .docx 结尾的名字再试，或者不填 output。")
+            }
+            if !overwrite, await ConversationFileStore.shared.info(sessionID: output.sessionID, name: output.name) != nil {
+                throw ConversationFileError.alreadyExists(output.path)
+            }
+        } else {
+            // 放在原文件旁边：资料/报告.pdf → 资料/报告.docx，已有就 资料/报告 2.docx。
+            let base = (source.name as NSString).deletingPathExtension
+            var name = try ConversationFiles.validatedPath("\(base).docx")
+            var number = 1
+            while number < 500, await ConversationFileStore.shared.info(sessionID: source.sessionID, name: name) != nil {
+                number += 1
+                name = try ConversationFiles.validatedPath("\(base) \(number).docx")
+            }
+            output = Target(sessionID: source.sessionID, name: name, path: String(source.path.dropLast(source.name.count)) + name)
+        }
+        let data = try await ConversationFileStore.shared.read(sessionID: source.sessionID, name: source.name)
+        let title = ((source.name as NSString).lastPathComponent as NSString).deletingPathExtension
+        let started = Date()
+        let work = Task.detached(priority: .userInitiated) {
+            try PDFWordConverter.convert(data: data, title: title, cancelled: { Task.isCancelled })
+        }
+        let converted: PDFWordConverter.Output
+        do {
+            converted = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+        } catch let error as PDFWordConverter.Failure {
+            let guidance = error == .cancelled ? "用户已停止，不要再重试。" : "告诉用户这个 PDF 转不了和原因；有打开密码的请用户先去掉密码再放进来。"
+            return failure(toolCall, code: error == .cancelled ? "cancelled" : "convert_failed",
+                           error: error.localizedDescription, guidance: guidance)
+        }
+        let existed = await ConversationFileStore.shared.info(sessionID: output.sessionID, name: output.name) != nil
+        let info = try await ConversationFileStore.shared.write(converted.data, sessionID: output.sessionID, name: output.name,
+                                                                source: .ai, overwrite: overwrite, oldToTrash: true)
+        let report = converted.report
+        var payload: [String: Any] = [
+            "written": [fileJSON(info, path: output.path)],
+            "from": source.path,
+            "pages": report.pageCount,
+            "tables": report.tableCount,
+            "duration_ms": Int(Date().timeIntervalSince(started) * 1000),
+            "note": "已存进对话文件夹，聊天里显示成文件卡片，用户点开能预览、分享。回答里说一下转好了哪个文件，notes 里有的简单提一句，不要把内容再贴一遍。"
+                + (existed ? oldVersionNote : "")
+        ]
+        if !report.notes.isEmpty { payload["notes"] = report.notes }
+        if existed { payload["overwritten"] = true }
+        if let problem = officeProblem(converted.data, name: output.name) {
+            payload["problems"] = ["“\(output.path)”写出来了，但检查没通过：\(problem)。告诉用户这个文件可能打不开。"]
+        }
+        return success(toolCall, payload)
+    }
+
     private static func process(_ toolCall: ToolCall, object: [String: Any], session: ChatSession, sessions: [ChatSession],
                                 otherFoldersAllowed: Bool) async throws -> ToolResult {
         guard let code = object["code"] as? String else {
@@ -711,7 +822,7 @@ enum ConversationFileTool {
         case ToolDefinition.readFile.name:
             return onlyOwnUserFiles([(object?["name"] as? String) ?? ""], sessionID: sessionID) ? .userFiles : .fileRead
         case ToolDefinition.writeFile.name, ToolDefinition.deleteFile.name, ToolDefinition.makeFolder.name, ToolDefinition.moveFile.name,
-             ToolDefinition.copyFile.name, ToolDefinition.recordWidgetVideo.name:
+             ToolDefinition.copyFile.name, ToolDefinition.recordWidgetVideo.name, ToolDefinition.convertFile.name:
             return .fileWrite
         case ToolDefinition.processFiles.name:
             guard stringArray(object?["write_files"]).isEmpty else { return .fileWrite }
@@ -765,6 +876,7 @@ enum ConversationFileTool {
         case ToolDefinition.moveFile.name: return "移动文件"
         case ToolDefinition.copyFile.name: return "复制文件"
         case ToolDefinition.processFiles.name: return "处理文件"
+        case ToolDefinition.convertFile.name: return "转换格式"
         case ToolDefinition.recordWidgetVideo.name: return "录视频"
         default: return nil
         }
@@ -795,6 +907,13 @@ enum ConversationFileTool {
                 lines.append("写：" + shown.joined(separator: "、") + (overwrites ? "（已有的会被覆盖，旧的放进回收站）" : ""))
             }
             return lines.joined(separator: "\n")
+        case ToolDefinition.convertFile.name:
+            // 第 319 条：原文件 → 转好的（没写 output 时是原文件旁边同名的 .docx，有重名的自动加编号）。
+            let name = (object?["name"] as? String) ?? ""
+            let output = (object?["output"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = output.flatMap { $0.isEmpty ? nil : $0 } ?? ((name as NSString).deletingPathExtension + ".docx")
+            let overwrites = (object?["overwrite"] as? Bool) == true && output?.isEmpty == false
+            return "\(name) → \(shown)" + (overwrites ? "（已有的会被覆盖，旧的放进回收站）" : "")
         case ToolDefinition.recordWidgetVideo.name:
             let seconds = (object?["seconds"] as? NSNumber).map { WidgetVideo.clampedSeconds($0.doubleValue) }
             let name = (object?["file_name"] as? String).map { WidgetVideo.baseName($0) + ".mp4" } ?? "动画.mp4"
@@ -820,6 +939,7 @@ enum ConversationFileTool {
             case ToolDefinition.moveFile.name: return "要让 AI 移动或改名吗？"
             case ToolDefinition.copyFile.name: return "要让 AI 复制吗？"
             case ToolDefinition.recordWidgetVideo.name: return "要让 AI 把这个动画录成视频，存进对话文件夹吗？"
+            case ToolDefinition.convertFile.name: return "要让 AI 把它转成 Word 文件，存进对话文件夹吗？"
             default: return "要让 AI 写这些文件吗？"
             }
         default: return nil
@@ -839,6 +959,7 @@ enum ConversationFileTool {
         case ToolDefinition.moveFile.name: return "正在移动 \(toolCall.normalizedStringArgument(named: "from", limit: 60) ?? "文件")……"
         case ToolDefinition.copyFile.name: return "正在复制 \(toolCall.normalizedStringArgument(named: "from", limit: 60) ?? "文件")……"
         case ToolDefinition.recordWidgetVideo.name: return "正在把动画录成视频……"
+        case ToolDefinition.convertFile.name: return "正在把 \(name ?? "文件") 转成 Word……"
         default: return "正在处理文件……"
         }
     }
@@ -877,6 +998,9 @@ enum ConversationFileTool {
             let names = written.compactMap { $0["name"] as? String }
             if toolName == ToolDefinition.recordWidgetVideo.name {
                 return names.first.map { "已录好 \($0)" } ?? "视频没有录成"
+            }
+            if toolName == ToolDefinition.convertFile.name {
+                return names.first.map { "已转好 \($0)" } ?? "没有转成"
             }
             if names.isEmpty {
                 return toolName == ToolDefinition.processFiles.name

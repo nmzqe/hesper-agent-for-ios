@@ -227,9 +227,12 @@ extension ChatStore {
             message.processSegments[segmentIndex].askedQuestions = UserQuestionTool.askedQuestions(toolCall, result: object)
         }
         // 第 81 条：写了文件的那一段存下写了哪些，聊天里挂文件卡片（第 184 条：网页下载存进来的也挂）。
-        if toolCall.name == ToolDefinition.writeFile.name || toolCall.name == ToolDefinition.processFiles.name
-            || toolCall.name == ToolDefinition.webPageDownload.name || toolCall.name == ToolDefinition.recordWidgetVideo.name,
-           statusOverride == nil, outcome.status == .completed,
+        // 第 317 条：浏览器别的调用里网页点出来、存进来的下载也挂；这一步本身没成也挂（文件已经存了）。
+        let writesFiles = toolCall.name == ToolDefinition.writeFile.name || toolCall.name == ToolDefinition.processFiles.name
+            || toolCall.name == ToolDefinition.webPageDownload.name || toolCall.name == ToolDefinition.recordWidgetVideo.name
+            || toolCall.name == ToolDefinition.convertFile.name
+        if writesFiles && outcome.status == .completed || ToolDefinition.webBrowserToolNames.contains(toolCall.name),
+           statusOverride == nil,
            let object = decodedToolResult(result.content) {
             let paths = ConversationFileTool.writtenPaths(object)
             message.processSegments[segmentIndex].writtenFiles = paths.isEmpty ? nil : paths

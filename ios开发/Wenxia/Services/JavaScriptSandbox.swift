@@ -349,7 +349,9 @@ final class JavaScriptSandbox: NSObject {
       }
       if (document.fonts && document.fonts.ready) { await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1000))]); }
     } catch (e) {}
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    // 第 322 条（12-10 用户："有的时候ai仍然画的图高度不好"）：App 在后台时系统不画画面，这两帧不来，原来干等到 3 秒超时、
+    // 量不到，高度停在默认的 200、内容下半截被切（自查不等帧，量得到）。最多等 0.3 秒，等不到就直接量——量位置不用等画面。
+    await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 300))]);
     """# + measureNowFunction + "return __wxMeasureNow();"
 
     /// 第 270 条：聊天里活的卡片，内容长高了（切到更高的页签、点开了什么）报给 App（`wxSize`，[宽, 高]），App 把卡片加高。

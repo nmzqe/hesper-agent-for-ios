@@ -135,6 +135,9 @@ protocol WebBrowserHost: AnyObject {
     /// 第 255 条：打开了"完全权限"，危险动作里不是必问（`mustAsk`）的都不问。
     var browserFullPermission: Bool { get }
     func browserRememberSkip(_ category: BrowserActionCategory)
+    /// 第 317 条：网页里点出来的下载下完了，按"网页下载"这组工具权限问用户存不存（和 web_page_download 同一组、同样的选项）。
+    /// 返回 false＝不存（没同意、点了停止）。
+    func browserDownloadPermission(sessionID: UUID, title: String, detail: String, detailItems: [AskDetailItem]) async -> Bool
 }
 
 // MARK: - 认动作、认步骤（纯函数，回归直接测）
@@ -470,9 +473,9 @@ enum WebMailSites {
         providers.map { "\($0.name) \($0.inboxURL)" }.joined(separator: "；")
     }
 
-    /// 工具记录、档案里代替邮箱内容的占位。
+    /// 工具记录、档案里代替邮箱内容的占位。第 311 条（12-02）起不再新写，只有以前的记录里有（步骤详情照旧认它）。
     static let placeholderNote = "读了邮箱网页，内容按规定不保存"
-    /// 邮箱站上模型填的字（web_page_act 的参数）落盘换成的占位（10-22 用户定）。
+    /// 邮箱站上模型填的字（web_page_act 的参数）落盘换成的占位（10-22 用户定）。第 311 条起同样不再新写。
     static let hiddenArgumentsNote = "邮箱网页上填的字按规定不保存"
 }
 
