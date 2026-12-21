@@ -1,5 +1,19 @@
 # Hesper iOS（开发版）
 
+> **2026-12-10 22:41 1.9 开发装机**（第 322 条 + 第 320 条补漏）：`Services/JavaScriptSandbox.swift` 的 `measureScript` 两帧最多等 0.3 秒（后台不画画面时不再量不到、卡在 200 高）；`Views/JSWidgetViews.swift` 新 `WidgetReference.shownCallIDs`（显示用的同一个解析器，标题/表格/代码块里的引用不算放过了），`MessageBubble.answerDisplayText` 改用它。测试 `widgetGrow`、`widgetRef` 各加检查。[RESULTS](tests/results/20261210-322-widget-height/RESULTS.md)
+>
+> **2026-12-10 22:18 1.9 开发装机**（第 321 条）：打字时一键收起键盘——`Views/ChatInputAccessoryViews.swift` 新的共用 `KeyboardHideButton`（"⌨ 收起"，Agent 那个样子），`AskOtherRow` 框有焦点时放框右边；`Views/ChatView.swift` `composerBottomRow` 输入框有焦点时放发送键左边，整排 `ViewThatFits`（空隙 6，放不下 2）；回车照旧换行。没验收。见 [RESULTS](tests/results/20261210-321-keyboard-hide/RESULTS.md)。
+>
+> **2026-12-09 22:41 1.9 开发装机**（第 320 条）：AI 画的图出在回答里引用的位置——`Services/AdvancedTools.swift`（工具说明、结果给 `widget.embed`、记录加 `answerRef`；`JSWidgetStore.toolLineWidget` / `referencedWidget` / `noteShownInline` / `unreferencedWidgets`）、`Views/JSWidgetViews.swift`（`JSWidgetCard.placement`、`WidgetReference`）、`RichMarkdownRenderer.swift` / `RichMarkdownASTConverter.swift`（新块 `.widget`）、`MessageBubble.swift`（`MarkdownWidgetBlock`、`WidgetAwareAnswerText`、`answerDisplayText`、尾巴藏引用、复制换字）、`ChatView.swift`、`MessageBubbleChrome.swift`。回归 widgetRef 等相关块过（r2 83 项全过）；只装手机。见 [RESULTS](tests/results/20261209-320-widget-ref/RESULTS.md)。
+>
+> **2026-12-09 01:17 1.9 开发装机**（第 319 条）：PDF 转 Word——新加 `Services/DocxWriter.swift`（自己写 docx 和 zip）、`PDFWordReader.swift`（读字、线、底色、图片、图形，扫描页交给系统认字）、`PDFWordLayout.swift`（页眉页脚、版心、分节）、`PDFWordPageBuilder.swift`（表格、图表、公式、栏、段落）、`PDFWordConverter.swift`（入口、报错、给 AI 的说明）；`ConversationFileTools.swift` 加 `convert_file`（权限按"改文件"问，后台转、能停）；`ChatStore+ToolProcess.swift` 挂文件卡片；`ToolActivityIcon.swift` 图标。回归 files、tools、legal 617 项全过；只装手机。见 [RESULTS](tests/results/20261209-319-pdf-word/RESULTS.md)。
+>
+> **2026-12-02 23:16 1.9（1）装机**（第 310、312、313 条第一批）：模型配置页输入框值没变不存（`ProviderDetailPage` Binding、`updateAPIKey`）、`ProviderSettingsFileRepository.saveProvider` 跳过没改的配置、上下文长度正则只建一次；回答时"+"、对话设置能点，工具循环里长期记忆和中途压缩按发送时那份（`ChatStore.memoryToolsOffered`）；输入框下面固定"+"、对话设置、`ConversationFolderButton`、Agent 标签，去掉联网标签。见 [RESULTS](tests/results/20261202-310-312-313-batch1/RESULTS.md)。
+>
+> **2026-12-02 20:43 1.9（1）装机**（第 311 条）：网页邮箱读到的内容照普通网页存进对话（`WebBrowserTool.noteMailHost`，删 `hidin网页邮箱Arguments`）；推广装 App 页面那句规则；加载超时、截图失败先分析原因告诉模型（`AppBackgroundClock`、`loadTimeoutAnalysis`、`MaskOutcome`）；iOS 27 相关三组 + pipeline 全过。见 [RESULTS](tests/results/20261202-311-mail-context/RESULTS.md)。
+>
+> **2026-12-02 11:58 1.8 重新上传**（第 309 条）：`Views/Settings/UsageCharts.swift` 用量统计图去掉"按住再拖"，手指放在图上页面能上下滑；构建号 4，开发版 1.8（3）传 TestFlight、发布版 1.8（4）传 App Store Connect（没送审）。快照 `源码版本/1.8（4）`。见 [RESULTS](tests/results/20261202-309-chart-scroll/RESULTS.md)。
+>
 > **2026-12-02 07:51 1.8 定版上传**：开发版 1.8（1）传 TestFlight、发布版 1.8（2）传 App Store Connect（没送审）；两台六组全套过（`tests/StreamingInteractionRegression.swift` 改了 3 条没跟上第 303、305 条界面的旧测试）；构建号 2，快照 `源码版本/1.8（2）`。装手机时手机连不上，待装。见 [RESULTS](tests/results/20261202-1.8-2-upload/RESULTS.md)。
 >
 > **2026-12-02 06:39 1.8（1）装机（只装手机，没测试）**：第 307 条侧栏——`ContentView` 数据库读好就建好侧栏藏着（`SessionListUpdates(store:live:)`），第一下拉出来不用现建；`SessionListView` 照 Codex 的"会话侧栏"稿改样子（行不带底色、当前行浅底 + 短线、新对话一行、分组 / 收藏夹前面图标、组里缩进加竖线），小图 `Assets.xcassets/HesperMark`。见 [RESULTS](tests/results/20261202-307-sidebar/RESULTS.md)。
