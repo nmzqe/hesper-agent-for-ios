@@ -292,7 +292,10 @@ struct UsagePeriodSeries {
     struct Point: Identifiable, Equatable {
         var start: Date
         var total: Int
+        /// 第 303 条：柱子分输入、输出两截（照原型）；输出 = 总数 − 输入。
+        var input = 0
         var id: Date { start }
+        var output: Int { max(0, total - input) }
     }
 
     let interval: DateInterval
@@ -313,17 +316,20 @@ struct UsagePeriodSeries {
         self.calendar = calendar
         self.now = now
         var totals: [Date: Int] = [:]
+        var inputs: [Date: Int] = [:]
         for bucket in buckets where bucket.start >= interval.start && bucket.start < interval.end {
             let value = bucket.total(includingReasoning: includingReasoning)
+            let slot = granularity.start(of: bucket.start, calendar: calendar)
             recordCount += bucket.requestCount
             total += value
-            totals[granularity.start(of: bucket.start, calendar: calendar), default: 0] += value
+            totals[slot, default: 0] += value
+            inputs[slot, default: 0] += bucket.inputTokens
             hourTotals[calendar.component(.hour, from: bucket.start)] += value
         }
         let stop = min(interval.end, now)
         var cursor = granularity.start(of: interval.start, calendar: calendar)
         while cursor < stop {
-            points.append(Point(start: cursor, total: totals[cursor] ?? 0))
+            points.append(Point(start: cursor, total: totals[cursor] ?? 0, input: inputs[cursor] ?? 0))
             guard let next = calendar.date(byAdding: granularity.component, value: 1, to: cursor), next > cursor else { break }
             cursor = next
         }
@@ -573,9 +579,10 @@ struct UsageDailyGrid: View {
 
 // MARK: - 柱状 / 折线
 
-/// 选的这段时间每段一个（第 132 条：代替原来只按天、自带 7 / 30 / 90 天的"变化趋势"）。点一下看那段（再点收起），按住拖着走看一路的数。
-/// 不用系统的 `chartXSelection`：放在能上下滑的列表里，怕它抢走滑动（推测，没在真机上比过），
-/// 这里点用轻点、拖用"先按住再拖"，手指直接上下滑还是滑页面。离手指最近的那段就是选中的（柱子量中间，折线量开头）。
+/// 选的这段时间每段一个（第 132 条：代替原来只按天、自带 7 / 30 / 90 天的"变化趋势"）。点一下看那段（再点收起）。
+/// 只有轻点：第 309 条（12-02）原来还挂着"先按住再拖"看一路的数，手指放在图上页面就上下滑不动（模拟器上复现过），
+/// 用户定"想细看点一下就行 不用长按也不用滑动"，去掉。也不用系统的 `chartXSelection`（拖着选，推测同样会和上下滑抢）。
+/// 离手指最近的那段就是选中的（柱子量中间，折线量开头）。
 struct UsagePeriodChart: View {
     enum Style { case bar, line }
 
@@ -590,15 +597,24 @@ struct UsagePeriodChart: View {
         let points = series.points
         let selected = points.first { $0.start == selection }
         VStack(alignment: .leading, spacing: 10) {
-            Text("共 \(TokenCountText.short(series.total)) token")
-                .font(.footnote.monospacedDigit())
+            // 第 303 条：一共多少挪到图上面（页里写），这里柱状图只写两截各是什么颜色。
+            if style == .bar {
+                HStack(spacing: 12) {
+                    Spacer(minLength: 0)
+                    legend("输入", color: theme.accent)
+                    legend("输出", color: theme.accent.opacity(Self.outputOpacity))
+                }
+                .font(.caption)
                 .foregroundStyle(theme.secondaryText)
+            }
             Chart {
                 ForEach(points) { point in
                     if style == .bar {
-                        BarMark(x: .value("时间", point.start, unit: series.granularity.component), y: .value("token", point.total))
-                            .foregroundStyle(selection == nil || selection == point.start ? theme.accent : theme.accent.opacity(0.35))
-                            .cornerRadius(2)
+                        let dimmed = selection != nil && selection != point.start
+                        BarMark(x: .value("时间", point.start, unit: series.granularity.component), y: .value("token", point.input))
+                            .foregroundStyle(theme.accent.opacity(dimmed ? 0.35 : 1))
+                        BarMark(x: .value("时间", point.start, unit: series.granularity.component), y: .value("token", point.output))
+                            .foregroundStyle(theme.accent.opacity(Self.outputOpacity * (dimmed ? 0.35 : 1)))
                     } else {
                         LineMark(x: .value("时间", point.start), y: .value("token", point.total))
                             .interpolationMethod(.monotone)
@@ -639,14 +655,6 @@ struct UsagePeriodChart: View {
                             let start = nearest(to: location, in: points, proxy: proxy, geometry: geometry)
                             selection = start == selection ? nil : start
                         }
-                        .gesture(
-                            LongPressGesture(minimumDuration: 0.25)
-                                .sequenced(before: DragGesture(minimumDistance: 0))
-                                .onChanged { value in
-                                    guard case .second(true, let drag?) = value else { return }
-                                    selection = nearest(to: drag.location, in: points, proxy: proxy, geometry: geometry)
-                                }
-                        )
                 }
             }
             .chartYAxis {
@@ -670,6 +678,16 @@ struct UsagePeriodChart: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(summary)
+    }
+
+    /// 输出那一截：主题色淡一些（原型是另一种暖色，主题色是橙的时候两截分不出来）。
+    static let outputOpacity = 0.4
+
+    private func legend(_ title: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(title)
+        }
     }
 
     /// 柱子量中间，折线量开头。

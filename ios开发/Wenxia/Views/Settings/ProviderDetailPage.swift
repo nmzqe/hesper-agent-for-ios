@@ -281,6 +281,8 @@ struct ProviderDetailPage: View {
                                     Label("删除模型", systemImage: "trash")
                                 }
                             }
+                            // 第 303 条：选中的模型整行浅底。
+                            .background(configuration.model == option.value ? Color.accentColor.opacity(0.1) : Color.clear)
                         }
                     }
                 }
@@ -389,6 +391,9 @@ struct ProviderDetailPage: View {
         }
         // 第 243 条：往下拖页面、点键盘上方"完成"都能收键盘，不用点别处。
         .scrollDismissesKeyboard(.interactively)
+        // 11-30 用户："部分页面右滑退不出来只能点击按钮"：返回箭头换成"取消 / 保存"以后系统右滑没了，右滑当"保存"
+        // （改的本来就随手存了，"保存"只是回到列表；没填完的留成草稿），不当"取消"，免得一滑把改的全退回。
+        .edgeSwipeBack(enabled: !(isFetchingModels || isRefreshingExistingModels)) { saveAndLeave() }
         .background(Color(.systemGroupedBackground))
         .navigationTitle(isDraft ? "新建配置" : "编辑配置")
         .navigationBarTitleDisplayMode(.inline)

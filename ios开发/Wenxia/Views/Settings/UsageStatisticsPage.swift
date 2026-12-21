@@ -6,6 +6,9 @@
 // 2026-10-31（第 132 条，用户："用量统计支持 1.删除 2.手动修改时间范围和时间细粒度"，看了效果图："一个用来选时间 一个用来选图的类型"）：
 // 原来五块折叠改成一行选时间（快捷范围 / 自定义起止日 + 粒度，换范围顺带换粒度，参考 New API 的思路）、一行选图，一次一张，都跟着选的时间；
 // 累计和点状图还是算全部。删除挪到右上角菜单（这段时间 / 某天以前，先说共几条），明细左滑删一行。记住上次的快捷范围、粒度和图。
+// 2026-11-30（第 303 条，用户照原型改："主要是侧边 设置的问题 还有统计"，"c 沿用现在html的外观"）：
+// 顶上一张深色卡片（右边是 App 图标那幅画），写累计和四个数；"用量分析"里范围、统计粒度、图表三个选项横着排一行（原来"时间"一行点开再选）；
+// 下面这段时间一共多少、图；最后"活跃日历"（原来的每日格子）。"算上思考"单独一行开关（卡片下面），删除记录照旧在右上"…"里。
 
 import SwiftUI
 
@@ -51,7 +54,6 @@ struct UsageStatisticsPage: View {
     @State private var isCustom = false
     @State private var customStart = Calendar.current.date(byAdding: .day, value: -6, to: Calendar.current.startOfDay(for: Date())) ?? Date()
     @State private var customEnd = Calendar.current.startOfDay(for: Date())
-    @State private var showsTimePanel = false
     @State private var includesReasoning = true
     /// 全部记录按钟点加起来的格子（概览、点状图和各图都从它算），和由它算出来的全部时间的数。
     @State private var buckets: [UsageHourBucket] = []
@@ -84,38 +86,53 @@ struct UsageStatisticsPage: View {
                                        includingReasoning: includesReasoning)
         let phrase = selection.phrase(interval)
         let bounds = selection.bounds(interval)
+        let days = UsageTimeSelection.days(in: interval)
         List {
             Section {
                 overview
-                if let series {
-                    UsageDailyGrid(series: series, shownWeeks: gridWeeks)
-                }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             }
 
-            // 第 142 条（11-01 用户："这个用量统计 不用给用户解释 比如 换时间怎么怎么着"）：三处说明小字去掉。
+            // 11-30 用户（放在右上角点不动）："思考改成一个开关 单独放一航 然后删除就放在三个点里面"。
             Section {
                 Toggle("算上思考", isOn: $includesReasoning)
             }
 
+            // 第 142 条（11-01 用户："这个用量统计 不用给用户解释 比如 换时间怎么怎么着"）：说明小字不加。
             Section {
-                timeRow(selection.label(interval, granularity: granularity))
-                if showsTimePanel {
-                    timePanel(days: UsageTimeSelection.days(in: interval), granularity: granularity)
+                analysisControls(days: days, granularity: granularity)
+                if isCustom {
+                    DatePicker("开始", selection: $customStart, in: ...Date(), displayedComponents: .date)
+                    DatePicker("结束", selection: $customEnd, in: ...Date(), displayedComponents: .date)
                 }
+                periodHeader(selection.label(interval, granularity: granularity), total: period.total)
+                chart(period, phrase: phrase, granularity: granularity, centerTitle: centerTitle(selection.preset))
+            } header: {
+                sectionTitle("用量分析")
             }
 
             Section {
-                Picker("图", selection: chartBinding) {
-                    ForEach(ChartKind.allCases) { Text($0.title).tag($0) }
+                if let series {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(series.dayTotals.count)")
+                            .font(.title2.weight(.bold).monospacedDigit())
+                        Text("个活跃日")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    UsageDailyGrid(series: series, shownWeeks: gridWeeks)
                 }
-                .pickerStyle(.segmented)
-                chart(period, phrase: phrase, granularity: granularity, centerTitle: centerTitle(selection.preset))
+            } header: {
+                sectionTitle("活跃日历")
             }
         }
         .listSectionSpacing(.compact)
         .navigationTitle("用量统计")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
+            // 右上"…"里删记录。
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button(role: .destructive) {
@@ -133,7 +150,7 @@ struct UsageStatisticsPage: View {
                     }
                     .disabled(buckets.isEmpty)
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
                 }
                 .accessibilityLabel("更多")
             }
@@ -206,49 +223,120 @@ struct UsageStatisticsPage: View {
 
     // MARK: 概览
 
+    /// 第 303 条：顶上的深色卡片（照原型，深浅色模式都是这个底）。右边铺 App 图标那幅画，左边渐渐压暗好认字。
+    private static let heroBase = Color(red: 0.149, green: 0.137, blue: 0.2)
+    private static let heroShade = Color(red: 0.204, green: 0.176, blue: 0.251)
+
     @ViewBuilder
     private var overview: some View {
-        if let series {
-            let peak = series.peak?.total ?? 0
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("累计").font(.footnote).foregroundStyle(.secondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(TokenCountText.short(series.total)).font(.title2.weight(.semibold).monospacedDigit())
-                        Text("token").font(.footnote).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("累计用量", systemImage: "square.stack.3d.up")
+                    .font(.subheadline.weight(.semibold))
+                if let series {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(series.total.formatted(.number))
+                            .font(.system(size: 38, weight: .semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        Text("token").font(.subheadline)
                     }
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView().tint(.white)
+                        Text("正在读取……")
+                    }
+                    .frame(height: 46)
                 }
-                HStack(spacing: 0) {
-                    stat(TokenCountText.short(series.todayTotal), "今天", first: true)
-                    stat(TokenCountText.short(peak), "单日最高")
-                    stat("\(series.longestStreak) 天", "最长连续")
-                    stat("\(series.currentStreak) 天", "现在连续")
-                }
+                Text("全部模型 · 全部时间")
+                    .font(.footnote)
+                    .opacity(0.75)
             }
-            .padding(.vertical, 6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("累计 \(TokenCountText.short(series.total)) token，今天 \(TokenCountText.short(series.todayTotal))，"
-                                + "单日最高 \(TokenCountText.short(peak))，最长连续 \(series.longestStreak) 天，现在连续 \(series.currentStreak) 天")
-        } else {
-            HStack { ProgressView(); Text("正在读取……").foregroundStyle(.secondary) }
+            .padding(.horizontal, 18)
+            .padding(.top, 20)
+            .padding(.bottom, 22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { heroArt }
+
+            Rectangle().fill(.white.opacity(0.12)).frame(height: 0.5)
+
+            HStack(spacing: 0) {
+                let peak = series?.peak?.total ?? 0
+                stat(series.map { TokenCountText.short($0.todayTotal) } ?? "—", "今天", first: true)
+                stat(series == nil ? "—" : TokenCountText.short(peak), "单日最高")
+                stat(series.map { "\($0.longestStreak)" } ?? "—", "最长连续", unit: "天")
+                stat(series.map { "\($0.currentStreak)" } ?? "—", "现在连续", unit: "天")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
         }
+        .foregroundStyle(.white)
+        .background(Self.heroBase)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(overviewAccessibilityLabel)
     }
 
-    private func stat(_ value: String, _ title: String, first: Bool = false) -> some View {
+    private var overviewAccessibilityLabel: String {
+        guard let series else { return "正在读取用量" }
+        let peak = series.peak?.total ?? 0
+        return "累计 \(TokenCountText.short(series.total)) token，今天 \(TokenCountText.short(series.todayTotal))，"
+            + "单日最高 \(TokenCountText.short(peak))，最长连续 \(series.longestStreak) 天，现在连续 \(series.currentStreak) 天"
+    }
+
+    /// 卡片上半截的底：从左到右由深变浅，右边七成铺那幅画、往左渐渐盖暗。
+    private var heroArt: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .trailing) {
+                LinearGradient(colors: [Self.heroBase, Color(red: 0.216, green: 0.188, blue: 0.267),
+                                        Color(red: 0.298, green: 0.235, blue: 0.329)],
+                               startPoint: .leading, endPoint: .trailing)
+                Image("HesperArt")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geometry.size.width * 0.73, height: geometry.size.height)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(stops: [.init(color: Self.heroShade, location: 0),
+                                               .init(color: Self.heroShade.opacity(0.63), location: 0.24),
+                                               .init(color: Self.heroShade.opacity(0), location: 0.61)],
+                                       startPoint: .leading, endPoint: .trailing)
+                    }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func stat(_ value: String, _ title: String, unit: String = "", first: Bool = false) -> some View {
         HStack(spacing: 0) {
             if !first {
-                Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 0.5, height: 26).padding(.trailing, 8)
+                Rectangle().fill(.white.opacity(0.15)).frame(width: 0.5, height: 30).padding(.trailing, 10)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value)
-                    .font(.subheadline.weight(.medium).monospacedDigit())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.caption2).opacity(0.75).lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text(value)
+                        .font(.headline.weight(.bold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    if !unit.isEmpty {
+                        Text(unit).font(.caption2).opacity(0.75)
+                    }
+                }
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// "用量分析""活跃日历"这样的段落大标题（照原型，不是系统那种小灰字）。
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.title3.weight(.bold))
+            .foregroundStyle(.primary)
+            .textCase(nil)
+            .padding(.leading, -4)
     }
 
     // MARK: 选时间
@@ -287,41 +375,82 @@ struct UsageStatisticsPage: View {
         }
     }
 
-    private func timeRow(_ label: String) -> some View {
-        Button {
-            withAnimation { showsTimePanel.toggle() }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "calendar").foregroundStyle(.secondary)
-                Text("时间").foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                Text(label).foregroundStyle(.secondary).lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(showsTimePanel ? 90 : 0))
-            }
-            .contentShape(Rectangle())
+    /// 范围在格子里写的："今天""近 7 天""全部""自定义"。
+    private func rangeTitle(_ preset: UsageRangePreset) -> String {
+        switch preset {
+        case .today, .all, .custom: return preset.title
+        default: return "近 " + preset.title
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("时间：\(label)")
-        .accessibilityValue(showsTimePanel ? "已展开" : "已收起")
     }
 
-    @ViewBuilder
-    private func timePanel(days: Int, granularity: UsageGranularity) -> some View {
-        Picker("范围", selection: presetBinding) {
-            ForEach(UsageRangePreset.allCases) { Text($0.title).tag($0) }
+    /// 第 303 条：范围、统计粒度、图表三个格子横着排一行，点了弹菜单选（原来"时间"一行点开、再加一行选图）。
+    private func analysisControls(days: Int, granularity: UsageGranularity) -> some View {
+        HStack(spacing: 0) {
+            menuCell("范围", value: rangeTitle(isCustom ? .custom : savedPreset)) {
+                Picker("范围", selection: presetBinding) {
+                    ForEach(UsageRangePreset.allCases) { Text(rangeTitle($0)).tag($0) }
+                }
+            }
+            Divider()
+            menuCell("统计粒度", value: granularity.title) {
+                Picker("统计粒度", selection: Binding { granularity } set: { savedGranularity = $0.rawValue }) {
+                    ForEach(UsageGranularity.allowed(days: days)) { Text("按" + $0.title).tag($0) }
+                }
+            }
+            Divider()
+            menuCell("图表", value: chartKind.title) {
+                Picker("图表", selection: chartBinding) {
+                    ForEach(ChartKind.allCases) { Text($0.title).tag($0) }
+                }
+            }
         }
-        .pickerStyle(.segmented)
-        if isCustom {
-            DatePicker("开始", selection: $customStart, in: ...Date(), displayedComponents: .date)
-            DatePicker("结束", selection: $customEnd, in: ...Date(), displayedComponents: .date)
+        .buttonStyle(.borderless)
+        .listRowInsets(EdgeInsets(top: 10, leading: 6, bottom: 10, trailing: 6))
+    }
+
+    private func menuCell<Choices: View>(_ title: String, value: String, @ViewBuilder choices: () -> Choices) -> some View {
+        Menu {
+            choices()
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(value)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .contentShape(Rectangle())
         }
-        Picker("粒度", selection: Binding { granularity } set: { savedGranularity = $0.rawValue }) {
-            ForEach(UsageGranularity.allowed(days: days)) { Text("按" + $0.title).tag($0) }
+        .accessibilityLabel("\(title)：\(value)")
+    }
+
+    /// 图上面：这段时间怎么分（"近 7 天 · 按天"）和一共多少。
+    private func periodHeader(_ label: String, total: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("时间：\(label)")
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(total.formatted(.number))
+                    .font(.title2.weight(.bold).monospacedDigit())
+                Text("token")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
         }
-        .pickerStyle(.segmented)
+        .padding(.vertical, 2)
     }
 
     private func centerTitle(_ preset: UsageRangePreset) -> String {

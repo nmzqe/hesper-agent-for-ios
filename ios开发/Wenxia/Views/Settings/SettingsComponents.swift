@@ -1,5 +1,23 @@
 import SwiftUI
 
+extension View {
+    /// 第 303 条（11-30 用户："部分页面右滑退不出来只能点击按钮"）：从屏幕左边往右滑就退出。给系统右滑返回管不到的页面用：
+    /// 设置首页（整屏盖上来的）、编辑配置（返回箭头换成了"取消 / 保存"，第 276 条）、"选择"页（整屏盖上来的）。
+    /// 手指要从左边缘起、往右滑够远、往右多于上下；松手才退（不跟手）。
+    func edgeSwipeBack(enabled: Bool = true, perform action: @escaping () -> Void) -> some View {
+        simultaneousGesture(
+            DragGesture(minimumDistance: 20, coordinateSpace: .global)
+                .onEnded { value in
+                    guard enabled,
+                          value.startLocation.x <= 30,
+                          value.translation.width > 80,
+                          value.translation.width > abs(value.translation.height) * 1.5 else { return }
+                    action()
+                }
+        )
+    }
+}
+
 struct ScalePressButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -37,26 +55,32 @@ struct SettingsPlainRow: View {
     }
 }
 
-/// 设置首页的一行（第 213 条，11-17 用户选的样子）：主题色图标、一行标题，现在的状态写在右边；没有第二行小字。
-struct SettingsValueRow: View {
+/// 设置首页的一行。第 303 条（11-30 用户选原型那样，"a 按照现在的html改"，盖掉第 213 条的一行字）：
+/// 左边浅灰小方块里一个图标，标题粗一点，下面一行灰字说明现在的状态。放在 `NavigationLink` 里，箭头由系统画。
+struct SettingsNavRow: View {
     let title: String
-    var value: String = ""
+    var subtitle: String = ""
     let systemImage: String
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: systemImage)
-                .font(.body)
-                .foregroundStyle(.tint)
-                .frame(width: 26)
-            Text(title)
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            if !value.isEmpty {
-                Text(value)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                .frame(width: 32, height: 32)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
         }
+        .padding(.vertical, 3)
     }
 }

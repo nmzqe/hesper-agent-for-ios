@@ -132,54 +132,28 @@ struct ContextWindowLimitControl: View {
         }
     }
 
-    private var compactionPercentageSliderBinding: Binding<Double> {
-        Binding {
-            Double(currentCompactionTriggerPercentage)
-        } set: { newValue in
-            let percentage = APIConfiguration.clampedAutomaticCompactionUsagePercentage(
-                Int(newValue.rounded())
-            )
-            compactionPercentage = percentage
-            if compactionTokenLimit > 0 {
-                compactionTokenLimit = clampedCompactionTokenLimit(
-                    Int(Double(effectiveContextWindowTokens) * Double(percentage) / 100)
-                )
-            }
-        }
+    /// 第 304 条（11-30 用户："默认空白 然后一个虚影 里面说最大为xxx"）：选了"手动"、输入框还空着时也停在"手动"
+    /// （没填数时存的还是 0，按默认线算）。nil = 还没出现过，照存的值：填过数就是手动。
+    @State private var manualCompactionChosen: Bool?
+    /// 第 304 条：手动时只填触发 Token（原来还有一条"触发比例"滑块，去掉了）。输入框里的字，空着 = 没填。
+    @State private var compactionText = ""
+    @FocusState private var compactionFieldFocused: Bool
+
+    private var isManualCompaction: Bool {
+        manualCompactionChosen ?? (compactionTokenLimit > 0)
     }
 
     private var isManualCompactionBinding: Binding<Bool> {
         Binding {
-            compactionTokenLimit > 0
+            isManualCompaction
         } set: { isManual in
-            if isManual {
-                if compactionTokenLimit <= 0 {
-                    compactionTokenLimit = percentageBasedCompactionTokenThreshold
-                }
-            } else {
+            manualCompactionChosen = isManual
+            if !isManual {
                 compactionTokenLimit = 0
                 compactionPercentage = APIConfiguration.defaultAutomaticCompactionUsagePercentage
+                compactionText = ""
             }
         }
-    }
-
-    private var compactionTokenLimitBinding: Binding<Int> {
-        Binding {
-            compactionTokenLimit > 0
-                ? clampedCompactionTokenLimit(compactionTokenLimit)
-                : percentageBasedCompactionTokenThreshold
-        } set: { newValue in
-            compactionTokenLimit = clampedCompactionTokenLimit(newValue)
-        }
-    }
-
-    private var compactionPercentageRange: ClosedRange<Double> {
-        ClosedRange(
-            uncheckedBounds: (
-                lower: Double(APIConfiguration.minimumAutomaticCompactionUsagePercentage),
-                upper: Double(APIConfiguration.maximumAutomaticCompactionUsagePercentage)
-            )
-        )
     }
 
     var body: some View {
@@ -244,43 +218,26 @@ struct ContextWindowLimitControl: View {
                     .foregroundStyle(.secondary)
             }
 
-            if compactionTokenLimit > 0 {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        Text("触发比例")
-                            .font(.subheadline.weight(.medium))
-                        Spacer()
-                        Text("\(compactionPercentage)%")
-                            .font(.subheadline.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(compactionPercentageTint)
-                    }
-
-                    Slider(
-                        value: compactionPercentageSliderBinding,
-                        in: compactionPercentageRange,
-                        step: 1
-                    )
-                    .tint(compactionPercentageTint)
-
-                    HStack {
-                        Text("更早压缩")
-                        Spacer()
-                        Text("更接近上限")
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                }
-                .padding(.vertical, 2)
-
+            if isManualCompaction {
                 HStack(spacing: 12) {
                     Text("触发 Token")
                         .font(.subheadline)
                     Spacer()
-                    TextField("Token 数", value: compactionTokenLimitBinding, format: .number)
+                    TextField(compactionPlaceholder, text: $compactionText)
                         .keyboardType(.numberPad)
                         .multilineTextAlignment(.trailing)
                         .textFieldStyle(.roundedBorder)
                         .frame(minWidth: 120, maxWidth: 170)
+                        .focused($compactionFieldFocused)
+                        .onSubmit(commitCompactionText)
+                        .accessibilityLabel("触发 Token")
+                }
+
+                // 超出范围时才说（用户："不要给这个可填写的范围提示"），离开输入框时拉回边界。
+                if let compactionInputError {
+                    Text(compactionInputError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
 
                 compactionPercentageNotice
@@ -295,6 +252,29 @@ struct ContextWindowLimitControl: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+        .onAppear {
+            if manualCompactionChosen == nil {
+                manualCompactionChosen = compactionTokenLimit > 0
+            }
+            compactionText = compactionTokenLimit > 0
+                ? clampedCompactionTokenLimit(compactionTokenLimit).formatted() : ""
+        }
+        .onChange(of: compactionText) { _, _ in
+            compactionTextChanged()
+        }
+        .onChange(of: compactionFieldFocused) { _, focused in
+            if !focused { commitCompactionText() }
+        }
+        // 上下文上限改了，填过的数超出新范围就拉回来。
+        .onChange(of: effectiveContextWindowTokens) { _, _ in
+            guard compactionTokenLimit > 0, !compactionFieldFocused else { return }
+            let clamped = clampedCompactionTokenLimit(compactionTokenLimit)
+            if clamped != compactionTokenLimit {
+                storeCompactionTokens(clamped)
+                compactionText = clamped.formatted()
+            }
+        }
+        .onDisappear(perform: commitCompactionText)
     }
 
     private var hasModel: Bool {
@@ -367,39 +347,83 @@ struct ContextWindowLimitControl: View {
         return "\(APIConfiguration.defaultAutomaticCompactionUsagePercentage)% · 约 \(tokens)"
     }
 
-    private func clampedCompactionTokenLimit(_ newValue: Int) -> Int {
+    /// 手动触发 Token 能填的范围：上下文上限的 10%–90%（第 304 条）。
+    private var compactionTokenBounds: ClosedRange<Int> {
         let contextWindow = max(1, effectiveContextWindowTokens)
         let lowerBound = max(
             1,
-            Int(
-                Double(contextWindow)
-                    * Double(APIConfiguration.minimumAutomaticCompactionUsagePercentage)
-                    / 100
-            )
+            Int(Double(contextWindow) * Double(APIConfiguration.minimumAutomaticCompactionUsagePercentage) / 100)
         )
         let upperBound = max(
             lowerBound,
-            Int(
-                Double(contextWindow)
-                    * Double(APIConfiguration.maximumAutomaticCompactionUsagePercentage)
-                    / 100
-            )
+            Int(Double(contextWindow) * Double(APIConfiguration.maximumAutomaticCompactionUsagePercentage) / 100)
         )
-        return min(max(newValue, lowerBound), upperBound)
+        return lowerBound...upperBound
+    }
+
+    private func clampedCompactionTokenLimit(_ newValue: Int) -> Int {
+        let bounds = compactionTokenBounds
+        return min(max(newValue, bounds.lowerBound), bounds.upperBound)
+    }
+
+    private var compactionPlaceholder: String {
+        "最大为 \(compactionTokenBounds.upperBound.formatted())"
+    }
+
+    /// 输入框里的数（只认数字，逗号这些跳过）；空着是 nil。
+    private var typedCompactionTokens: Int? {
+        let digits = String(compactionText.filter { $0.isASCII && $0.isNumber }.prefix(12))
+        return digits.isEmpty ? nil : Int(digits)
+    }
+
+    var compactionInputError: String? {
+        guard isManualCompaction, let typed = typedCompactionTokens else { return nil }
+        let bounds = compactionTokenBounds
+        if typed > bounds.upperBound {
+            return "不能超过上下文上限的 \(APIConfiguration.maximumAutomaticCompactionUsagePercentage)%（最多 \(bounds.upperBound.formatted())）"
+        }
+        if typed < bounds.lowerBound {
+            return "不能低于上下文上限的 \(APIConfiguration.minimumAutomaticCompactionUsagePercentage)%（最少 \(bounds.lowerBound.formatted())）"
+        }
+        return nil
+    }
+
+    /// 边打边存：范围里的数直接存；清空了就回到"没填"（按默认线算）；超出范围的先不存，等离开输入框拉回边界。
+    private func compactionTextChanged() {
+        guard isManualCompaction else { return }
+        guard let typed = typedCompactionTokens else {
+            if compactionTokenLimit != 0 {
+                compactionTokenLimit = 0
+                compactionPercentage = APIConfiguration.defaultAutomaticCompactionUsagePercentage
+            }
+            return
+        }
+        if compactionTokenBounds.contains(typed), typed != compactionTokenLimit {
+            storeCompactionTokens(typed)
+        }
+    }
+
+    private func commitCompactionText() {
+        guard isManualCompaction, let typed = typedCompactionTokens else { return }
+        let clamped = clampedCompactionTokenLimit(typed)
+        if clamped != compactionTokenLimit {
+            storeCompactionTokens(clamped)
+        }
+        let shown = clamped.formatted()
+        if compactionText != shown {
+            compactionText = shown
+        }
+    }
+
+    private func storeCompactionTokens(_ tokens: Int) {
+        compactionTokenLimit = tokens
+        compactionPercentage = APIConfiguration.clampedAutomaticCompactionUsagePercentage(
+            Int((Double(tokens) / Double(max(1, effectiveContextWindowTokens)) * 100).rounded())
+        )
     }
 
     private var manualStep: Int {
         configuration.manualContextWindowUpperBound >= 128_000 ? 8_000 : 1_000
-    }
-
-    private var compactionPercentageTint: Color {
-        if currentCompactionTriggerPercentage >= 85 {
-            return .red
-        }
-        if currentCompactionTriggerPercentage >= 80 {
-            return .orange
-        }
-        return Color.accentColor
     }
 
     private var compactionPercentageNotice: some View {

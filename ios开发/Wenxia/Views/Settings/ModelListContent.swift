@@ -251,17 +251,20 @@ private struct ModelPickerRow: View {
     }
 }
 
+/// 编辑配置里的一个模型。第 303 条（11-30 照原型）：选中的那个名字加粗、右边打勾，整行浅底由外面那一行画（连"…"一起）。
 struct ModelOptionRow: View {
     let option: ProviderModelOption
     let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            ModelOptionBody(option: option)
+            ModelOptionBody(option: option, emphasized: isSelected)
             Spacer()
             if isSelected {
-                Image(systemName: "checkmark.circle.fill")
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
+                    .accessibilityLabel("已选")
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -271,11 +274,12 @@ struct ModelOptionRow: View {
 
 private struct ModelOptionBody: View {
     let option: ProviderModelOption
+    var emphasized = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(option.title)
-                .font(.body.weight(.medium))
+                .font(.body.weight(emphasized ? .semibold : .medium))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
 

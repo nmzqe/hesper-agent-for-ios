@@ -81,8 +81,7 @@ struct AppearanceSettingsPage: View {
 
             Section {
                 NavigationLink(value: SettingsRoute.messageStats) {
-                    LabeledContent("回答下面的统计",
-                                   value: store.settings.showMessageStats ? "\(store.settings.messageStatItems.count) 项" : "不显示")
+                    LabeledContent("回答下面的统计", value: MessageStatsSettingsPage.summary(store.settings))
                 }
                 // 第 141 条（10-31 用户："设置里面可以关闭"）。
                 Toggle("输入框下显示 AI 提示", isOn: Binding {
@@ -123,60 +122,85 @@ struct AppearanceSettingsPage: View {
     }
 }
 
-/// 最后一条回答下面那行统计：开关 + 显示哪几项。
+/// 回答下面那行统计显示哪几项。
+/// 第 303 条（11-30 用户："我建议一个完整显示表 就是把所有的可以选择的展示出来 用户自己勾选"）：
+/// 原来上面一个总开关、关了下面各项就藏起来；现在各项一直全列着，点一下勾上 / 取消，一项都不勾就是不显示。
+/// 存的还是原来那两样（总开关 + 勾了哪些，旧设置照样读）：总开关关着时这里看到的是一项都没勾，
+/// 这时勾一项 = 打开、只显示这一项；把最后一项也取消 = 关上。
 struct MessageStatsSettingsPage: View {
     @ObservedObject var store: ChatStore
 
+    /// 现在显示哪几项（总开关关着算一项都没有）。
+    static func shownItems(_ settings: AppSettings) -> Set<MessageStatItem> {
+        settings.showMessageStats ? settings.messageStatItems : []
+    }
+
+    /// 外观页那一行右边的字。
+    static func summary(_ settings: AppSettings) -> String {
+        let count = shownItems(settings).count
+        return count > 0 ? "已选 \(count) 项" : "关闭"
+    }
+
     var body: some View {
+        let shown = Self.shownItems(store.settings)
         Form {
             Section {
-                Toggle("回答下面显示统计", isOn: Binding {
-                    store.settings.showMessageStats
-                } set: { isEnabled in
-                    store.updateShowMessageStats(isEnabled)
-                })
+                ForEach(MessageStatItem.allCases) { item in
+                    Button {
+                        toggle(item, isShown: shown.contains(item), shownCount: shown.count)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: item.systemImage)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26)
 
-                if store.settings.showMessageStats {
-                    ForEach(MessageStatItem.allCases) { item in
-                        Button {
-                            store.updateMessageStatItem(
-                                item,
-                                isEnabled: !store.settings.messageStatItems.contains(item)
-                            )
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: item.systemImage)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .foregroundStyle(.primary)
+                                Text(item.subtitle)
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 26)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title)
-                                        .foregroundStyle(.primary)
-                                    Text(item.subtitle)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                Spacer(minLength: 8)
-
-                                if store.settings.messageStatItems.contains(item) {
-                                    Image(systemName: "checkmark")
-                                        .font(.body.weight(.semibold))
-                                        .foregroundStyle(Color.accentColor)
-                                }
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .contentShape(Rectangle())
+
+                            Spacer(minLength: 8)
+
+                            if shown.contains(item) {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(shown.contains(item) ? .isSelected : [])
                 }
+            } header: {
+                Text("勾上的显示在每条回答下面")
             } footer: {
-                Text("每条回答下面都显示，一行放不下时收成 ⓘ，点开看各项；“会话”算到那条回答为止。“上下文总 Token”是最后一次请求带上的内容加上看得见的回答，不算思考，不是模型上限，也不是花费；拆不出思考时显示“—”。")
+                Text("一项都不勾就不显示。一行放不下时收成 ⓘ，点开看各项；“会话”算到那条回答为止。“上下文总 Token”是最后一次请求带上的内容加上看得见的回答，不算思考，不是模型上限，也不是花费；拆不出思考时显示“—”。")
             }
         }
         .navigationTitle("回答下面的统计")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func toggle(_ item: MessageStatItem, isShown: Bool, shownCount: Int) {
+        if !store.settings.showMessageStats {
+            // 原来关着：勾这一项就打开，只显示它（原来存着的那几项不跟着冒出来）。
+            for other in store.settings.messageStatItems where other != item {
+                store.updateMessageStatItem(other, isEnabled: false)
+            }
+            store.updateMessageStatItem(item, isEnabled: true)
+            store.updateShowMessageStats(true)
+        } else if isShown, shownCount == 1 {
+            // 最后一项也取消：关上（勾选记录照样清掉，下次勾哪项就是哪项）。
+            store.updateMessageStatItem(item, isEnabled: false)
+            store.updateShowMessageStats(false)
+        } else {
+            store.updateMessageStatItem(item, isEnabled: !isShown)
+        }
     }
 }
 
