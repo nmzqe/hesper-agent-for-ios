@@ -1,5 +1,19 @@
 # Hesper iOS（开发版）
 
+> **2026-12-02 07:51 1.8 定版上传**：开发版 1.8（1）传 TestFlight、发布版 1.8（2）传 App Store Connect（没送审）；两台六组全套过（`tests/StreamingInteractionRegression.swift` 改了 3 条没跟上第 303、305 条界面的旧测试）；构建号 2，快照 `源码版本/1.8（2）`。装手机时手机连不上，待装。见 [RESULTS](tests/results/20261202-1.8-2-upload/RESULTS.md)。
+>
+> **2026-12-02 06:39 1.8（1）装机（只装手机，没测试）**：第 307 条侧栏——`ContentView` 数据库读好就建好侧栏藏着（`SessionListUpdates(store:live:)`），第一下拉出来不用现建；`SessionListView` 照 Codex 的"会话侧栏"稿改样子（行不带底色、当前行浅底 + 短线、新对话一行、分组 / 收藏夹前面图标、组里缩进加竖线），小图 `Assets.xcassets/HesperMark`。见 [RESULTS](tests/results/20261202-307-sidebar/RESULTS.md)。
+>
+> **2026-12-01 21:33 1.8（1）装机（手机；iPad 12-02 06:23 补装）**：第 306 条上下文数——`ClientTokenUsage.contextTokenCount` 改成输入 + 输出 − 思考（没思考数按 0），Claude 格式读 `output_tokens_details.thinking_tokens`、`message_start` 先报输入（`ChatStore.noteRequestInput` → `liveContextTokens`），`CompactionEngine.realContextTokens` 老回答调过工具不拿合计当上下文；`MARKETING_VERSION = 1.8`、`CURRENT_PROJECT_VERSION = 1`。`usage` 块加第 306 条 6 项。见 [RESULTS](tests/results/20261201-306-context-estimate/RESULTS.md)。
+>
+> **2026-12-01 01:52 1.8 开发版（包上版本号仍是 1.7（2））装机（手机 + iPad）**：第 305 条翻版本——写完的版本整段直接出（`switchesToFinishedVersion`）、解析模型翻版本先读缓存（`setCompletionIdentity(_:finished:)` + `submitCompletion`）、没缓存先量块高（`measureBeforeVersionCommit`）、换上那份带 `IncrementalMarkdownPresentation.versionSwitch` 让占位决定像刚进来一样、版本缓存 `RichTextPresentationPreparation.prepareNeighborVersions` + `CompletedMarkdownPresentationCache.pinVersions`（25MB/50MB，算进 `MarkdownDrawBudget` 500MB）、切换钮 `pinAnchor(_, duration: 1.5)`。新回归块 `versionSwitch`。见 [RESULTS](tests/results/20261201-305-version-switch-cache/RESULTS.md)。
+
+> **2026-12-01 00:29 1.8 开发版（包上版本号仍是 1.7（2））装机（手机 + iPad）**：第 305 条你那条下面的重试存成你那条的新版本（`ChatStore.retryUserMessageAsNewVersion`，和编辑共用 `startUserVariant`，记忆撤销照旧），折起过程时回答最下面翻最早有版本的那一轮（`MessageBubble.messageActions(foldsProcess:)`）；没跑回归，见 [RESULTS](tests/results/20261201-305-retry-variant-side/RESULTS.md)。
+
+> **2026-11-30 21:26 1.8 开发版（包上版本号仍是 1.7（2））装机（手机 + iPad）**：第 303 条侧栏（`SessionSidebar` 顶上 Hesper + 新对话、三段标题＋、平铺行、底下设置）、设置首页两行（`SettingsNavRow`，左上返回）、用量统计（深色卡片 `HesperArt`、三格菜单、柱状分输入输出、活跃日历）、编辑配置选中行、回答统计勾选表、第 304 条压缩 10%–90% 只填 Token；没跑回归（用户说的），见 [RESULTS](tests/results/20261130-303-sidebar-settings-usage/RESULTS.md)。
+
+> **2026-11-30 01:44 1.7（2）定版、上传、装机（手机 + iPad）**：工程构建号 1 → 2；发布版 1.7（2）、开发版 TestFlight 1.7（1）上传（没送审）；快照 `源码版本/1.7（2）`。iPad 装机脚本原来拿错 DerivedData（拿了根目录工作区那个 = 手机上一次的包），改成按工作区路径找；以后照 `tests/results/20261130-1.7-2-upload/install-both.sh` 抄（第 298 条）。
+
 > **2026-11-30 00:53 1.7（1）装机（手机 + iPad）**：第 297 条思考强度点"强制"不再先跳回去（`ParameterControl` 记住刚点的值）、改对话设置只存这一个对话（`ChatStore.persistChangedSession`）；第 296 条小窗卡片按聊天栏实际宽度算（`JavaScriptSandbox.chatCardWidth` / `measuredChatWidth`，iPhone 不变、iPad 不再被切）。两台六组全套，iOS 26 网页层偶发见 `tests/results/20261129-296-297-card-width-reasoning-pick/`。
 
 > **2026-11-29 21:59 1.7（1）装机（手机 + iPad）**：App 内更新日志 1.7 补全成 11 行（`Resources/Help/changelog.md`，也是商店"新增内容"原文；`tests/results/20261129-1.7-changelog/`）。
