@@ -55,6 +55,7 @@ enum StreamingInteractionRegression {
         SuiteBlock(group: "streaming", name: "streamingRichTail", inFullRun: true) { await streamingRichTailChecks() },
         SuiteBlock(group: "streaming", name: "lineFreeze", inFullRun: true) { await tailLineFreezeChecks() },
         SuiteBlock(group: "scroll", name: "switchVisible", inFullRun: true) { await switchVisibleOnlyChecks() },
+        SuiteBlock(group: "scroll", name: "versionSwitch", inFullRun: true) { await versionSwitchChecks() },
         SuiteBlock(group: "streaming", name: "drawTiers", inFullRun: true) { await drawTierChecks() },
         SuiteBlock(group: "tools", name: "activityLine", inFullRun: true) { await activityLineChecks() },
         SuiteBlock(group: "chat", name: "messageStats", inFullRun: true) { await messageStatsChecks() },
@@ -2759,6 +2760,140 @@ extension StreamingInteractionRegression {
 }
 
 extension StreamingInteractionRegression {
+    /// 第 305 条（2026-12-01）翻版本：
+    /// - 最后一条回答另一个版本提前准备好、钉进版本缓存；
+    /// - 翻过去不按出字节奏重放，直接用缓存里整篇解析好的结果，远的块当场放占位（块高对得上），屏幕上不露占位；
+    /// - 缓存里没有（内存、磁盘、块高都清掉）时先把块高量好再换：换上那次块高全有，同样只排眼前的块；
+    /// - 点的那排切换钮在屏幕上不动。
+    static func versionSwitchChecks() async {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            check(false, "version switch: no window scene"); return
+        }
+        let old = Date(timeIntervalSinceNow: -3600)
+        let first = String(repeating: streamingCodeCardSource + "\n\n", count: 3)
+        let second = String(repeating: streamingScreenshotSource + "\n\n", count: 3)
+        var answer = ChatMessage(role: .assistant, text: first, completedAt: old)
+        answer.startEditedAssistantVariant(text: second, archiving: [])
+        answer.assistantVariants[answer.assistantVariants.count - 1].completedAt = old
+        answer.applyAssistantVariant(at: answer.assistantVariants.count - 1)
+        let firstID = answer.assistantVariants[0].id, secondID = answer.assistantVariants[1].id
+        let empty = ChatSession(title: "空", messages: [])
+        let session = ChatSession(title: "翻版本", messages: [ChatMessage(role: .user, text: "问一句"), answer])
+        let store = ChatStore(regressionSessions: [empty, session])
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ChatView(store: store).preferredColorScheme(.light))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        _ = await SessionLoadingRegression.waitVisible(empty.id, after: 0)
+        await pause(300)
+        let mark = SessionLoadingRegression.events.count
+        store.selectSession(session)
+        check(await SessionLoadingRegression.waitVisible(session.id, after: mark), "version switch: conversation becomes visible")
+
+        func pinned(_ id: UUID) -> Bool { CompletedMarkdownPresentationCache.regressionPinnedIdentities.contains { $0.sourceID == id } }
+        var ready = false
+        for _ in 0..<250 where !ready { ready = pinned(firstID); if !ready { await pause(20) } }
+        check(ready, "version switch: the other version of the last answer is prepared and pinned in the version cache")
+
+        func list() -> UICollectionView? { findCollection(window) }
+        func models() -> [MarkdownBlockMaterialization] {
+            guard let list = list() else { return [] }
+            let cells = list.visibleCells.compactMap { $0 as? PreparedMessageCell }.filter { !$0.isHidden }
+            return MarkdownBlockMaterialization.live.allObjects.filter { model in cells.contains { model.regressionViewport === $0.viewport } }
+        }
+        /// 屏幕上露出来的占位（按占位带的阅读锚点的真实位置）。
+        func exposed() -> Int {
+            guard let list = list() else { return -1 }
+            let visible = list.convert(list.bounds, to: nil).insetBy(dx: 0, dy: 0.5)
+            var count = 0
+            for model in models() {
+                let ids = model.regressionPlaceholderIDs
+                guard !ids.isEmpty, let host = model.regressionViewport?.hostView else { continue }
+                var stack: [UIView] = [host]
+                while let view = stack.popLast() {
+                    if let marker = view as? ChatReadingAnchorMarker.Marker, let id = marker.identity, ids.contains(id),
+                       marker.convert(marker.bounds, to: nil).intersects(visible) { count += 1 }
+                    stack.append(contentsOf: view.subviews)
+                }
+            }
+            return count
+        }
+        func switcherY() -> CGFloat? {
+            accessibilityElements(in: window, label: "上一个消息版本").first.map { $0.accessibilityFrame.minY }
+        }
+        func number(_ key: String, in prime: String) -> Int {
+            prime.split(separator: " ").first { $0.hasPrefix(key + "=") }.flatMap { Int($0.dropFirst(key.count + 1)) } ?? -1
+        }
+        /// 翻一次：点"上一个 / 下一个消息版本"，等正在显示的那条回答按"刚翻过来"决定一次（隐藏格子里的那份不算）。
+        /// 返回每帧露出的占位、切换钮挪了多少、那次决定（块数、占位数、高度不知道的块数）。
+        func flip(_ label: String) async -> (exposed: Int, moved: CGFloat, prime: String) {
+            let before = switcherY()
+            let switchBefore = models().first?.regressionDecidedVersionSwitch ?? 0
+            _ = accessibilityElements(in: window, label: label).first?.accessibilityActivate()
+            var prime = ""
+            var exposedCount = 0
+            for _ in 0..<250 {
+                exposedCount += max(0, exposed())
+                if let model = models().first, model.regressionDecidedVersionSwitch != switchBefore {
+                    prime = model.regressionLastPrime
+                    break
+                }
+                await pause(16)
+            }
+            for _ in 0..<30 { exposedCount += max(0, exposed()); await pause(16) }
+            let after = switcherY()
+            let moved = before.flatMap { b in after.map { abs($0 - b) } } ?? .infinity
+            return (exposedCount, moved, prime)
+        }
+
+        // 有缓存：翻到第一个版本。
+        await pause(300)
+        let adoptions = IncrementalMarkdownParseModel.regressionVersionCacheAdoptions
+        let replays = StreamingRevealModel.regressionFinishedSourceReplays
+        let hit = await flip("上一个消息版本")
+        check(store.message(id: answer.id)?.activeAssistantVariantID == firstID, "version switch: tapping the switcher selects the other version")
+        check(IncrementalMarkdownParseModel.regressionVersionCacheAdoptions > adoptions,
+              "version switch: the switched version comes straight from the version cache")
+        check(StreamingRevealModel.regressionFinishedSourceReplays == replays,
+              "version switch: a finished version is shown whole, not replayed like streaming")
+        check(hit.prime.contains("sparse=true") && number("placeholders", in: hit.prime) > 0,
+              "version switch: after switching, far blocks become placeholders at once (\(hit.prime))")
+        check(hit.exposed == 0, "version switch: no placeholder is ever on screen while switching (\(hit.exposed))")
+        check(hit.moved < 2, "version switch: the switcher stays where it was tapped (moved \(hit.moved))")
+        // 刚离开的那个版本成了邻居，钉进版本缓存。
+        ready = false
+        for _ in 0..<250 where !ready { ready = pinned(secondID); if !ready { await pause(20) } }
+        check(ready, "version switch: the version just left is pinned as the new neighbour")
+
+        // 没缓存：内存、磁盘里的整篇结果和块高都清掉，再翻回去。
+        CompletedMarkdownPresentationCache.clear()
+        PresentationArchiveStore.shared.removeAll()
+        MarkdownBlockMeasurementCache.clear()
+        await pause(200)
+        let adoptionsBeforeMiss = IncrementalMarkdownParseModel.regressionVersionCacheAdoptions
+        let replaysBeforeMiss = StreamingRevealModel.regressionFinishedSourceReplays
+        let miss = await flip("下一个消息版本")
+        check(store.message(id: answer.id)?.activeAssistantVariantID == secondID, "version switch (no cache): switches back")
+        check(IncrementalMarkdownParseModel.regressionVersionCacheAdoptions == adoptionsBeforeMiss,
+              "version switch (no cache): nothing was cached, so the version is parsed again")
+        check(StreamingRevealModel.regressionFinishedSourceReplays == replaysBeforeMiss,
+              "version switch (no cache): still shown whole, not replayed")
+        // 图片、网页块本来就不在准备阶段量（照常当场排），其余的块高换上前都量好了。
+        check(miss.prime.contains("sparse=true") && number("placeholders", in: miss.prime) > 0
+              && number("unknown", in: miss.prime) * 5 < number("blocks", in: miss.prime),
+              "version switch (no cache): block heights are measured before swapping, far blocks are placeholders (\(miss.prime))")
+        check(miss.exposed == 0, "version switch (no cache): no placeholder is ever on screen (\(miss.exposed))")
+        check(miss.moved < 2, "version switch (no cache): the switcher stays where it was tapped (moved \(miss.moved))")
+        checks.append(["name": "version switch summary", "passed": true,
+                       "hitPrime": hit.prime, "hitMoved": Double(hit.moved),
+                       "missPrime": miss.prime, "missMoved": Double(miss.moved),
+                       "measures": IncrementalMarkdownParseModel.regressionVersionMeasures,
+                       "settledPrime": models().first?.regressionLastPrime ?? "",
+                       "events": MarkdownBlockMaterialization.events.suffix(20).map { $0 }])
+    }
+}
+
+extension StreamingInteractionRegression {
     /// 2026-10-03：进行中的提示任何时候只留一行、停下就消失；设置里没填模型不显示兜底上限。
     /// 2026-10-03 工具卡：显示要和"记忆到底写没写进去"对上。
     /// 1. 写进去了、回答时点停止：工具行是"已更新长期记忆"，卡片是"工具已完成，回答被中断"，只能继续回答；
@@ -3285,10 +3420,12 @@ extension StreamingInteractionRegression {
         check(group.total(includingReasoning: true) == 150 && group.total(includingReasoning: false) == 130,
               "usage: totals include input; without reasoning the reasoning is taken out of the output, with it nothing is added twice")
 
-        // 2. 默认线 60%、最高 80%；第 154 条起不再把旧默认 75 换成 60，存着什么就是什么（不是默认的都按自己设的算，读的时候折成 token 数）。
-        check(APIConfiguration.defaultAutomaticCompactionUsagePercentage == 60 && APIConfiguration.maximumAutomaticCompactionUsagePercentage == 80
-                && APIConfiguration.clampedAutomaticCompactionUsagePercentage(95) == 80,
-              "usage: the compaction line defaults to 60% and goes up to 80%")
+        // 2. 默认线 60%、手动 10%–90%（第 304 条，原来最高 80%）；第 154 条起不再把旧默认 75 换成 60，存着什么就是什么（不是默认的都按自己设的算，读的时候折成 token 数）。
+        check(APIConfiguration.defaultAutomaticCompactionUsagePercentage == 60 && APIConfiguration.maximumAutomaticCompactionUsagePercentage == 90
+                && APIConfiguration.minimumAutomaticCompactionUsagePercentage == 10
+                && APIConfiguration.clampedAutomaticCompactionUsagePercentage(95) == 90
+                && APIConfiguration.clampedAutomaticCompactionUsagePercentage(5) == 10,
+              "usage: the compaction line defaults to 60% and can be set from 10% to 90%")
         func decoded(percentage: Int) -> APIConfiguration? {
             guard let data = try? JSONEncoder().encode(calibrated),
                   var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -3642,6 +3779,104 @@ extension StreamingInteractionRegression {
         check(liveSeen.count >= 2 && (liveSeen.first ?? 0) > 1_200 && (liveSeen.last ?? 0) > 1_400 && recordedLive == liveSeen.last
                 && liveStore.liveContextTokens[liveAssistant.id] == nil && store.liveContextTokens.isEmpty,
               "usage: the context number follows each tool batch while the answer runs, a finished answer drops it, a stopped answer keeps the last number (seen \(liveSeen), recorded \(recordedLive ?? -1))")
+
+        // 第 306 条（12-01 用户："直接输出加上输入不就完了""下一次的输入一来，就换成它"）：没给思考数也按
+        // "最后一次请求的输入 + 输出"记上下文，不拿一轮几次请求加起来的输入顶；Claude 格式读官方思考数、一开头先报输入；
+        // 老回答调过工具又没记上下文的，加起来的输入不再当上下文。
+        let formula = [
+            ClientTokenUsage(inputTokenCount: 1_000, outputTokenCount: 300, reasoningTokenCount: 200).contextTokenCount,
+            ClientTokenUsage(inputTokenCount: 1_000, outputTokenCount: 300).contextTokenCount,
+            ClientTokenUsage(inputTokenCount: 1_000).contextTokenCount
+        ]
+        check(formula == [1_100, 1_300, nil],
+              "context 306: input + output minus thinking when given, input + output without a thinking count, nothing without output (\(formula))")
+        StreamingReplayURLProtocol.configureRequests([
+            [StreamingPipelineRegression.packet(["reasoning_content": "想一下"], delay: 10), code("call_r306", "return 1", purpose: "算一下"),
+             finish, usage(1_000, 30), done],
+            [StreamingPipelineRegression.packet(["reasoning_content": "再想想"], delay: 10),
+             StreamingPipelineRegression.packet(["content": "好了。"], delay: 10), usage(3_000, 40), done]
+        ])
+        let thinkAssistant = ChatMessage(role: .assistant, text: "", isStreaming: true)
+        let thinkSession = ChatSession(title: "思考没数", messages: [ChatMessage(role: .user, text: "算一下"), thinkAssistant])
+        let thinkStore = ChatStore(regressionSessions: [thinkSession])
+        RegressionToolLoopProbe.lastError = nil
+        let thinkTask = await thinkStore.regressionStartManagedToolLoop(assistantID: thinkAssistant.id, advancedTools: true)
+        _ = await thinkTask.value
+        await pause(200)
+        let thinkMessage = thinkStore.message(id: thinkAssistant.id)
+        check(RegressionToolLoopProbe.lastError == nil && thinkMessage?.contextTokenCount == 3_040 && thinkMessage?.inputTokenCount == 4_000
+                && thinkMessage?.reasoningText.isEmpty == false,
+              "context 306: a tool answer with thinking text but no thinking count records its last request (3_000 + 40), not the summed input (context \(thinkMessage?.contextTokenCount ?? -1), input \(thinkMessage?.inputTokenCount ?? -1), \(RegressionToolLoopProbe.lastError ?? "ok"))")
+
+        let claude306 = APIConfiguration(name: "claude-306", baseURL: "https://replay.invalid/v1", model: "claude-opus-5-5", instructions: "",
+            protocolMode: .anthropicMessages, memoryMode: .manualTranscript, streamResponses: true, temperature: 1)
+        func claudeUsages(thinkingCount: Bool) async -> [ClientTokenUsage] {
+            var end: [String: Any] = ["output_tokens": 300]
+            if thinkingCount { end["output_tokens_details"] = ["thinking_tokens": 200] }
+            StreamingReplayURLProtocol.configure([
+                raw(["type": "message_start", "message": ["id": "msg_306", "usage": [
+                    "input_tokens": 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 1_400]]]),
+                raw(["type": "content_block_delta", "index": 0, "delta": ["type": "thinking_delta", "thinking": "想"]]),
+                raw(["type": "content_block_delta", "index": 1, "delta": ["type": "text_delta", "text": "好"]]),
+                raw(["type": "message_delta", "usage": end]),
+                raw(["type": "message_stop"])
+            ])
+            let request = ChatRequest(prompt: "问")
+            let context = ModelContext(systemInstruction: "", recentMessages: [], currentRequest: request,
+                shouldUsePreviousResponseID: false, previousResponseID: nil, referenceLedger: .init())
+            var usages: [ClientTokenUsage] = []
+            do {
+                for try await event in OpenAIClient().stream(request: request, session: ChatSession(messages: []),
+                                                             configuration: claude306, apiKey: "offline-unused", modelContext: context) {
+                    if case let .tokenUsage(value) = event { usages.append(value) }
+                }
+            } catch {}
+            return usages
+        }
+        let withCount = await claudeUsages(thinkingCount: true)
+        let withoutCount = await claudeUsages(thinkingCount: false)
+        check(withCount.count == 2 && withCount.first?.inputTokenCount == 1_500 && withCount.first?.outputTokenCount == nil
+                && withCount.last?.reasoningTokenCount == 200 && withCount.last?.contextTokenCount == 1_600
+                && withoutCount.last?.reasoningTokenCount == nil && withoutCount.last?.contextTokenCount == 1_800,
+              "context 306: Claude reports the input (with cache) at the start, then reads the official thinking count; without it input + output (\(withCount.map { "\($0.inputTokenCount ?? -1)/\($0.outputTokenCount ?? -1)/\($0.reasoningTokenCount ?? -1)" }), \(withoutCount.last?.contextTokenCount ?? -1))")
+        var claudeOnce = claude306
+        claudeOnce.streamResponses = false
+        let onceJSON = #"{"id":"msg_306b","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"想"},{"type":"text","text":"好"}],"usage":{"input_tokens":100,"cache_read_input_tokens":1400,"output_tokens":300,"output_tokens_details":{"thinking_tokens":200}}}"#
+        StreamingReplayURLProtocol.configureRequests([[Packet(delayMS: 5, data: Data(onceJSON.utf8))]])
+        let once = try? await OpenAIClient().send(request: ChatRequest(prompt: "问"), session: ChatSession(messages: []),
+                                                  configuration: claudeOnce, apiKey: "offline-unused",
+                                                  modelContext: ModelContext(systemInstruction: "", recentMessages: [], currentRequest: ChatRequest(prompt: "问"),
+                                                      shouldUsePreviousResponseID: false, previousResponseID: nil, referenceLedger: .init()))
+        check(once?.reasoningTokenCount == 200 && once?.contextTokenCount == 1_600,
+              "context 306: the non-streaming Claude reply also reads the thinking count (\(once?.reasoningTokenCount ?? -1), \(once?.contextTokenCount ?? -1))")
+
+        // 开头先报的输入（只有输入）右上角马上用；带输出的（写完那份）不动；选了本机估算的不看。
+        let liveID = UUID()
+        var localClaude = claude306
+        localClaude.contextTokenSource = .local
+        thinkStore.noteRequestInput(ClientTokenUsage(inputTokenCount: 5_000, outputTokenCount: 10), assistantID: liveID, configuration: claude306)
+        let ignoredFinished = thinkStore.liveContextTokens[liveID]
+        thinkStore.noteRequestInput(ClientTokenUsage(inputTokenCount: 5_000), assistantID: liveID, configuration: localClaude)
+        let ignoredLocal = thinkStore.liveContextTokens[liveID]
+        thinkStore.noteRequestInput(ClientTokenUsage(inputTokenCount: 5_000), assistantID: liveID, configuration: claude306)
+        let taken = thinkStore.liveContextTokens[liveID]
+        check(ignoredFinished == nil && ignoredLocal == nil && taken == 5_000,
+              "context 306: the input reported at the start of a request becomes the live number; finished usage and the local estimate leave it (\(String(describing: ignoredFinished)), \(String(describing: ignoredLocal)), \(String(describing: taken)))")
+
+        // 老数据：调过工具、只有加起来的输入（秦艽那条 1,192,948）不当上下文；只请求一次的照旧；记了上下文的用它。
+        var summedOld = ChatMessage(role: .assistant, text: "老回答")
+        summedOld.inputTokenCount = 1_192_948
+        summedOld.outputTokenCount = 2_957
+        summedOld.processSegments = [AssistantProcessSegment(kind: .toolActivity, text: "调了工具", toolCallID: "old306", status: .completed)]
+        var singleOld = ChatMessage(role: .assistant, text: "老回答")
+        singleOld.inputTokenCount = 40_000
+        var recordedNew = summedOld
+        recordedNew.contextTokenCount = 155_000
+        let oldValues = [summedOld, singleOld, recordedNew].map { CompactionEngine.realContextTokens($0, configuration: claude306) }
+        let oldSession = ChatSession(title: "老对话", messages: [ChatMessage(role: .user, text: "问"), summedOld])
+        let oldUsage = CompactionEngine().contextUsage(session: oldSession, configuration: claude306)
+        check(oldValues[0] == nil && (oldValues[1] ?? 0) > 40_000 && oldValues[2] == 155_000 && oldUsage.tokens < 100_000,
+              "context 306: an old tool answer's summed input is no longer taken as context; single requests and recorded numbers still are (\(oldValues), ring \(oldUsage.tokens))")
 
         // 9. 一轮中途：到线问一次进度 → 差一点等 → 到线 + 5 个点压缩 → 接着答；最近 3 轮（含这一问）留着。
         let midStart = Date()
@@ -4566,7 +4801,10 @@ extension StreamingInteractionRegression {
         check(store.regressionMemoryUndoCount(assistantID: assistant.id) == 3,
               "memory undo: A, C and D can be undone; the manually edited B cannot (saw \(store.regressionMemoryUndoCount(assistantID: assistant.id)))")
 
-        // 用户气泡下的重试 → 先弹框，记忆不动。
+        // 用户气泡下的重试 → 先弹框，记忆不动。第 305 条起确认后你那条存成新版本、重新回答的是新的一条（原来那条收进旧版本）。
+        func newestAnswerID() -> UUID {
+            store.sessions.first { $0.id == session.id }?.messages.last { $0.role == .assistant }?.id ?? assistant.id
+        }
         store.regressionBindOfflineConfiguration(sessionID: session.id)
         store.regressionSetAsksBeforeUndoingMemory(true)
         StreamingReplayURLProtocol.configureRequests([[StreamingPipelineRegression.packet(["content": "重来的回答"], delay: 10), done]])
@@ -4577,19 +4815,23 @@ extension StreamingInteractionRegression {
         await pause(700)
         screenshot(window, "memory-undo-confirmation")
         store.confirmPendingMemoryUndo(dontAskAgain: true)
-        await waitUntilDone(store, assistant.id, text: "重来的回答")
+        await waitUntilDone(store, newestAnswerID(), text: "重来的回答")
+        check(store.message(id: user.id)?.userVariantCount == 2 && newestAnswerID() != assistant.id,
+              "memory undo: … the retry keeps the old turn as version 1 of the user message (305)")
         let entries = store.regressionMemoryEntries().map(\.content)
         let cIndex = entries.firstIndex(of: c), dIndex = entries.firstIndex(of: d)
         check(!entries.contains(a) && entries.contains(c) && !entries.contains(c2) && entries.contains(b2) && cIndex != nil && dIndex != nil && cIndex! < dIndex!,
               "memory undo: A removed, C changed back, D put back in place, manual B kept (memory \(entries.filter { $0.contains(tag) }))")
         check(!store.settings.asksBeforeUndoingMemory, "memory undo: 不再提示 turns the confirmation off")
-        let rewritten = store.message(id: assistant.id)
-        check(rewritten?.text == "重来的回答" && rewritten?.assistantVariantCount == 2,
-              "memory undo: then the whole turn is answered again as a new version (text \(rewritten?.text ?? "nil"), versions \(rewritten?.assistantVariantCount ?? -1))")
+        // 第 305 条：从你那条重试，重新回答的是你那条新版本下面的新回答；原来那条回答收在你那条的旧版本里。
+        let rewritten = store.message(id: newestAnswerID())
+        check(rewritten?.text == "重来的回答" && rewritten?.id != assistant.id,
+              "memory undo: then the whole turn is answered again under the user's new version (text \(rewritten?.text ?? "nil"))")
         let undoneRows = store.regressionMemoryChanges().filter { $0.assistantID == assistant.id && $0.undoneAt != nil }
         check(Set(undoneRows.compactMap(\.callID)) == ["call_undo_add_a", "call_undo_replace_c", "call_undo_delete_d"],
               "memory undo: exactly the undone changes are marked (\(undoneRows.compactMap(\.callID)))")
-        if let message = store.message(id: assistant.id) { store.selectPreviousMessageVariant(message) }
+        // 翻回你那条的旧版本，原来那条回答回来。
+        if let message = store.message(id: user.id) { store.selectPreviousMessageVariant(message) }
         await pause(300)
         let oldLines = toolLines(store.message(id: assistant.id))
         check(oldLines.count == 4 && oldLines.filter { $0.hasSuffix(ChatStore.undoneMemoryToolSuffix) }.count == 3
@@ -4621,8 +4863,9 @@ extension StreamingInteractionRegression {
             StreamingReplayURLProtocol.configureRequests([[StreamingPipelineRegression.packet(["content": "重来"], delay: 10), done]])
             store.retryMessage(user)
             check(store.pendingMemoryUndo == nil, "memory undo: with the prompt off, no confirmation")
-            await waitUntilDone(store, assistant.id, text: "重来")
-            check(!store.regressionMemoryEntries().map(\.content).contains(e) && store.message(id: assistant.id)?.text == "重来",
+            let answerID = store.sessions.first { $0.id == session.id }?.messages.last { $0.role == .assistant }?.id ?? assistant.id
+            await waitUntilDone(store, answerID, text: "重来")
+            check(!store.regressionMemoryEntries().map(\.content).contains(e) && store.message(id: answerID)?.text == "重来",
                   "memory undo: with the prompt off, the change is undone and the turn is answered again")
         }
     }
@@ -5299,6 +5542,7 @@ extension StreamingInteractionRegression {
 extension MarkdownBlockMaterialization {
     var regressionPlaceholderIDs: Set<UUID> { Set(placeholders.keys) }
     var regressionViewport: PreparedRowViewport? { viewport }
+    var regressionDecidedVersionSwitch: UInt64 { decidedVersionSwitch }
     func regressionState(_ id: UUID) -> String {
         let entry = entries.first { $0.id == id }
         return "entry=\(entry.map { "\(Int($0.top))+\(Int($0.height))" } ?? "?") stackTop=\(stackTop.map { "\(Int($0))" } ?? "?") window=\(viewport?.window.map { "\(Int($0.lowerBound))...\(Int($0.upperBound))" } ?? "nil") row=\(Int(viewport?.rowHeight ?? -1)) known=\(Int(knownHeight)) unknown=\(hasUnknownHeights) left=\(placeholders.count)"
@@ -11299,8 +11543,9 @@ extension StreamingInteractionRegression {
               "advanced settings: … and round 2's memory stays (memory \(memory()), undone \(undoneRows()))")
 
         // 关掉撤销：整条重来也不问、不撤；翻回旧版本，工具那行没有"已撤销"。
+        // 第 305 条起你那条下面的重试存在你那条上，这里用回答第 1 轮下面的重试（AI 那边的整条重来）。
         StreamingReplayURLProtocol.configureRequests([[text("整条重来的回答"), done]])
-        store.retryMessage(user)
+        if let message = store.message(id: assistant.id) { store.retryAnswerRound(message, round: 1) }
         check(store.pendingMemoryUndo == nil, "advanced settings: with undo off, retrying the whole answer does not ask")
         await waitUntilDone(store, assistant.id, text: "整条重来的回答")
         check(store.message(id: assistant.id)?.assistantVariantCount == 3 && memory() == [first, second] && undoneRows().isEmpty,
@@ -12046,7 +12291,8 @@ extension StreamingInteractionRegression {
             await pause(200)
             let longBody = #"{"error":{"message":"当前分组上游负载已饱和，请稍后再试。如果一直出现，请检查中转站的分组设置或者换一个模型 (request id: 20261103104500123456789)","type":"upstream_error"}}"#
             StreamingReplayURLProtocol.configureRequests([[Packet(delayMS: 5, data: Data(longBody.utf8), status: 503)], [text("新的回答"), done]])
-            store.retryMessage(user)
+            // 第 305 条起你那条下面的重试存在你那条上；这里查 AI 那边的整轮重来，点回答下面的重试。
+            if let answer = store.message(id: assistant.id) { store.retryMessage(answer) }
             let retryLine = await waitRetryLine(window)
             let info = labels(window, "查看原始报错")
             check(retryLine.first?.hasPrefix("error code: 503 Service Unavailable · 当前分组上游负载已饱和") == true && info.count == 1,
@@ -12311,12 +12557,12 @@ extension StreamingInteractionRegression {
                 && labels.contains { $0.hasPrefix("每天用量：近 \(expected.weekStarts().count) 周用过") },
               "usage page: by default 近 7 天 按天 with a bar chart, the dot grid stays, delete sits in 更多 (want \(barLabel); saw \(labels.filter { $0.hasPrefix("时间") || $0.hasPrefix("柱状") }))")
         screenshot(window, "usage-charts-default")
-        _ = accessibilityElements(in: window, label: "时间：近 7 天 · 按天").first?.accessibilityActivate()
-        await pause(800)
-        let panel = accessibilityLabels(in: window)
-        let panelState = accessibilityElements(in: window, label: "时间：近 7 天 · 按天").first?.accessibilityValue
-        check(panelState == "已展开" && panel.contains("自定义") && panel.contains("按小时") && panel.contains("按天") && !panel.contains("按周"),
-              "usage page: tapping the time row shows the ranges and the steps 7 days allows (\(panelState ?? "nil"))")
+        // 第 303 条（11-30）起"时间"一行点开的面板换成一排三个菜单格子（范围 / 统计粒度 / 图表），选项在系统菜单里。
+        // 1.8 定版前全套（12-02）跟着改：查三个格子在、近 7 天能选的粒度只有按小时、按天（原来查点开的面板）。
+        let cells = ["范围：近 7 天", "统计粒度：天", "图表：柱状"]
+        let allowedWeek = UsageGranularity.allowed(days: 7)
+        check(cells.allSatisfy { labels.contains($0) } && allowedWeek == [.hour, .day],
+              "usage page: 范围 / 统计粒度 / 图表 menus sit in one row and 7 days allows only hours and days (\(labels.filter { $0.hasPrefix("范围") || $0.hasPrefix("统计粒度") || $0.hasPrefix("图表") }), \(allowedWeek.map(\.title)))")
         screenshot(window, "usage-charts-time-panel")
         window.isHidden = true
 
@@ -12461,14 +12707,18 @@ extension StreamingInteractionRegression {
         memoryWindow.makeKeyAndVisible()
         _ = await SessionLoadingRegression.waitVisible(memorySession.id, after: 0)
         await pause(300)
+        // 第 305 条起你那条下面的重试是新的一条回答（原来那条收进你那条的旧版本）。
+        func newestAnswerID() -> UUID {
+            memoryStore.sessions.first { $0.id == memorySession.id }?.messages.last { $0.role == .assistant }?.id ?? assistant.id
+        }
         StreamingReplayURLProtocol.configureRequests([[text("关着记忆的回答"), done]])
         memoryStore.retryMessage(user)
-        await waitUntilDone(memoryStore, assistant.id, text: "关着记忆的回答")
+        await waitUntilDone(memoryStore, newestAnswerID(), text: "关着记忆的回答")
         let offBodies = StreamingReplayURLProtocol.requestBodies()
         StreamingReplayURLProtocol.configureRequests([[text("开着记忆的回答"), done]])
         memoryStore.updateSelectedConversationLongTermMemory(nil)
         memoryStore.retryMessage(user)
-        await waitUntilDone(memoryStore, assistant.id, text: "开着记忆的回答")
+        await waitUntilDone(memoryStore, newestAnswerID(), text: "开着记忆的回答")
         let onBodies = StreamingReplayURLProtocol.requestBodies()
         check(offBodies.count == 1 && !(offBodies.first ?? "update_memory").contains("update_memory")
                 && onBodies.count == 1 && (onBodies.first ?? "").contains("update_memory"),
@@ -12724,13 +12974,23 @@ extension StreamingInteractionRegression {
         // 3. 没改字直接"立即发送"：等于重试，马上重新回答（存成第二个版本）。
         StreamingReplayURLProtocol.configureRequests([[text("重新回答了"), done]])
         _ = send?.accessibilityActivate()
-        await waitUntilDone(store, assistant.id, text: "重新回答了")
+        // 第 305 条（12-01）起这等于在你那条下面重试：你那条存成新版本，原来的回答收进旧版本，新回答是新的一条。
+        // 1.8 定版前全套（12-02）跟着改：原来查同一条回答上多了一个版本。
+        var resentID: UUID?
+        for _ in 0..<900 {
+            resentID = store.regressionSession(session.id)?.messages.last(where: { $0.role == .assistant })?.id
+            if let resentID, store.message(id: resentID)?.text == "重新回答了", !store.regressionIsSending(assistantID: resentID) { break }
+            await pause(10)
+        }
+        await pause(400)
         for _ in 0..<20 where sheetButton("立即发送") != nil { await pause(100) }
         screenshot(window, "user-message-after-send")
-        let resent = store.message(id: assistant.id)
-        check(resent?.text == "重新回答了" && resent?.assistantVariantCount == 2 && StreamingReplayURLProtocol.requestBodies().count == 1
-                && sheetButton("立即发送") == nil,
-              "user message actions: 立即发送 without changes closes the editor and answers again as a new version (\(resent?.text ?? "nil"), versions \(resent?.assistantVariantCount ?? -1), requests \(StreamingReplayURLProtocol.requestBodies().count), editor still there \(sheetButton("立即发送") != nil))")
+        let resent = resentID.flatMap { store.message(id: $0) }
+        let resentQuestion = store.message(id: user.id)
+        let resentMessages = store.regressionSession(session.id)?.messages ?? []
+        check(resent?.text == "重新回答了" && resentID != assistant.id && (resentQuestion?.userVariants.count ?? 0) >= 2
+                && resentMessages.count == 2 && StreamingReplayURLProtocol.requestBodies().count == 1 && sheetButton("立即发送") == nil,
+              "user message actions: 立即发送 without changes closes the editor and answers again, the version sits on your message (\(resent?.text ?? "nil"), your versions \(resentQuestion?.userVariants.count ?? -1), messages \(resentMessages.count), requests \(StreamingReplayURLProtocol.requestBodies().count), editor still there \(sheetButton("立即发送") != nil))")
 
         // 4. 改了字再立即发送：自己的消息多一个版本，请求里是改过的话，新回答接在后面。
         StreamingReplayURLProtocol.configureRequests([[text("按改过的问题回答"), done]])
@@ -20067,7 +20327,8 @@ extension StreamingInteractionRegression {
         await show(SettingsView(store: store), "legal-settings-home")
         await scrollToBottom()
         screenshot(window, "legal-settings-home-bottom")
-        check(has("Q&A") && !has("常见问题") && has("隐私与协议") && has("开源声明") && has("关于"), "legal: the settings home has Q&A (was 常见问题), 隐私与协议 and 开源声明 rows")
+        // 第 303 条（11-30）起设置首页每行两行字，Q&A 下面那行小字就是"常见问题"；1.8 定版前全套（12-02）去掉"没有常见问题"这一条。
+        check(has("Q&A") && has("隐私与协议") && has("开源声明") && has("关于"), "legal: the settings home has Q&A (subtitle 常见问题 since 第 303 条), 隐私与协议 and 开源声明 rows")
         await show(NavigationStack { HelpFAQPage() }, "legal-faq-list")
         check(has("开始使用") && has("什么是 API Key？") && has("什么是 Token？"), "legal: the FAQ page lists groups and questions")
         if let tokenQuestion = faqQuestions.first(where: { $0.title == "常见的 HTTP 错误是什么意思？" }) {
