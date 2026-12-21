@@ -90,6 +90,8 @@ fs.appendFileSync(path.join(output, 'Wenxia/Views/MessageBubble.swift'), '\n' + 
   '\n' + fs.readFileSync(path.join(project, 'tests/ReasoningSpreadProbe.swift'), 'utf8') +
   '\n' + fs.readFileSync(path.join(project, 'tests/MarkdownLayoutCadenceProbe.swift'), 'utf8') +
   '\n' + fs.readFileSync(path.join(project, 'tests/AppearanceFadeProbe.swift'), 'utf8') +
+  // 第 336 条（12-14）：真杀进程的数据库测试（scripts/run-db-kill.py 驱动）。
+  '\n' + fs.readFileSync(path.join(project, 'tests/DatabaseKillRegression.swift'), 'utf8') +
   '\nprivate let streamingScreenshotSource = ####"""\n' + source + '\n"""####\n' +
   '\nprivate let streamingCodeCardSource = ####"""\n' + codeCardSource + '\n"""####\n' +
   fs.readFileSync(path.join(project, 'tests/StreamingInteractionRegression.swift'), 'utf8') +
@@ -129,7 +131,7 @@ fs.writeFileSync(chromePath, chromeSource.replace(cardAnchor,
 }
 const appPath = path.join(output, 'Wenxia/WenxiaApp.swift');
 fs.writeFileSync(appPath, fs.readFileSync(appPath, 'utf8').replace('WindowGroup { Color.white.task {',
-  'WindowGroup { Color.white.task {\n        if ProcessInfo.processInfo.environment["WENXIA_SCENE_REENTRY_TEST"] == "1" { await SceneReentryRegression.run(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_STREAMING_INTERACTION_TEST"] == "1" { await StreamingInteractionRegression.run(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_APPLY_COST_TEST"] == "1" { await ApplyCostProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_TAIL_MEASURE_TEST"] == "1" { await StreamingTailMeasureProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_SCROLL_JANK_TEST"] == "1" { await RichTextScrollJankProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_REVEAL_SMOOTHNESS_TEST"] == "1" { await RevealSmoothnessProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_REASONING_SPREAD_TEST"] == "1" { await ReasoningSpreadProbe.run(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_MARKDOWN_LAYOUT_TEST"] == "1" { await MarkdownLayoutCadenceProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_APPEARANCE_FADE_TEST"] == "1" { await AppearanceFadeProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_FRAME_LAG_TEST"] == "1" { await FrameLagProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_WRAP_MOTION_TEST"] == "1" { await WrapMotionProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_STREAMING_TEST"] == "1" { await StreamingPipelineRegression.run(); return }'));
+  'WindowGroup { Color.white.task {\n        if ProcessInfo.processInfo.environment["WENXIA_DB_KILL_PHASE"] != nil { await DatabaseKillRegression.run(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_SCENE_REENTRY_TEST"] == "1" { await SceneReentryRegression.run(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_STREAMING_INTERACTION_TEST"] == "1" { await StreamingInteractionRegression.run(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_APPLY_COST_TEST"] == "1" { await ApplyCostProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_TAIL_MEASURE_TEST"] == "1" { await StreamingTailMeasureProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_SCROLL_JANK_TEST"] == "1" { await RichTextScrollJankProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_REVEAL_SMOOTHNESS_TEST"] == "1" { await RevealSmoothnessProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_REASONING_SPREAD_TEST"] == "1" { await ReasoningSpreadProbe.run(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_MARKDOWN_LAYOUT_TEST"] == "1" { await MarkdownLayoutCadenceProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_APPEARANCE_FADE_TEST"] == "1" { await AppearanceFadeProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_FRAME_LAG_TEST"] == "1" { await FrameLagProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_WRAP_MOTION_TEST"] == "1" { await WrapMotionProbe.runAndWrite(); return }\n        if ProcessInfo.processInfo.environment["WENXIA_STREAMING_TEST"] == "1" { await StreamingPipelineRegression.run(); return }'));
 fs.writeFileSync(appPath, fs.readFileSync(appPath, 'utf8').replace('WindowGroup { Color.white.task {',
   'WindowGroup { Color.white.task {\n        if ProcessInfo.processInfo.environment["WENXIA_SESSION_SWITCH_PROBE_TEST"] != nil { await SessionSwitchProbeRegression.run(); return }'));
 const listPath = path.join(output, 'Wenxia/Views/PreparedConversationList.swift');
@@ -423,4 +425,36 @@ if (process.env.WENXIA_AB_FORMULA_REVERT === '1') {
 if (fs.existsSync(path.join(output, 'Wenxia/Models/AppLegal.swift'))) {
   fs.writeFileSync(appPath, fs.readFileSync(appPath, 'utf8').replace('WindowGroup { Color.white.task {',
     'WindowGroup { Color.white.task {\n        PrivacyConsent.grant()'));
+}
+
+// 第 329 条（2.0，SSH）：假 SSH 服务器接到 SSHClient.swift 后面（那里已经 import 了 NIO）；测试私钥当场用 ssh-keygen 生成，
+// 用完删掉临时文件夹，私钥不进代码库。旧源码（A/B 对照）没有 SSHClient.swift 就不加。
+{
+  const sshClientPath = path.join(output, 'Wenxia/Services/SSHClient.swift');
+  if (fs.existsSync(sshClientPath)) {
+    const os = await import('node:os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wenxia-ssh-keys-'));
+    const keys = {};
+    try {
+      const gen = (file, args) => execFileSync('ssh-keygen', ['-q', '-N', '', '-C', 'wenxia-test', '-f', path.join(dir, file), ...args]);
+      gen('ed', ['-t', 'ed25519']);
+      gen('ec', ['-t', 'ecdsa', '-b', '256']);
+      gen('ec384', ['-t', 'ecdsa', '-b', '384']);
+      gen('rsa', ['-t', 'rsa', '-b', '2048']);
+      execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', 'wenxia-test-pass', '-C', 'wenxia-test', '-f', path.join(dir, 'enc')]);
+      fs.copyFileSync(path.join(dir, 'ec'), path.join(dir, 'ecpem'));
+      execFileSync('ssh-keygen', ['-q', '-p', '-N', '', '-m', 'PEM', '-f', path.join(dir, 'ecpem')]);
+      fs.copyFileSync(path.join(dir, 'ec'), path.join(dir, 'ecp8'));
+      execFileSync('ssh-keygen', ['-q', '-p', '-N', '', '-m', 'PKCS8', '-f', path.join(dir, 'ecp8')]);
+      for (const name of ['ed', 'ec', 'ec384', 'rsa', 'enc', 'ecpem', 'ecp8']) keys[name] = fs.readFileSync(path.join(dir, name), 'utf8');
+      for (const name of ['ed', 'ec', 'ec384']) {
+        keys[name + '.pub'] = fs.readFileSync(path.join(dir, name + '.pub'), 'utf8').trim();
+        keys[name + '.fp'] = execFileSync('ssh-keygen', ['-l', '-E', 'sha256', '-f', path.join(dir, name + '.pub')], { encoding: 'utf8' }).split(' ')[1];
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    fs.appendFileSync(sshClientPath, '\n' + fs.readFileSync(path.join(project, 'tests/SSHFakeServer.swift'), 'utf8') +
+      `\nlet sshTestKeyFixturesBase64 = "${Buffer.from(JSON.stringify(keys)).toString('base64')}"\n`);
+  }
 }
