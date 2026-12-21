@@ -1,91 +1,27 @@
 # Hesper iOS（开发版）
 
+> **2026-12-15 02:5x 2.0 开发装机**（第 347 条两批）：第二批 `ToolDefinition.getCurrentTime` / `ToolExecutor.currentTimeObject`（`ChatStore.memoryTools` 开着记忆或 Agent 就给）、`ConversationSearch` 搜工具记录（role tool）和 read_conversation 的 `tools[]`、记忆规则记进展；`changelog.md` 2.0 七行、隐私政策补时间和时区。第一批：`ToolExecutor.modelFacingMemory` 把 MEMORY.md 换成每条"创建 …，更新 …"（`memoryMinute`，本地时区到分钟）+ 正文，不带记录 ID；记忆工具结果里的时间同样；`MemoryPromptBuilder` 记忆规则、三个记忆工具说明跟着改。证据见 `tests/results/20261215-333-ssh-config/RESULTS.md` c6。
+
+> **2026-12-15 01:1x 2.0 开发装机**（第 333、346 条）：第 346 条 `FullAgentPermissionNotice(onConfirm: nil)`、`SSHNoticeSheet(onAccept: nil, …)` 只读（只有"关闭"），Agent 模式页"完全权限说明"、SSH 页接受后"SSH 使用须知"两行能再打开；第 333 条：`Views/Settings/SSHSettingsPages.swift` 列表页（新建 SSH 配置 / 服务器 / 草稿，左滑删先确认）和编辑页（取消 / 保存或保存草稿、右滑当保存；密码私钥默认圆点 + 小眼睛；私钥 文件 / 剪贴板（粘完清空）/ 手动输入 `SSHPrivateKeyEntrySheet`，能换能删）重写；`AppSettings.sshServerDrafts`（+ settings.json）；`ChatStore+SSH` `saveSSHServerDraft`；`SSHKeys.normalizedPrivateKeyText`、`privateKeyLooksAltered`（`readOpenSSHKey` 顺带核对公钥副本）；工具权限页 SSH、SSH 高危命令两行（`AdvancedTools.sshHighRiskRow*`、`toolPermissionsFooterOn/Off`）。测试见 `tests/results/20261215-333-ssh-config/RESULTS.md`。
+
+> **2026-12-15 00:0x 2.0 开发装机**（第 337、338、339、341、342、344 条）：`Services/SSHClient.swift` 新 `SSHCommands.highRiskReason`（13 类高危，整段找 + 按程序找，明显只读的不算）；`ChatStore.swift` `toolPermissionGranted` 先看高危，新询问类 `.sshHighRisk`（"本次对话允许"在内存、"一直允许"存 `AppSettings.sshHighRiskAlwaysAllowed`，`settings.json` 也加了）；`ChatStore+Subagents.swift` 子代理高危命令每条给主 AI 审、"询问"时主 AI 同意再问用户（`reviewAgreedByMain`），回归钩子 `SubagentReviewRegression`；第 342 条 30 处整存改成只存改了的（`persistChangedSession` / `persistSessions(ids:)` / 新 `persistFolders()` / `persistAppSettings()`），删掉 4 个没人调用的配置函数，`ModelListContent` 加 `ModelCatalogCache`；第 341 条 `Resources/JSLibraries/` 加 three（esbuild 打包）、d3、matter、qrcode，开源声明 183 项（`scripts/oss-notices/6-js-341.py`）；第 338 条 run_javascript 说明和 `code_not_run` 提醒；第 339 条 `createSession` 只存新的。测试见 `tests/results/20261214-337-async-subagents/RESULTS.md`。
+
+> **2026-12-14 18:47 2.0 开发装机**（第 336 条 + 第 335 条）：`Services/ConversationDatabase+Recovery.swift` 开 App 收尾：`markEmptyInterruptedLocked` 不再要求回复正在生成；每条生成的收尾（新 `recoverPendingGenerationLocked`）包一个 `SAVEPOINT`，收不了尾只撤回它、标 `recovery_conflict`，别的照常。第 335 条：`Resources/Legal/` 两份协议、`AgentUnlockViews.features`、`AdvancedTools` 面板说明和完全权限清单、`SSHSettingsPages` 须知和页脚、`LegalPages` 同意页和"您的数据在哪"、`SSHClient.describeConnectError` 不带地址、`SSHRuntime.closeAll()`（撤回同意时断开）、`AppLegal.currentVersion` 6。
+>
+> **2026-12-14 18:04 2.0 开发装机**（第 334 条 + 第 332 条）：`Models/ChatMessage.swift` 加只在内存里的 `isToolBatchRunning`（不进 CodingKeys），`ChatStore` 工具循环和重试剩下的工具前后 `setToolBatchRunning`（出错被停由 `defer` 收）；`MessageBubble` 一捆没跑完不出"正在思考"，`BrowserActivityRun.holdsOpen` 空当里最后一步算"在做"，`keepsLineShort` 跑的时候说明一行；新 `Views/LaunchSplash.swift` 开屏和预热，`ContentView` 盖到对话出来。证据 [RESULTS](tests/results/20261214-329-ssh/RESULTS.md)。没验收。
+>
+> **2026-12-14 16:04 2.0 开发装机**（第 330 条 + 第 329 条设置页）：`Services/ChatStore+SessionPersistence.swift` 新 `persistAppSettings()`（`persist()` 去掉"存所有对话"那步）、`persistSessions(ids:)`（只存这几个对话，有新落盘的再写顺序表）；设置里只改设置的 40 个函数（41 处）用前者，`ChatStore+Subagents.swift` 5 处用后者；`DevelopmentDiagnostics.swift` 的 `StallRecorder` 切回前台从那一刻计时、标"切回前台"。`ProviderSettingsFileRepository` 补存 2.0 漏的 `subagentModelPolicy`（存原始字符串）、`sshServers`、`sshPermission`、`sshNoticeAccepted`。新测试块 `saveScope`（settings 组）。证据 [RESULTS](tests/results/20261214-329-ssh/RESULTS.md)。
+>
+> **2026-12-14 02:29 2.0 开发装机**（第 329 条 SSH 按商量改完）：`Services/SSHTools.swift` 末尾新 `SSHLoginGuard`（按 IP 记失败，5 分钟 25 次全局暂停新登录，1 小时→2 小时→1 天→1 周，存 Application Support/ssh-login-guard.json，登录成功过的服务器照常连）；`Services/ChatStore+SSH.swift` 去掉切后台断开和"同一组登录信息不再试"，新 `withSSHConnection`（复用的连接 10 秒开不出会话就重连，命令只跑一遍），输出上限跟 JS 工具；`Services/SSHClient.swift` 新 `SSHCommands.isPlainReadOnly`（只读查看命令不问，`AdvancedTools.PermissionGroup` 用）、PEM 里展开写曲线参数的 EC 私钥自己取、新错误 ssh_server_unsupported / ssh_connection_closed / ssh_login_banned；`Models/AppSettings.swift` 新 `sshNoticeAccepted`；`Views/Settings/SSHSettingsPages.swift` 新 `SSHNoticeSheet`（5 秒倒数，不点全灰）；`Services/ChatStore+Subagents.swift` 每个子代理回答各 1 万字。证据 [RESULTS](tests/results/20261214-329-ssh/RESULTS.md)。
+>
+> **2026-12-13 16:30 1.9 开发装机**（第 327 条）：让 AI 跨对话用文件夹的开关改名"跨对话读写文件夹"（原"所有对话可读可编辑"），名字和说明放 `Services/AdvancedTools.swift` 的 `crossConversationFoldersTitle` / `crossConversationFoldersNote`；`Views/Settings/GeneralSettingsPage.swift` 高级设置"文件"用它，Agent 设置页（`AgentSettingsPage`）加一组"文件"放同一个开关；`Views/SettingsView.swift` 高级设置小字、文件夹页说明、`ConversationFiles` / `ConversationFileTools` 里给用户和 AI 的旧名字都换了。用户说"不测试了 小改动直接编译装机"，没跑回归；二进制里新名字 6 处、旧名字 0 处。没验收。见问题清单第 327 条。
+>
+> **2026-12-12 23:01 1.9 开发装机**（第 326 条 + 第 325 条）：`Services/ChatStore.swift` 的 `deleteSessions` 只删选中的几个：列表马上去掉，库里的行和附件目录用 `saveSessionOrderAsync` 在数据库队列上后台删，不再调 `persist()`（原来多选删 6 个模拟器上卡 1.3 秒）；`deleteSession` 改成调它。同包带第 325 条开发版卡顿抓栈（`Services/DevelopmentDiagnostics.swift` 的 `StallStackSampler`，写 `Documents/Diagnostics/Stalls/stacks.jsonl`，`scripts/stall-stacks.py` 看）和 6 处标记。回归用到删除的 9 块，见 [326 RESULTS](tests/results/20261212-326-delete-stall/RESULTS.md)、[325 RESULTS](tests/results/20261212-325-tap-stalls/RESULTS.md)。没验收。
+>
+> **2026-12-12 00:46 1.9 定版上传**（第 323 条）：两台全套后工程构建号 1 → 2，`make-release.py` 重新生成 `ios发布`（只差 `AgentPurchase.swift`），快照 `源码版本/1.9（2）`；开发版 1.9（1）传 TestFlight、发布版 1.9（2）传 App Store Connect（没送审）；手机装了 1.9（2）。见 [RESULTS](tests/results/20261211-1.9-2-upload/RESULTS.md)。
+>
 > **2026-12-10 22:41 1.9 开发装机**（第 322 条 + 第 320 条补漏）：`Services/JavaScriptSandbox.swift` 的 `measureScript` 两帧最多等 0.3 秒（后台不画画面时不再量不到、卡在 200 高）；`Views/JSWidgetViews.swift` 新 `WidgetReference.shownCallIDs`（显示用的同一个解析器，标题/表格/代码块里的引用不算放过了），`MessageBubble.answerDisplayText` 改用它。测试 `widgetGrow`、`widgetRef` 各加检查。[RESULTS](tests/results/20261210-322-widget-height/RESULTS.md)
 >
-> **2026-12-10 22:18 1.9 开发装机**（第 321 条）：打字时一键收起键盘——`Views/ChatInputAccessoryViews.swift` 新的共用 `KeyboardHideButton`（"⌨ 收起"，Agent 那个样子），`AskOtherRow` 框有焦点时放框右边；`Views/ChatView.swift` `composerBottomRow` 输入框有焦点时放发送键左边，整排 `ViewThatFits`（空隙 6，放不下 2）；回车照旧换行。没验收。见 [RESULTS](tests/results/20261210-321-keyboard-hide/RESULTS.md)。
->
-> **2026-12-09 22:41 1.9 开发装机**（第 320 条）：AI 画的图出在回答里引用的位置——`Services/AdvancedTools.swift`（工具说明、结果给 `widget.embed`、记录加 `answerRef`；`JSWidgetStore.toolLineWidget` / `referencedWidget` / `noteShownInline` / `unreferencedWidgets`）、`Views/JSWidgetViews.swift`（`JSWidgetCard.placement`、`WidgetReference`）、`RichMarkdownRenderer.swift` / `RichMarkdownASTConverter.swift`（新块 `.widget`）、`MessageBubble.swift`（`MarkdownWidgetBlock`、`WidgetAwareAnswerText`、`answerDisplayText`、尾巴藏引用、复制换字）、`ChatView.swift`、`MessageBubbleChrome.swift`。回归 widgetRef 等相关块过（r2 83 项全过）；只装手机。见 [RESULTS](tests/results/20261209-320-widget-ref/RESULTS.md)。
->
-> **2026-12-09 01:17 1.9 开发装机**（第 319 条）：PDF 转 Word——新加 `Services/DocxWriter.swift`（自己写 docx 和 zip）、`PDFWordReader.swift`（读字、线、底色、图片、图形，扫描页交给系统认字）、`PDFWordLayout.swift`（页眉页脚、版心、分节）、`PDFWordPageBuilder.swift`（表格、图表、公式、栏、段落）、`PDFWordConverter.swift`（入口、报错、给 AI 的说明）；`ConversationFileTools.swift` 加 `convert_file`（权限按"改文件"问，后台转、能停）；`ChatStore+ToolProcess.swift` 挂文件卡片；`ToolActivityIcon.swift` 图标。回归 files、tools、legal 617 项全过；只装手机。见 [RESULTS](tests/results/20261209-319-pdf-word/RESULTS.md)。
->
-> **2026-12-02 23:16 1.9（1）装机**（第 310、312、313 条第一批）：模型配置页输入框值没变不存（`ProviderDetailPage` Binding、`updateAPIKey`）、`ProviderSettingsFileRepository.saveProvider` 跳过没改的配置、上下文长度正则只建一次；回答时"+"、对话设置能点，工具循环里长期记忆和中途压缩按发送时那份（`ChatStore.memoryToolsOffered`）；输入框下面固定"+"、对话设置、`ConversationFolderButton`、Agent 标签，去掉联网标签。见 [RESULTS](tests/results/20261202-310-312-313-batch1/RESULTS.md)。
->
-> **2026-12-02 20:43 1.9（1）装机**（第 311 条）：网页邮箱读到的内容照普通网页存进对话（`WebBrowserTool.noteMailHost`，删 `hidin网页邮箱Arguments`）；推广装 App 页面那句规则；加载超时、截图失败先分析原因告诉模型（`AppBackgroundClock`、`loadTimeoutAnalysis`、`MaskOutcome`）；iOS 27 相关三组 + pipeline 全过。见 [RESULTS](tests/results/20261202-311-mail-context/RESULTS.md)。
->
-> **2026-12-02 11:58 1.8 重新上传**（第 309 条）：`Views/Settings/UsageCharts.swift` 用量统计图去掉"按住再拖"，手指放在图上页面能上下滑；构建号 4，开发版 1.8（3）传 TestFlight、发布版 1.8（4）传 App Store Connect（没送审）。快照 `源码版本/1.8（4）`。见 [RESULTS](tests/results/20261202-309-chart-scroll/RESULTS.md)。
->
-> **2026-12-02 07:51 1.8 定版上传**：开发版 1.8（1）传 TestFlight、发布版 1.8（2）传 App Store Connect（没送审）；两台六组全套过（`tests/StreamingInteractionRegression.swift` 改了 3 条没跟上第 303、305 条界面的旧测试）；构建号 2，快照 `源码版本/1.8（2）`。装手机时手机连不上，待装。见 [RESULTS](tests/results/20261202-1.8-2-upload/RESULTS.md)。
->
-> **2026-12-02 06:39 1.8（1）装机（只装手机，没测试）**：第 307 条侧栏——`ContentView` 数据库读好就建好侧栏藏着（`SessionListUpdates(store:live:)`），第一下拉出来不用现建；`SessionListView` 照 Codex 的"会话侧栏"稿改样子（行不带底色、当前行浅底 + 短线、新对话一行、分组 / 收藏夹前面图标、组里缩进加竖线），小图 `Assets.xcassets/HesperMark`。见 [RESULTS](tests/results/20261202-307-sidebar/RESULTS.md)。
->
-> **2026-12-01 21:33 1.8（1）装机（手机；iPad 12-02 06:23 补装）**：第 306 条上下文数——`ClientTokenUsage.contextTokenCount` 改成输入 + 输出 − 思考（没思考数按 0），Claude 格式读 `output_tokens_details.thinking_tokens`、`message_start` 先报输入（`ChatStore.noteRequestInput` → `liveContextTokens`），`CompactionEngine.realContextTokens` 老回答调过工具不拿合计当上下文；`MARKETING_VERSION = 1.8`、`CURRENT_PROJECT_VERSION = 1`。`usage` 块加第 306 条 6 项。见 [RESULTS](tests/results/20261201-306-context-estimate/RESULTS.md)。
->
-> **2026-12-01 01:52 1.8 开发版（包上版本号仍是 1.7（2））装机（手机 + iPad）**：第 305 条翻版本——写完的版本整段直接出（`switchesToFinishedVersion`）、解析模型翻版本先读缓存（`setCompletionIdentity(_:finished:)` + `submitCompletion`）、没缓存先量块高（`measureBeforeVersionCommit`）、换上那份带 `IncrementalMarkdownPresentation.versionSwitch` 让占位决定像刚进来一样、版本缓存 `RichTextPresentationPreparation.prepareNeighborVersions` + `CompletedMarkdownPresentationCache.pinVersions`（25MB/50MB，算进 `MarkdownDrawBudget` 500MB）、切换钮 `pinAnchor(_, duration: 1.5)`。新回归块 `versionSwitch`。见 [RESULTS](tests/results/20261201-305-version-switch-cache/RESULTS.md)。
-
-> **2026-12-01 00:29 1.8 开发版（包上版本号仍是 1.7（2））装机（手机 + iPad）**：第 305 条你那条下面的重试存成你那条的新版本（`ChatStore.retryUserMessageAsNewVersion`，和编辑共用 `startUserVariant`，记忆撤销照旧），折起过程时回答最下面翻最早有版本的那一轮（`MessageBubble.messageActions(foldsProcess:)`）；没跑回归，见 [RESULTS](tests/results/20261201-305-retry-variant-side/RESULTS.md)。
-
-> **2026-11-30 21:26 1.8 开发版（包上版本号仍是 1.7（2））装机（手机 + iPad）**：第 303 条侧栏（`SessionSidebar` 顶上 Hesper + 新对话、三段标题＋、平铺行、底下设置）、设置首页两行（`SettingsNavRow`，左上返回）、用量统计（深色卡片 `HesperArt`、三格菜单、柱状分输入输出、活跃日历）、编辑配置选中行、回答统计勾选表、第 304 条压缩 10%–90% 只填 Token；没跑回归（用户说的），见 [RESULTS](tests/results/20261130-303-sidebar-settings-usage/RESULTS.md)。
-
-> **2026-11-30 01:44 1.7（2）定版、上传、装机（手机 + iPad）**：工程构建号 1 → 2；发布版 1.7（2）、开发版 TestFlight 1.7（1）上传（没送审）；快照 `源码版本/1.7（2）`。iPad 装机脚本原来拿错 DerivedData（拿了根目录工作区那个 = 手机上一次的包），改成按工作区路径找；以后照 `tests/results/20261130-1.7-2-upload/install-both.sh` 抄（第 298 条）。
-
-> **2026-11-30 00:53 1.7（1）装机（手机 + iPad）**：第 297 条思考强度点"强制"不再先跳回去（`ParameterControl` 记住刚点的值）、改对话设置只存这一个对话（`ChatStore.persistChangedSession`）；第 296 条小窗卡片按聊天栏实际宽度算（`JavaScriptSandbox.chatCardWidth` / `measuredChatWidth`，iPhone 不变、iPad 不再被切）。两台六组全套，iOS 26 网页层偶发见 `tests/results/20261129-296-297-card-width-reasoning-pick/`。
-
-> **2026-11-29 21:59 1.7（1）装机（手机 + iPad）**：App 内更新日志 1.7 补全成 11 行（`Resources/Help/changelog.md`，也是商店"新增内容"原文；`tests/results/20261129-1.7-changelog/`）。
-
-> **2026-11-29 20:45 1.7（1）装机（手机 + iPad）**：第 293 条思考强度页选档都用 `ParameterControl.reasoningMenuRow`（一行"强度"菜单）：`.toggle` 不思考 / 开启，`.toggleWithEffort` 不思考 / 默认 / 各档（`toggleWithEffortBinding`），只能思考的"手动"、"强制"的强度也用它；去掉 `reasoningLevelPicker`；`ReasoningEffort.none.title` 改"不思考"（`tests/results/20261129-293-reasoning-menus/`）。已实施、待验收。
-
-> **2026-11-29 18:53 1.7（1）装机（手机 + iPad）**：第 292 条网页编辑框进元素清单、`type` 用 execCommand 像真打字那样插字（`WebBrowserTool.extractScript` / `actionScript`）；第 285 条"强制"两行改成 `.menu`、选项 enabled / adaptive、去掉"实际发送"（`ParameterControl.forcedReasoningControls`）；第 286 条 `SessionFoldMotion` / `SessionFoldContainer` 折叠动画、点分组只 `saveFavoriteFolders`（`tests/results/20261129-285-286-forced-menu-fold/`）。已实施、待验收。
-
-> **2026-11-29 17:28 1.7（1）装机（手机 + iPad）**：第 284 条点"开 / 自适应"、点强度只存这一个模型的能力文件（`ProviderSettingsFileRepository.saveParameterSupport(_:onlyModel:)`，`ChatStore+Probes` 两处）；第 286 条去掉侧栏"全部收起"小圆钮（`tests/results/20261129-284-286-switch-stutter/`）。已实施、待验收。
-
-> **2026-11-29 15:38 1.7（1）装机（手机 + iPad）**：第 286 条收藏夹照对话分组来、两整块能收起、一键全部收起、每行菜单改成放入 / 更换 / 移出（`SessionListView.swift` 的 `SessionSections.folderBlock`、`SessionBlockTitle`；`ChatStore.dropSessions(_:before:into:from:)`）；第 285 条思考强度"强制"Anthropic 格式拆成开关 + 强度、加 extra、探测先试开关（`ReasoningRequestResolver.forcedSwitch`、`ParameterProbeEngine.probeReasoningEffortLevels`）；第 283 条画图工具说明加拖动方向规矩。iOS 27 全套全过，iOS 26 只掉网页小部件两条（单独重跑过）。见 [RESULTS](tests/results/20261129-283-285-286-folders-forced/RESULTS.md)。
-
-> **2026-11-28 22:08 1.7（1）装机（手机 + iPad）**：第 282 条打开左边侧栏、用量统计第一下卡——侧栏先一屏、每帧补一批，关了留着、关着打字不跟着算，每行只在自己变了才重算；用量统计分帧出；开发版诊断开关加"卡顿记录"。iOS 27 全套全过，iOS 26 只剩网页层偶发。已实施、待验收。见 `tests/results/20261128-282-first-open-stall/RESULTS.md`。
-
-> **2026-11-28 17:38 1.7（1）装机（手机 + iPad）**：第 280 条空收藏夹照常列着、第 281 条拖动落点改成两行中间一条线（`SessionDropLine`，`tests/results/20261128-280-281-sidebar-line/`）；16:34 第 275、277、278 条侧边栏对话分组（能收起的文件夹排最上面、"…"里"放入对话分组"）、"选择"全屏一次删 / 移几个、长按拖动（震一下、两行让开、拖到分组名上放进去），iPad 左栏同一套（`Views/SessionListView.swift` 的 `SessionSidebar`）；同天 15:10 第 273 条 iPad 上的字说"iPad"、15:15 第 276 条模型配置页"取消""保存"放顶栏；05:1x 第 274 条浏览器收起、工程改成 iPhone + iPad。证据 `tests/results/20261128-275-sidebar-groups/RESULTS.md`。
-
-> **2026-11-27 17:5x 第 271 条：清单核对 + 模拟器点测**（没改 App 代码）：242～246、252、259、260、269、270 等 18 条状态改已解决；模拟器上点过 201、242～246、252、259、260 都对；**256（下载/上传权限、搜索引擎重开丢失）、258（联网检测结果行太高、图标名 `checkmark.circle.dashed` 不存在）实测还在**，等用户定。记录 `tests/results/20261127-271-ui-walkthrough/RESULTS.md`。
-
-> **2026-11-27 09:5x 1.6（4）定版上传**：更新日志 1.6 加三行（修复缓存命中率低的 bug、更新交互逻辑、修复 SVG 渲染问题）；快照 `源码版本/1.6（4）`；装主力手机 1.6（4）；发布版 1.6（4）、开发版 1.6（3）已上传，没送审。见 `tests/results/20261127-1.6-4-upload/RESULTS.md`。
-
-> **2026-11-27 03:33 已装机（主力手机，开发版 1.6（4））·第 268～270 条**：请求体按字母排序（`JSONEncoder.modelRequest()`，缓存命中）；思考强度"强制"（`ParameterOverride.forced`、`ReasoningRequestResolver.forced*`）、档位名英文；小部件卡片 AI 不写高度就自适应、活卡片内容变高跟着长（`sizeWatchScript` → `JSWidgetStore.grow`），写了就固定（`fixedHeight`）；系统提示和工具说明跟着改。证据 [20261127-269-270-thinking-widget](tests/results/20261127-269-270-thinking-widget/RESULTS.md)、[20261127-cache-sorted-keys](tests/results/20261127-cache-sorted-keys/RESULTS.md)。没上传。
-
-> **2026-11-27 02:1x 已装机（主力手机，开发版 1.6（2））；1.6 定版，发布版 1.6（2）、开发版 1.6（1）02:09 已上传（没送审）**：1.6 这一版——动画导出成视频（第 265 条，第二版：两级带尖头的菜单选时长 / 码率 / 帧率，一个循环、完整、自定义手填最多 1000 秒，进度和剩余时间，跟 App 配色；`Services/WidgetVideo.swift`、`Views/WidgetVideoBar.swift`），回答里的图片点一下就看（第 266 条），上下文里的缓存命中率（第 216 条），去掉存相册。见 [265b RESULTS](tests/results/20261126-265b-export-menu/RESULTS.md)、[1.6 上传 RESULTS](tests/results/20261127-1.6-2-upload/RESULTS.md)、[266 / 216 RESULTS](tests/results/20261126-266-images-cache-1.6/RESULTS.md)。
-
-> **2026-11-24 20:26 已装机（主力手机，开发版 1.5（1））·第 249 条②④存完读回、拼请求提速**：存对话时顺手核对每行"读回来会不会变样"（本来就解码一遍），都不变就留一份"读库会读出来的样子"（`committedSessions`），存完读回时库里版本号、指纹、时间没变就用它、照样挂附件，变了或有怪情况（坏行、编号重复、标题夹空字符）照旧整段读；拼请求时长回答不再整段比失败占位语（`isFailurePlaceholder`），工具目录每条记录那一行记住（`ContextDirectoryCache`）。整套、古怪场景、拔电、怪场景、长对话、两台全套都过（iOS 26 只有浏览器 / JS 老偶发），[RESULTS](tests/results/20261123-persistence-shadow/RESULTS.md)。
-
-> **2026-11-24 04:39 已装机（主力手机，开发版 1.5（1））·第 249 条①③长对话存库提速**：出字时每 3 秒存新字前，对话版本号和指纹没变就直接存、不再读整个对话核对（`generationLeaseMatchesStoredSessionLocked`）；存整个对话时没变的消息、工具记录（库里那行指纹和位置也没变）不再重新编码和写入（`prepareSessionForPersistence`）。1.5 更新日志改成用户定的三条。两台全套（iOS 26 两项老偶发）、长对话、怪场景、断电都过，证据 [RESULTS](tests/results/20261123-persistence-shadow/RESULTS.md)。
-
-> **2026-11-23 03:2x 已装机（主力手机，开发版 1.5（1））·第 249 条问题二第一刀 + 第 252 条**：格子被列表扔掉时把它的界面外壳从列表控制器上摘掉（`PreparedMessageCell.deinit`），长对话 30 分钟外壳不再跟着轮数涨；对话设置去掉一行小字。见 [RESULTS](tests/results/20261122-long-chat-cpu/RESULTS.md)「fix1」。
-
-> **2026-11-20 00:2x 已装机（主力手机，开发版 1.4（1））·1.4 收尾 + 定版**：第 239 条 AI 改图只换同一条回答里的卡片，前面回答的留着（`JSWidgetStore.isFromEarlierAnswer`，结果 `widget.kept_earlier`）；第 235 条 faq 删点名服务商那问；第 237 条小补（`.lan`/`.home` 本地名字、上传卡字、`web_page_read_file` 走 `checkDownloadAddress`、`web_page_image` 纯数字地址先问、买东西前先确认）；更新日志 1.4 七条。iOS 27 六组全过。快照 `源码版本/1.4（1）/`，证据 `tests/results/20261119-1.4-final/`；00:38 开发版传 TestFlight 1.4（1）（`tests/results/20261120-1.4-1-testflight/`）。
-
-> **2026-11-19 02:33 已装机（主力手机，开发版 1.4（1））·第 237 条第 4、6、7 条 + 两轮安全攻防**：互联网网页跳进局域网当场问（`.localRedirect`，`noteBlockedLocalTarget`）；邮件里的链接在跳转、直接开、读文件下载时问（`.mailLink`，`Navigation.mailHostShown`、`mailSeenSites`、`WebMailSites.isInsideMailbox(url)`）；接手时网页弹框上加 App 提醒框（`WebPageDialogController`）；付款按钮认得更全（`normalizedLabel`、`labelUnits`、`extraLabels`）。两台模拟器六组全过（iOS 26 两块单独重跑过）。UUID `CE5869D0-E6C8-3709-A82A-B36BA0358DC7`。证据 [RESULTS.md](tests/results/20261119-237-items-4-6-7/RESULTS.md)。
-
-> **2026-11-18 21:52 已装机（主力手机，开发版 1.4（1））·第 236 条浏览器规则**：用完的网页及时关；打不开互联网上的 http 网页（苹果默认不让），先换 https；多次点击没反应别再点、告诉用户原因；App 内更新日志 1.4 加一行。只改提示词，只跑了 `browserSkill`、`legal` 两块（40 / 0）。见 [RESULTS](tests/results/20261118-236-click-rules/RESULTS.md)。
-
-> **2026-11-18 20:15 已装机（主力手机，开发版 1.4（1））·第 207 条第二轮 + 第 234 条这一批（第 225、231、233 条）**：模型配置页按第三版改、没填完的留成草稿（UserDefaults `wenxia.configurationDrafts.v1` + Keychain）、测试模型（`ParameterProbeEngine.testModel`）；拍照改用系统相机 + 苹果标记（`CameraImageEditorView.swift`）；interaction 分 9 个小组（`suiteBlocks`，`VERIFY_ONLY`，对照表 [tests/测试分组.md](tests/测试分组.md)）；版本号 1.4（1）、更新日志写了 1.4。细节 `架构.md` §23～25，见 [RESULTS](tests/results/20261118-225-231-233/RESULTS.md)。
-
-> **2026-11-17 03:02 已装机（主力手机，开发版 1.3（1），版本号没改）·第 213 条设置首页、对话设置改版**：首页分三组、小标题放缝里、状态写右边（`SettingsValueRow`）；对话设置首屏四块开关磁贴 + 六个二级页（`ConversationQuickSettingsSheet`）。只跑了交互组（用户"随便跑一下按钮能点开就行"）。见 [RESULTS](tests/results/20261117-213-settings-ui/RESULTS.md)。
-
-> **2026-11-16 23:30 已装机（主力手机，开发版 1.3（1））；1.3（1）开发版 23:35 已传 TestFlight**：版本号改 1.3、更新日志加「## 1.3」，第 206、207 条在里面；快照 `源码版本/1.3（1）/`。见 [RESULTS](tests/results/20261116-1.3-1/RESULTS.md)。
-
-> **2026-11-15 01:46 已装机（主力手机，开发版 1.1（7））·发送时"本地会话状态已变化"、拼音没选字就发送留一份（问题清单第 197、198 条）**：第 197 条：`ChatStore.reconcilePersistedSessionIfNeeded` 原来只要等待期间内存改过就整个跳过合并；改成内存改过、库里版本号不比内存旧（真会撞车）时，把库里已收尾的工具状态、附件降级、工具交互合进内存现在这份，版本号推过库里（`touchSession`）再补存一次；内存比库新（流式输出时的常态）照旧跳过。第 198 条：发送键先看输入框是不是在组字（`ComposerMarkedText`，`Views/ChatView.swift` 末尾）；在组字就先失去焦点、最多等 0.3 秒让键盘确认，再发送、清空，等的时候发送键不接第二下。回归：pipeline 组新加 5 条（`regressionRevisionRace` 3 条、组字 2 条），组字测试最后等 1 秒让键盘收完。见 [RESULTS](tests/results/20261115-197-198/RESULTS.md)。
-
-> **2026-11-14 03:42 已装机（主力手机，开发版 1.1（7））；商店版 1.1（7）03:42 已上传**：第 183、184、186～190 条这一批（上下文数、标题、压缩、停下不冒图、改图 edit_of / 同名自动换 / 第 3 次改提醒、后台截图 20 秒、浏览器上传下载、搜索引擎、网页 6 / 10、局域网 / 互联网、更新日志）。两台全套四组 + 相关组没有新的没过项；商店版 archive 核对过（`com.example.hesper`、1.1、7、没有后台定位、没有调试代码），03:42 上传；TestFlight 用的开发版 build 8（商店包名、Agent 不用买、带定位保活，第 193 条）03:55 上传，送审只选 7；快照 `源码版本/1.1（7）/`。见 [RESULTS](tests/results/20261114-release-1.1/RESULTS.md)。
-
-> **2026-11-12 02:10 已装机（主力手机，开发版 1.0（6）；发布版 1.0（6）02:14 已上传）·去掉 OpenAI 后台模式、"切到后台"只认真进后台、流式超时 3 分钟（问题清单第 179 条）**：`ResponsesAPIClient.swift`、`HTTPTransport.swift` 恢复成 11-11 22:55 加后台模式之前那份；`ChatStore` 到点不再 `park`，`appIsActive` / `lastInactiveAt` 换成 `appIsInBackground` / `lastInBackgroundAt`（`ContentView` 传 `scenePhase == .background`）；`HTTPTransport.streamIdleTimeout = 180`（请求和会话都设），超时仍是 `URLError(.timedOut)`、只换那句话；聊天页"正在接上回答"、设置"OpenAI 后台模式"、帮助和隐私政策那段去掉（同意版本仍 3）。回归准备脚本 HTTPTransport 锚点两种写法都接。回归四组全跑，12 项思考框旧问题没过（第 181 条，测试要清 `reasoning.expandsNewThinking`、分块期望跟上 780）。证据 [RESULTS](tests/results/20261112-release-1.0-6/RESULTS.md)。
->
-> **2026-11-12 01:15 已装机（主力手机，只装开发版）·开发版加回定位保活（问题清单第 180 条）**：`Wenxia/Info-Dev.plist`（Debug 配置专用，多了后台定位和定位说明；Release 仍用 `Info.plist`，两份的其他键要一起改）；`AnswerBackgroundRun` 的定位保活全在 `#if DEBUG` 里（`willResignActive` 开、`didBecomeActive` / 全部写完关，UserDefaults `dev.locationKeepAlive` 默认开，`covers(_:)` 商店版恒 false）；`ChatStore.beginSendBackgroundTask` 到点先看 `covers`；设置"后台与提醒"最上面 `#if DEBUG` 开关。Release 另编核对没有定位；回归测试两项跟着改，回归副本只编译成功、没跑。证据 [RESULTS](tests/results/20261112-dev-location-keepalive/RESULTS.md)。
->
-> **2026-11-11 23:40 已装机（主力手机，开发版 1.0（5））；发布版 1.0（5）已打包、没上传·补改 App 内帮助、回归测试跟上（问题清单第 173 条）**：`Resources/Help/faq.md` 去掉"定位保活"、三份协议，补"回答时屏幕不锁"、OpenAI 后台模式、图片"强制发送"；`tests/StreamingInteractionRegression.swift` 31 处跟上（后台模式、定位都没有，后台与提醒页，两份协议、同意版本 3，压缩不再保活，图片自动探测认单个模型的选择、强制发送）；`scripts/prepare-streaming-regressions.mjs` 两处锚点跟上 11-10 的思考框改动；`scripts/install-ios-device.sh` 的 `JOBS` 默认 0；`CURRENT_PROJECT_VERSION` = 5（1.0（4）打了包没上传，快照不覆盖所以加一）。回归副本只编译成功、没跑。证据 [RESULTS](tests/results/20261111-release-1.0-5/RESULTS.md)。
->
->
->
-这是 Hesper（曾用名开发测试、问匣）的 iOS 开发版客户端，使用 SwiftUI 开发。功能设计和协议行为是安卓版本对齐的主要参考。当前工程 Bundle ID 是 `local.wenxia.app`，Xcode 安装显示名和 App 内主标题都是“开发测试”。
-
-当前图片历史策略（2026-11-02 第 154 条起）：所有图（用户发的、回答里的、工具拿到的）都有 `img_` 短编号，跟对话存、不归零；消息末尾带"[附图编号（按顺序）：…]"，工具结果带 `image_ref`。没被压缩的消息里的图，请求格式/模型确认支持图片时一直带真实图片；压缩掉的列在 `[压缩前的图片]`（编号和来源），模型用 `view_earlier_image` 按编号取。`[历史图片]`、`read_image`、图片轻量摘要已删。（当时）当前图片历史策略（2026-10-24 第 76 条起；10-31 核对）：没被压缩的消息里的图，当前请求格式/模型确认支持图片时一直带真实图片；压缩掉的普通图片和 PDF 派生图不在上下文里，列在 `[压缩前的图片]`，模型用 `view_earlier_image` 按序号取（2026-08-30～10-23 是“最近 3 个已完成轮次”的窗口）；不向模型发送 `[历史图片]`、`image_ref` 或轻量图片摘要，也不开放 `read_image`。原图、PDF 原文件、派生图和 `img_###` 本地账本仍保留，仅供本地显示与恢复；当前轮新上传图片不受影响。
-
 当前 PDF 输入策略（2026-08-31）：所有对话请求格式统一在本地把 PDF 转成逐页 Markdown 和独立真实图片块，原 PDF 字节不外发。模型输入按“本页 Markdown → 本页图片”逐页排列；支持图片的协议发送真实图片块，不支持图片时发送扁平 Markdown 和视觉省略说明。图片不写成本地 Markdown 路径，也不把 Base64 放进 Markdown。当前只保证页级顺序，不包含页内坐标级交错、OCR、复杂表格结构化或完整 PDF 版式恢复；非 PDF 文档保持原有编解码和文字 fallback。
 
 ## 本地运行
