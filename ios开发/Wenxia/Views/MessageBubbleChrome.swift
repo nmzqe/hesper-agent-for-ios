@@ -1550,6 +1550,7 @@ struct ToolActivityLine: View {
 
             // 代码执行画了图 / 做了小部件：卡片挂在这一行下面，大小一开始就定（第 52 条②）。
             // 第 134 条（10-31）：还在画的不再先放框（第 94 条原来放），这一步做完、回答结束（第 118 条）才出卡片。
+            // 第 320 条（12-09）起画的图给过 AI 引用，不挂这里（`JSWidgetStore.toolLineWidget`），出在正文引用处或回答最后；这里只剩旧记录。
             if let sessionID {
                 ForEach(run.steps.filter { $0.toolName == ToolDefinition.runJavaScript.name && $0.status == .completed }) { step in
                     if let callID = step.toolCallID {
@@ -1573,7 +1574,8 @@ struct ToolActivityLine: View {
             guard step.status == .completed else { return false }
             if step.writtenFiles?.isEmpty == false { return true }
             guard step.toolName == ToolDefinition.runJavaScript.name, let callID = step.toolCallID else { return false }
-            return JSWidgetStore.shared.cardWidget(sessionID: sessionID, callID: callID) != nil
+            // 第 320 条：给过引用的图不挂在这一行下面（出在正文引用处或回答最后），收起时不算这一串的卡片。
+            return JSWidgetStore.shared.toolLineWidget(sessionID: sessionID, callID: callID) != nil
         }
     }
 
@@ -1972,6 +1974,13 @@ struct BrowserStepsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appThemeStyle) private var theme
 
+    private var hasOldMailPlaceholders: Bool {
+        run.steps.contains { step in
+            guard let id = step.toolCallID, let output = records[id]?.output else { return false }
+            return output.contains(#""transient":true"#)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -2009,7 +2018,10 @@ struct BrowserStepsSheet: View {
                         }
                     }
                 } footer: {
-                    Text("点一步看具体的指令和结果。邮箱网页的内容按规定不保存，这里只有占位。")
+                    // 第 311 条起邮箱网页的内容和别的网页一样存进对话；只有以前版本读的邮箱网页当时没存，只剩占位，有这种步骤时才说。
+                    Text(hasOldMailPlaceholders
+                         ? "点一步看具体的指令和结果。以前版本读的邮箱网页当时没保存内容，那几步只有占位。"
+                         : "点一步看具体的指令和结果。")
                 }
             }
             .navigationTitle(run.summaryTitle)

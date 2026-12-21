@@ -17,8 +17,15 @@ import UIKit
 import WebKit
 
 struct JSWidgetCard: View {
+    /// 第 320 条：卡片放在哪。工具那一行下面（老规矩，旧记录）；正文里 AI 写引用的地方 / 回答最后（`slot` 区分同一张图的几个位置）。
+    enum Placement: Equatable {
+        case toolLine
+        case answer(slot: String)
+    }
+
     let sessionID: UUID
     let callID: String
+    var placement: Placement = .toolLine
     @ObservedObject private var store = JSWidgetStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,11 +40,32 @@ struct JSWidgetCard: View {
     /// 第 94 条：刚画好的第一次出来淡入一次；翻回旧消息、重新打开对话、开了"减弱动态效果"时直接显示。
     @State private var fadingIn: Bool
 
-    init(sessionID: UUID, callID: String) {
+    init(sessionID: UUID, callID: String, placement: Placement = .toolLine) {
         self.sessionID = sessionID
         self.callID = callID
+        self.placement = placement
         _fadingIn = State(initialValue: !UIAccessibility.isReduceMotionEnabled
             && JSWidgetStore.shared.isDrawing(sessionID: sessionID, callID: callID))
+    }
+
+    /// 哪张卡片在显示：工具行下面照老规矩（扣着的、换掉的、给过引用的都不放）；正文里的由引用那一块先找好最后一版，这里只要它还在、画了东西。
+    private var shownWidget: JSWidgetStore.Widget? {
+        switch placement {
+        case .toolLine:
+            guard !store.isHeld(sessionID: sessionID, callID: callID) else { return nil }
+            return store.toolLineWidget(sessionID: sessionID, callID: callID)
+        case .answer:
+            guard let widget = store.widget(sessionID: sessionID, callID: callID), widget.kind != .none else { return nil }
+            return widget
+        }
+    }
+
+    /// "同一时间只跑一个"按这个认：同一张图在正文里引用了几处，每处各算一个，不会两处一起跑、一处滑走把另一处停掉。
+    private var liveKey: String {
+        switch placement {
+        case .toolLine: return callID
+        case let .answer(slot): return callID + "#" + slot
+        }
     }
 
     var body: some View {
@@ -45,13 +73,13 @@ struct JSWidgetCard: View {
         // 第 134 条（10-31 用户："或者干脆不显示 直接就光显示调用工具 思考 调用工具 思考"）：扣着的时候什么都不放（原来放"正在渲染"的框）。
         // 被新版本换掉的（第 78 条③）什么都不显示（第 88 条②，用户："这个已经替换 不用写 直接原来的位置替换就行 不用告知"，
         // 选了"只去掉那行字、新图照旧出在最新那一轮下面"）。原来留一行"已换成下面的新版本"。
-        if !store.isHeld(sessionID: sessionID, callID: callID), let widget = store.cardWidget(sessionID: sessionID, callID: callID) {
+        if let widget = shownWidget {
             // 卡片最宽 = 聊天里实际能用的宽度（第 78 条⑤；原来写死 340）。新画的按这个宽度建，正好放下；
             // 比它宽的（旧的、内容撑宽的、换了屏幕）整张等比缩小，截图和活页面一个样子。
             let width = min(CGFloat(widget.width), JavaScriptSandbox.chatCardWidth())
             let scale = width / CGFloat(widget.width)
             let height = (CGFloat(widget.height) * scale).rounded()
-            let isLive = store.isLive(callID)
+            let isLive = store.isLive(liveKey)
             let darkMode = colorScheme == .dark
             VStack(alignment: .leading, spacing: 4) {
                 if !widget.title.isEmpty {
@@ -68,7 +96,7 @@ struct JSWidgetCard: View {
                                          onReady: { liveReady = true },
                                          onTerminate: {
                                              liveReady = false
-                                             store.liveTerminated(sessionID: sessionID, callID: callID)
+                                             store.liveTerminated(sessionID: sessionID, callID: liveKey)
                                          })
                             .frame(width: CGFloat(widget.width), height: CGFloat(widget.height))
                             .scaleEffect(scale, anchor: .topLeading)
@@ -98,7 +126,7 @@ struct JSWidgetCard: View {
                         // 屏幕上同时有两个可交互的、这个没在跑：点一下换它跑。手势只挂在截图上，不碰活的页面。
                         .onTapGesture {
                             if widget.kind == .interactive {
-                                store.activate(sessionID: sessionID, callID: callID)
+                                store.activate(sessionID: sessionID, callID: liveKey)
                             }
                         }
                         .allowsHitTesting(!isLive)
@@ -118,7 +146,8 @@ struct JSWidgetCard: View {
                     WidgetVideoBar(widget: widget, width: width)
                 }
             }
-            .padding(.leading, 8)
+            // 正文里的卡片和字左边对齐（正文宽 = 卡片最宽 + 8）。
+            .padding(.leading, placement == .toolLine ? 8 : 0)
             .padding(.vertical, 2)
             .task(id: darkMode) {
                 waiting = false
@@ -152,16 +181,18 @@ struct JSWidgetCard: View {
             }
             .onAppear {
                 if widget.kind == .interactive {
-                    store.interactiveCardAppeared(sessionID: sessionID, callID: callID)
+                    store.interactiveCardAppeared(sessionID: sessionID, callID: liveKey)
                 }
             }
             .onDisappear {
                 // 滑出屏幕就停：不让看不见的 WebView 继续跑。
-                store.interactiveCardDisappeared(sessionID: sessionID, callID: callID)
+                store.interactiveCardDisappeared(sessionID: sessionID, callID: liveKey)
             }
             .onChange(of: isLive) { _, _ in liveReady = false }
             .onAppear {
                 store.takeDrawing(sessionID: sessionID, callID: callID)
+                // 第 320 条：正文引用处出现了，就算给用户看过（停下、出错也留着）。
+                if placement != .toolLine { store.noteShownInline(sessionID: sessionID, callID: callID) }
                 if fadingIn { withAnimation(.easeOut(duration: 0.2)) { fadingIn = false } }
             }
         }
@@ -328,5 +359,123 @@ struct JSWidgetLiveView: UIViewRepresentable {
                 decisionHandler(JavaScriptSandbox.isOwnPageLoad(navigationAction) ? .allow : .cancel)
             }
         }
+    }
+}
+
+/// 第 320 条（12-09 用户："ai在正式回答可以通过引用链接直接决定图放到哪里"）：AI 在回答里放图的引用。
+/// 写法是 Markdown 图片：单独一行 `![标题](widget:那次调用的 call_id)`；解析时这一行变成一块卡片（`RichMarkdownBlock.widget`）。
+/// 同一张图写几次就出几处（用户："真有需要同时引用多次就给他了"）。
+enum WidgetReference {
+    static let scheme = "widget:"
+
+    /// 一个完整的引用（标题、编号）。
+    private static let pattern = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\(widget:([^)\s]+)\)"#)
+    /// 单独占一行的引用，后面紧跟着下一行字（中间没空行）。
+    private static let lineFollowedByText = try! NSRegularExpression(
+        pattern: #"(?m)^([ \t]*!\[[^\]\n]*\]\(widget:[^)\s]+\)[ \t]*)\n(?=[^\n])"#)
+
+    /// 工具结果里给 AI 照抄的那一行。标题里的方括号、圆括号、换行去掉，免得把写法弄坏。
+    static func markdown(title: String, callID: String) -> String {
+        let clean = String(title.filter { !"[]()\n\r".contains($0) })
+        return "![\(clean)](\(scheme)\(callID))"
+    }
+
+    /// 图片地址是 `widget:编号` 时取出编号。
+    static func callID(fromSource source: String) -> String? {
+        guard source.hasPrefix(scheme) else { return nil }
+        let id = source.dropFirst(scheme.count).trimmingCharacters(in: .whitespaces)
+        return id.isEmpty ? nil : id
+    }
+
+    /// 先粗看一眼，没有就不用跑正则。
+    static func mightContain(_ text: String) -> Bool {
+        text.contains("](widget:")
+    }
+
+    /// 文里写到的编号，按出现先后（同一个写几次就有几个）。
+    static func callIDs(in text: String) -> [String] {
+        guard mightContain(text) else { return [] }
+        let ns = text as NSString
+        return pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 2)) }
+    }
+
+    /// 第 320 条补漏（12-10 用户："可以"）：真的会显示成图的引用的编号，按出现先后——用显示用的同一个解析器算。
+    /// 写在表格格子里、标题行里的只显示成一行"🖼︎ 标题"小字，写在代码块里的就是代码：这些不算放过了，图照样接在回答最后，不会丢。
+    /// 同一段原文只解析一次（卡片每次刷新都要问）。
+    @MainActor static func shownCallIDs(in text: String) -> [String] {
+        guard mightContain(text) else { return [] }
+        if let cached = shownCache[text] { return cached }
+        var result: [String] = []
+        func walk(_ blocks: [RichMarkdownBlock]) {
+            for block in blocks {
+                switch block {
+                case let .widget(callID, _): result.append(callID)
+                case let .blockquote(children): walk(children)
+                case let .unorderedList(items), let .orderedList(_, items): items.forEach { walk($0.blocks) }
+                default: break
+                }
+            }
+        }
+        walk(RichMarkdownParser.parseSafely(text))
+        if shownCache.count >= 32 { shownCache.removeAll() }
+        shownCache[text] = result
+        return result
+    }
+
+    @MainActor private static var shownCache: [String: [String]] = [:]
+
+    /// 给显示用：单独一行的引用后面紧跟着字时补一个空行，让引用自成一块——写到下一段时图就出来，
+    /// 不用等后面那段写完（不补的话和后面的字算一段，整段写完图才插进去，把字往下挤）。只在后面的字来了才补，前面的永远是后面的开头。
+    static func normalized(_ text: String) -> String {
+        guard mightContain(text) else { return text }
+        let ns = text as NSString
+        return lineFollowedByText.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: ns.length),
+                                                           withTemplate: "$1\n\n")
+    }
+
+    /// 正在写的尾巴（还没成块、按纯文本显示）里不露引用：写完的引用拿掉，末尾写了一半、还可能变成引用的也先藏着。
+    static func hidingInTail(_ text: String) -> String {
+        guard text.contains("!") else { return text }
+        var result = text
+        if mightContain(result) {
+            let ns = result as NSString
+            result = pattern.stringByReplacingMatches(in: result, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        }
+        // 行首只写了一个"!"：可能是引用的开头。
+        if result.hasSuffix("!"), result.dropLast().last.map({ $0 == "\n" }) ?? true {
+            return String(result.dropLast())
+        }
+        guard let start = result.range(of: "![", options: .backwards) else { return result }
+        let tail = result[start.lowerBound...]
+        guard !tail.contains("\n") else { return result }
+        if isPartialReference(tail) { return String(result[..<start.lowerBound]) }
+        return result
+    }
+
+    /// `![标题` / `![标题]` / `![标题](wid` / `![标题](widget:编号` 这样还没写完的引用。
+    private static func isPartialReference(_ tail: Substring) -> Bool {
+        guard let close = tail.firstIndex(of: "]") else { return true }
+        let after = tail[tail.index(after: close)...]
+        guard let open = after.first else { return true }
+        guard open == "(" else { return false }
+        let destination = after.dropFirst()
+        if destination.count <= scheme.count { return scheme.hasPrefix(destination) }
+        return destination.hasPrefix(scheme) && !destination.contains(")") && !destination.contains(" ")
+    }
+
+    /// 复制、选择文字时：引用换成"[图：标题]"（没有标题写"[图]"）。
+    static func plainText(_ text: String) -> String {
+        guard mightContain(text) else { return text }
+        let ns = text as NSString
+        var result = ""
+        var cursor = 0
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            let title = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            result += title.isEmpty ? "[图]" : "[图：\(title)]"
+            cursor = match.range.location + match.range.length
+        }
+        result += ns.substring(from: cursor)
+        return result
     }
 }

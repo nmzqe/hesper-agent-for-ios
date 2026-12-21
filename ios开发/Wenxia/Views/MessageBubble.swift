@@ -104,7 +104,9 @@ struct MessageBubble: View, Equatable {
         onEdit: @escaping (ChatMessage) -> Void = { _ in },
         onCopy: @escaping (ChatMessage) -> Void = { message in
             AppClipboard.copy(
+                // 第 320 条：画图引用换成"[图：标题]"。
                 (message.processSegments.map(\.copyText) + [message.text])
+                    .map(WidgetReference.plainText)
                     .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                     .joined(separator: "\n\n")
             )
@@ -305,7 +307,7 @@ struct MessageBubble: View, Equatable {
                             ForEach(round.segments.filter { $0.kind == .roundText }) { segment in
                                 RichMessageText(
                                     messageID: segment.id,
-                                    text: segment.text,
+                                    text: WidgetReference.normalized(segment.text),
                                     rendersMarkdown: true,
                                     sessionID: sessionID,
                                     isStreaming: false,
@@ -392,19 +394,27 @@ struct MessageBubble: View, Equatable {
                     Text(placeholder)
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
-                } else if !message.text.isEmpty {
-                    RichMessageText(
-                        messageID: message.id,
-                        text: message.text,
-                        rendersMarkdown: !isUser,
-                        sessionID: sessionID,
-                        isStreaming: message.isStreaming,
-                        sourceID: isUser ? nil : (message.activeAssistantVariantID ?? message.id),
-                        sourceRevision: message.streamRevision,
-                        completedAt: message.completedAt,
-                        // 第 38 条：思考框展开着，正文等它放完再出；收起了就不等。
-                        waitsForReasoning: !isUser && hasVisibleReasoningText(reasoningLayout) && isReasoningExpanded && !foldsProcess
-                    )
+                } else if !message.text.isEmpty || answerHasWidgets && !message.isStreaming {
+                    // 第 320 条：画过图的回答盯着图的记录：回答写完、图放出来时，没引用到的图接在正文最后。
+                    let waitsForReasoning = !isUser && hasVisibleReasoningText(reasoningLayout) && isReasoningExpanded && !foldsProcess
+                    Group {
+                        if answerHasWidgets {
+                            WidgetAwareAnswerText(message: message, sessionID: sessionID, waitsForReasoning: waitsForReasoning)
+                        } else {
+                            RichMessageText(
+                                messageID: message.id,
+                                text: isUser ? message.text : WidgetReference.normalized(message.text),
+                                rendersMarkdown: !isUser,
+                                sessionID: sessionID,
+                                isStreaming: message.isStreaming,
+                                sourceID: isUser ? nil : (message.activeAssistantVariantID ?? message.id),
+                                sourceRevision: message.streamRevision,
+                                completedAt: message.completedAt,
+                                // 第 38 条：思考框展开着，正文等它放完再出；收起了就不等。
+                                waitsForReasoning: waitsForReasoning
+                            )
+                        }
+                    }
                         .lineSpacing(3)
                         .padding(.horizontal, isUser ? 13 : 0)
                         .padding(.vertical, isUser ? 10 : 0)
@@ -844,9 +854,33 @@ struct MessageBubble: View, Equatable {
     /// 第 157 条起长按菜单的"选择"也用它（`ChatView.messageMenu`）。
     static func selectableText(of message: ChatMessage) -> String {
         let rounds = message.processSegments.filter { $0.kind == .roundText }.map(\.text)
+        // 第 320 条：画图引用换成"[图：标题]"。
         return (rounds + [message.text])
+            .map(WidgetReference.plainText)
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .joined(separator: "\n\n")
+    }
+
+    /// 第 320 条：这条回答画过图（工具做完的 run_javascript）。
+    private var answerHasWidgets: Bool {
+        !isUser && !message.widgetCallIDs.isEmpty
+    }
+
+    /// 第 320 条：回答正文交给排版的原文。画图引用单独一行时补好空行（写到下一段图就出来）；回答写完后，
+    /// 给过引用、正文里却没写到的图按画的先后接在最后（用户定"放在回答最下面，等字放完再出"——接在原文最后，字放完才轮到它）。
+    /// 显示和打开对话前的准备（`RichTextPresentationPreparation.prepare`）用同一份。
+    static func answerDisplayText(of message: ChatMessage, sessionID: UUID) -> String {
+        guard message.role == .assistant else { return message.text }
+        let text = WidgetReference.normalized(message.text)
+        let callIDs = message.widgetCallIDs
+        guard !message.isStreaming, !callIDs.isEmpty else { return text }
+        // 只认正式回答里的引用：调工具前说的话（过程）步骤多了会收起来，写在那里的图收起时看不见，所以那种照样在最后补一张。
+        // 12-10 补漏：只认真的显示成图的（表格格子、标题行、代码块里的不算，那里出不了图）。
+        let rest = JSWidgetStore.shared.unreferencedWidgets(sessionID: sessionID, callIDs: callIDs,
+                                                            referenced: WidgetReference.shownCallIDs(in: text))
+        guard !rest.isEmpty else { return text }
+        let tail = rest.map { WidgetReference.markdown(title: $0.title, callID: $0.callID) }.joined(separator: "\n\n")
+        return text.isEmpty ? tail : text + "\n\n" + tail
     }
 
     private var imageShareItem: String {
@@ -1672,6 +1706,31 @@ struct CopyFeedbackButton: View {
             withAnimation(.easeOut(duration: 0.16)) {
                 isCopied = false
             }
+        }
+    }
+}
+
+/// 第 320 条：画过图的回答正文。盯着图的记录：回答正常写完、图放出来（`answerDidFinish`）时重算原文，没引用到的图接上去。
+private struct WidgetAwareAnswerText: View {
+    let message: ChatMessage
+    let sessionID: UUID
+    let waitsForReasoning: Bool
+    @ObservedObject private var store = JSWidgetStore.shared
+
+    var body: some View {
+        let text = MessageBubble.answerDisplayText(of: message, sessionID: sessionID)
+        if !text.isEmpty {
+            RichMessageText(
+                messageID: message.id,
+                text: text,
+                rendersMarkdown: true,
+                sessionID: sessionID,
+                isStreaming: message.isStreaming,
+                sourceID: message.activeAssistantVariantID ?? message.id,
+                sourceRevision: message.streamRevision,
+                completedAt: message.completedAt,
+                waitsForReasoning: waitsForReasoning
+            )
         }
     }
 }
@@ -3397,8 +3456,9 @@ private struct IncrementalStreamingMarkdownText: View {
                 //
                 // 2026-10-02：尾部里顶格的代码块提前成框，见 `StreamingMarkdownTail`。没有开围栏时
                 // 仍是原来那一个 PendingMarkdownText。
+                // 第 320 条：尾巴里不露画图引用（写完的、写了一半的都藏着），成块以后在那里出卡片。
                 if !presentation.pendingText.isEmpty {
-                    StreamingMarkdownTailView(text: presentation.pendingText, sessionID: sessionID)
+                    StreamingMarkdownTailView(text: WidgetReference.hidingInTail(presentation.pendingText), sessionID: sessionID)
                         .background(ChatReadingAnchorMarker(id: completionIdentity?.streamID ?? sessionID))
                 }
             }
@@ -4830,7 +4890,7 @@ private struct MarkdownPageLayoutCost: Sendable, Codable {
         case .table(let table):
             for cell in table.headers { add(cell) }
             for row in table.rows { for cell in row { add(cell) } }
-        case .thematicBreak: break
+        case .thematicBreak, .widget: break
         }
     }
 
@@ -5134,6 +5194,8 @@ private extension RichMarkdownBlock {
         case .table(let table): return table.headers.allSatisfy { $0.allSatisfy(\.allowsPreparedMeasurement) } &&
             table.rows.allSatisfy { $0.allSatisfy { $0.allSatisfy(\.allowsPreparedMeasurement) } }
         case .htmlBlock: return false
+        // 第 320 条：卡片不在屏幕外的宿主里量（会登记上屏、让可交互的跑起来）。
+        case .widget: return false
         default: return true
         }
     }
@@ -5187,8 +5249,10 @@ enum RichTextPresentationPreparation {
             await ChatImagePresentationCache.shared.prepare(message, scale: scale, session: session.id, background: true)
             guard message.role == .assistant, !message.isStreaming else { continue }
             let variant = message.activeAssistantVariantID ?? message.id
+            // 第 320 条：和显示用同一份原文（画图引用补好空行、接上没引用到的图），准备好的解析才对得上。
             let sources = [
-                (CompletedMarkdownIdentity(sessionID: session.id, streamID: message.id, sourceID: variant), message.text)
+                (CompletedMarkdownIdentity(sessionID: session.id, streamID: message.id, sourceID: variant),
+                 MessageBubble.answerDisplayText(of: message, sessionID: session.id))
             ]
             for (identity, source) in sources where !source.isEmpty && (messageLimit == nil || !identity.isReasoning) {
                 guard await prepareDocument(identity, source: source, context: context, sessionLease: sessionLease) else { return }
@@ -5321,6 +5385,7 @@ private extension RichMarkdownBlock {
         case .table: return "table"
         case .htmlBlock: return "htmlBlock"
         case .thematicBreak: return "thematicBreak"
+        case .widget: return "widget"
         }
     }
     #endif
@@ -5360,6 +5425,8 @@ private extension RichMarkdownBlock {
         case .heading(_, let content), .paragraph(let content):
             return content.allSatisfy { $0.hasStableMeasurement }
         case .thematicBreak, .htmlBlock, .plainText, .codeBlock, .mathBlock: return true
+        // 第 320 条：画图卡片的大小跟着图的记录变（长高、换成最后一版、还没画好），不进尺寸缓存，每次照卡片当场量（卡片框是定死的，量起来便宜）。
+        case .widget: return false
         case .unorderedList(let items), .orderedList(_, let items):
             return items.count <= 64 && items.allSatisfy {
                 $0.blocks.count <= 64 && $0.blocks.allSatisfy(\.hasStableMeasurement)
@@ -9820,6 +9887,23 @@ private final class MarkdownParseCache {
     }
 }
 
+/// 第 320 条：回答里 AI 写的画图引用那一块。引用的是被换掉的旧版时显示最后一版（`JSWidgetStore.referencedWidget`）；
+/// 编号对不上（写错、记录没了）什么都不放，那张图按"没引用到"放在回答最后。换了版本时整张卡片重建（上屏登记、跑不跑跟着换）。
+private struct MarkdownWidgetBlock: View {
+    let sessionID: UUID
+    let callID: String
+    /// 这一块在回答里的身份：同一张图引用几处，每处各自算"在不在屏幕上、跑不跑"。
+    let slot: String
+    @ObservedObject private var store = JSWidgetStore.shared
+
+    var body: some View {
+        if let widget = store.referencedWidget(sessionID: sessionID, callID: callID) {
+            JSWidgetCard(sessionID: sessionID, callID: widget.callID, placement: .answer(slot: slot))
+                .id(widget.callID)
+        }
+    }
+}
+
 private struct MarkdownBlockView: View {
     let block: RichMarkdownBlock
     let sessionID: UUID
@@ -9872,6 +9956,8 @@ private struct MarkdownBlockView: View {
             Divider()
                 .overlay(Color(.separator).opacity(0.45))
                 .padding(.vertical, 2)
+        case let .widget(callID, _):
+            MarkdownWidgetBlock(sessionID: sessionID, callID: callID, slot: blockID?.uuidString ?? callID)
         }
     }
 

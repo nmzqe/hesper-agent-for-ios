@@ -1,13 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// "+"菜单和旁边"对话设置"按钮要输入栏去弹的东西（相机、相册、文件、Agent 说明、对话设置）。
+/// "+"菜单和旁边几个按钮要输入栏去弹的东西（相机、相册、文件、Agent 说明、对话设置、这个对话的文件夹）。
 enum ComposerMenuAction {
     case camera
     case photo
     case file
     case advancedTools
     case conversationSettings
+    /// 第 313 条：输入框下面的文件夹按钮。
+    case folder
 }
 
 /// 输入栏的"+"（10-23 第三轮）：点了从旁边弹系统小菜单。第二轮是从底下弹的大面板（上面三格、下面开关），
@@ -16,7 +18,6 @@ enum ComposerMenuAction {
 /// 第 84 条（10-26 用户："常用提示词去了吧"，确认后"去掉"）：常用提示词连同管理页一起去掉，只剩附件三项。
 /// 联网搜索、Agent 模式、上下文与记忆搬进对话设置，对话设置的入口是"+"旁边的按钮（`ConversationSettingsButton`）。
 struct ComposerPlusMenu: View {
-    @ObservedObject var store: ChatStore
     let canAttachImage: Bool
     let canAttachFile: Bool
     let onAction: (ComposerMenuAction) -> Void
@@ -25,26 +26,26 @@ struct ComposerPlusMenu: View {
     var body: some View {
         Menu {
             Section {
+                // 第 312 条（12-02 用户定）：回答时也能加附件，加的留在输入框里等下次发送。
                 Button { onAction(.camera) } label: { Label("拍照", systemImage: "camera") }
-                    .disabled(!canAttachImage || store.isSending || !UIImagePickerController.isSourceTypeAvailable(.camera))
+                    .disabled(!canAttachImage || !UIImagePickerController.isSourceTypeAvailable(.camera))
                 Button { onAction(.photo) } label: { Label("照片", systemImage: "photo") }
-                    .disabled(!canAttachImage || store.isSending)
+                    .disabled(!canAttachImage)
                 Button { onAction(.file) } label: { Label("文件", systemImage: "doc") }
-                    .disabled(!canAttachFile || store.isSending)
+                    .disabled(!canAttachFile)
             }
         } label: {
             ComposerRoundIcon(systemImage: "plus")
         }
         .accessibilityLabel("更多功能")
         .accessibilityHint("附件")
-        .disabled(store.isSending)
     }
 
 }
 
 /// "+"旁边的"对话设置"（第 69 条）：点了打开对话设置（这个对话的联网、Agent 模式、长期记忆、上下文压缩……）。
+/// 第 312 条（12-02 用户定）：回答时也能点开、能改，改的设置这次回答不用，回答完或停下后下一次发送 / 重试才用。
 struct ConversationSettingsButton: View {
-    let isDisabled: Bool
     let action: () -> Void
 
     var body: some View {
@@ -52,21 +53,37 @@ struct ConversationSettingsButton: View {
             ComposerRoundIcon(systemImage: "slider.horizontal.3")
         }
         .buttonStyle(.plain)
-        .disabled(isDisabled)
         .accessibilityLabel("对话设置")
         .accessibilityHint("联网搜索、\(AdvancedTools.displayName)、长期记忆、上下文压缩")
     }
 }
 
-/// 输入栏左下角的圆圈图标（"+"、对话设置），两个一个样子。
+/// 对话设置旁边的文件夹（第 313 条，12-02 用户："这两个常驻得了 不开启agent两个都灰色"）：一直在。
+/// Agent 开着时点了看这个对话的文件夹（回答时也能点）；没开时是灰的，点了和点灰的 Agent 一样（`ChatView.performComposerAction`）。
+struct ConversationFolderButton: View {
+    let isActive: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ComposerRoundIcon(systemImage: "folder", isDimmed: !isActive)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("文件夹")
+        .accessibilityHint(isActive ? "这个对话的文件夹" : "打开\(AdvancedTools.displayName)后可用")
+    }
+}
+
+/// 输入栏左下角的圆圈图标（"+"、对话设置、文件夹），一个样子；文件夹在 Agent 没开时是灰的。
 private struct ComposerRoundIcon: View {
     let systemImage: String
+    var isDimmed = false
     @Environment(\.appThemeStyle) private var theme
 
     var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(theme.primaryText)
+            .foregroundStyle(isDimmed ? theme.secondaryText : theme.primaryText)
             .frame(width: 34, height: 34)
             .overlay { Circle().stroke(theme.border, lineWidth: 0.5) }
             .frame(width: 40, height: 44)
@@ -79,6 +96,8 @@ struct AdvancedToolsSheet: View {
     let isEnabled: Bool
     /// 第 255 条：开着"完全权限"时多一行"完全权限已打开 >"，点了去 Agent 模式设置页。
     var fullPermission: Bool = false
+    /// 第 313 条：请求格式用不了 Agent 时，底下不放打开 / 关闭，写这句。
+    var unavailableReason: String? = nil
     var onOpenSettings: () -> Void = {}
     let onSelect: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -94,7 +113,7 @@ struct AdvancedToolsSheet: View {
                     .font(.headline)
                     .foregroundStyle(theme.primaryText)
                 Spacer()
-                Text(isEnabled ? "已打开" : "已关闭")
+                Text(unavailableReason != nil ? "用不了" : (isEnabled ? "已打开" : "已关闭"))
                     .font(.footnote.monospaced())
                     .foregroundStyle(theme.secondaryText)
             }
@@ -125,18 +144,25 @@ struct AdvancedToolsSheet: View {
                 .buttonStyle(.plain)
             }
             Spacer(minLength: 0)
-            Button {
-                onSelect(!isEnabled)
-                dismiss()
-            } label: {
-                Text(isEnabled ? "关闭 \(AdvancedTools.displayName)" : "打开 \(AdvancedTools.displayName)")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(isEnabled ? theme.primaryText : Color.white)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(isEnabled ? theme.controlSurface : theme.accent,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            if let unavailableReason {
+                Text(unavailableReason)
+                    .font(.subheadline)
+                    .foregroundStyle(theme.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Button {
+                    onSelect(!isEnabled)
+                    dismiss()
+                } label: {
+                    Text(isEnabled ? "关闭 \(AdvancedTools.displayName)" : "打开 \(AdvancedTools.displayName)")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(isEnabled ? theme.primaryText : Color.white)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(isEnabled ? theme.controlSurface : theme.accent,
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 20)
         .padding(.top, 24)
@@ -646,6 +672,10 @@ struct AskOtherRow: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.border, lineWidth: 0.5))
+                    if focused {
+                        // 第 321 条：问答卡、询问卡的"其他"框打字时也能收键盘（问答卡的"下一步 / 提交"常被键盘挡住）。
+                        KeyboardHideButton(height: 36) { focused = false }
+                    }
                     if let onSend {
                         Button("发送") { onSend(trimmed) }
                             .font(.callout.weight(.semibold))
@@ -660,6 +690,32 @@ struct AskOtherRow: View {
                 .padding(.bottom, 10)
             }
         }
+    }
+}
+
+/// 第 321 条（12-10 用户："就是收起键盘 你看看这个收不起来的难受死了"、"放到发送框 但是用乙的样子"）：
+/// 打字时收键盘的"⌨ 收起"，和输入栏上 Agent 一个样子；只在输入框有焦点（键盘弹出）时放出来，回车照旧换行。
+/// 正常聊天放在发送键左边（`ChatView.composerBottomRow`），问答卡、询问卡放在"其他"框右边（`AskOtherRow`）。
+struct KeyboardHideButton: View {
+    /// 点的范围多高：输入栏那排是 44；卡片里和"其他"框一样高（36），免得一出来把框往下顶。
+    var height: CGFloat = 44
+    let action: () -> Void
+    @Environment(\.appThemeStyle) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            Label("收起", systemImage: "keyboard.chevron.compact.down")
+                .labelStyle(.titleAndIcon)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(theme.secondaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(theme.controlSurface, in: Capsule())
+                .frame(height: height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("收起键盘")
     }
 }
 

@@ -36,6 +36,10 @@ struct ChatView: View {
     @State private var showingFileImporter = false
     /// 输入栏"+"菜单里点了"Agent 模式"弹的页（10-23 第三轮）。
     @State private var showingAdvancedToolsSheet = false
+    /// 第 313 条：没买时点输入框下面灰的 Agent / 文件夹，弹解锁说明。
+    @State private var showingAgentUnlock = false
+    /// 第 313 条：输入框下面的文件夹按钮，弹这个对话的文件夹。
+    @State private var showingConversationFolder = false
     /// 第 255 条：Agent 面板里点"完全权限已打开"，面板收起后弹 Agent 模式设置页。
     @State private var openAgentSettingsAfterPanel = false
     @State private var showingAgentSettings = false
@@ -253,10 +257,35 @@ struct ChatView: View {
         }) {
             AdvancedToolsSheet(isEnabled: advancedToolsEnabled,
                                fullPermission: store.settings.fullAgentPermission,
+                               unavailableReason: supportsAdvancedTools
+                                   ? nil
+                                   : "当前请求格式用不了\(AdvancedTools.displayName)，可以在对话设置里换请求格式。",
                                onOpenSettings: { openAgentSettingsAfterPanel = true }) { setAdvancedTools($0) }
                 .environment(\.appThemeStyle, theme)
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
+        }
+        // 第 313 条：和对话设置里的 Agent 开关一样，没买先弹解锁说明，买了就打开。
+        .sheet(isPresented: $showingAgentUnlock) {
+            AgentUnlockSheet {
+                _ = store.updateSelectedConversationAdvancedToolsEnabled(true)
+            }
+        }
+        // 第 313 条：这个对话的文件夹，和对话设置里"文件夹"那行进去的是同一页。
+        .sheet(isPresented: $showingConversationFolder) {
+            if let sessionID = store.selectedSession?.id {
+                NavigationStack {
+                    ConversationFolderPage(sessionID: sessionID)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("完成") { showingConversationFolder = false }
+                            }
+                        }
+                }
+                .environment(\.appThemeStyle, theme)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
         }
         .sheet(isPresented: $showingAgentSettings) {
             NavigationStack {
@@ -851,8 +880,11 @@ struct ChatView: View {
             "r\($0.retryableRounds.sorted())c\($0.choices.keys.sorted())"
         } ?? ""
         // 第 166 条：画图卡片的大小、出不出（被新版本换掉的不出）也改行高，不在消息里，另外算进来；没卡片的行键不变。
+        // 第 320 条：给过引用的图写完才接到回答最后（没引用到的），写完前后行高不一样，带上写完没有。
         let widgetCards = message.widgetCallIDs.map { callID in
-            JSWidgetStore.shared.cardWidget(sessionID: session.id, callID: callID).map { "\(Int($0.width))x\(Int($0.height))" } ?? "-"
+            JSWidgetStore.shared.cardWidget(sessionID: session.id, callID: callID).map {
+                "\(Int($0.width))x\(Int($0.height))" + ($0.answerRef == true ? ($0.answerFinished == true ? "r" : "q") : "")
+            } ?? "-"
         }
         let cardKey = widgetCards.isEmpty ? "" : "-w\(widgetCards.joined(separator: ","))"
         let cacheKey = "\(session.id)-\(plan.rowKeys[message.id] ?? "")-\(preparationKey.environment)-\(statsKey)-\(expandedReasoningMessageIDs.contains(message.id))\(roundExpansion)\(roundBars)-\(MessageBubble.chromeRevision)\(cardKey)"
@@ -1121,54 +1153,62 @@ struct ChatView: View {
     }
 
     /// 输入框下面一行：左边"+"（10-23 第三轮改成系统小菜单，`ComposerPlusMenu`；第 69 条起只放附件和常用提示词），
-    /// 旁边"对话设置"按钮（联网、Agent、这个对话的记忆和压缩都在里面）；开着的功能跟在后面显示成小标签，
-    /// 一眼看得出开了什么（第二轮起）；点"联网"标签出一个"关闭联网搜索"，点"Agent"标签看说明。右边发送。
+    /// 旁边"对话设置"按钮（联网、Agent、这个对话的记忆和压缩都在里面），再是文件夹和"Agent"标签，右边发送。
+    /// 第 313 条（12-02 用户："这两个常驻得了 不开启agent两个都灰色 没有买的给个提示啥的"）：文件夹和 Agent 一直在，
+    /// Agent 没开（或请求格式用不了）时两个都灰，点了看 `performComposerAction`；
+    /// 原来开着才出现的"联网"标签去掉了（用户："这个联网标志 就是api自带的 不用显示了"），联网开关在对话设置里。
+    /// 第 312 条：回答时"+"、对话设置、文件夹、Agent 都能点。
+    /// 第 321 条（12-10 用户："就放到输入栏和那几个并列着 键盘收起的时候就不显示"、"对于很窄的 稍微缩一缩"）：
+    /// 键盘弹出（输入框有焦点）时发送键左边多一个"⌨ 收起"，和 Agent 一个样子；回车照旧换行。
+    /// 375 宽的小屏一排放不下时，按钮之间的空隙从 6 收到 2，"收起"两个字照样留着（用户：只留图标"意义不明"）。
     private var composerBottomRow: some View {
-        HStack(spacing: 6) {
+        ViewThatFits(in: .horizontal) {
+            composerBottomRow(spacing: 6)
+            composerBottomRow(spacing: 2)
+        }
+    }
+
+    private func composerBottomRow(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
             ComposerPlusMenu(
-                store: store,
                 canAttachImage: canAttachImage,
                 canAttachFile: canAttachFile,
                 onAction: performComposerAction
             )
-            ConversationSettingsButton(isDisabled: store.isSending) {
+            ConversationSettingsButton {
                 performComposerAction(.conversationSettings)
             }
-
-            if supportsWebSearch && webSearchEnabled {
-                Menu {
-                    Button(role: .destructive) { toggleWebSearch() } label: { Label("关闭联网搜索", systemImage: "globe") }
-                } label: {
-                    composerChipLabel("联网", systemImage: "globe")
-                }
-                .disabled(store.isSending)
-                .accessibilityLabel("联网已打开")
+            ConversationFolderButton(isActive: isAgentActive) {
+                performComposerAction(.folder)
             }
-            if supportsAdvancedTools && advancedToolsEnabled {
-                Button {
-                    performComposerAction(.advancedTools)
-                } label: {
-                    composerChipLabel("Agent", systemImage: AdvancedTools.composerSystemImage)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Agent已打开")
-                .accessibilityHint("看说明、关闭")
+            Button {
+                performComposerAction(.advancedTools)
+            } label: {
+                composerChipLabel("Agent", systemImage: AdvancedTools.composerSystemImage, isActive: isAgentActive)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Agent")
+            .accessibilityValue(isAgentActive ? "已打开" : (supportsAdvancedTools ? "已关闭" : "当前请求格式用不了"))
+            .accessibilityHint(isAgentActive ? "看说明、关闭" : "看说明")
 
             Spacer(minLength: 0)
+
+            if isComposerFocused {
+                KeyboardHideButton { isComposerFocused = false }
+            }
 
             sendButton
         }
     }
 
-    private func composerChipLabel(_ title: String, systemImage: String) -> some View {
+    private func composerChipLabel(_ title: String, systemImage: String, isActive: Bool) -> some View {
         Label(title, systemImage: systemImage)
             .labelStyle(.titleAndIcon)
             .font(.caption.weight(.medium))
-            .foregroundStyle(theme.accent)
+            .foregroundStyle(isActive ? theme.accent : theme.secondaryText)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(theme.accent.opacity(0.12), in: Capsule())
+            .background(isActive ? theme.accent.opacity(0.12) : theme.controlSurface, in: Capsule())
             .frame(height: 44)
             .contentShape(Rectangle())
     }
@@ -1180,8 +1220,25 @@ struct ChatView: View {
         // 菜单收起和相册弹出挤在同一刻时相册偶尔出不来（原来附件菜单就这样处理）。
         case .photo: DispatchQueue.main.async { showingPhotoPicker = true }
         case .file: showingFileImporter = true
-        case .advancedTools: showingAdvancedToolsSheet = true
+        case .advancedTools: openAgentEntry()
         case .conversationSettings: showingConversationSettings = true
+        case .folder:
+            if isAgentActive, store.selectedSession != nil {
+                showingConversationFolder = true
+            } else {
+                // 第 313 条（12-02 用户定）：Agent 没开时文件夹是灰的，点了和点灰的 Agent 一样。
+                openAgentEntry()
+            }
+        }
+    }
+
+    /// 第 313 条：点 Agent 标签（开着、灰着都走这里）。没开、请求格式能用、还没买 → 解锁说明（和对话设置里的 Agent 开关一样）；
+    /// 其余弹 Agent 说明：开着的能关，没开的能开，请求格式用不了的写一句用不了。
+    private func openAgentEntry() {
+        if supportsAdvancedTools, !advancedToolsEnabled, !AgentPurchase.shared.isUnlocked {
+            showingAgentUnlock = true
+        } else {
+            showingAdvancedToolsSheet = true
         }
     }
 
@@ -1226,14 +1283,6 @@ struct ChatView: View {
         .accessibilityLabel(store.isSending ? "暂停输出" : store.isCompacting ? "停止压缩" : "发送")
     }
 
-    private var webSearchEnabled: Bool {
-        store.currentConversationConfiguration.nativeWebSearchEnabled
-    }
-
-    private var supportsWebSearch: Bool {
-        store.currentConversationConfiguration.providerCompatibleConfiguration.supportsNativeWebSearch
-    }
-
     private var advancedToolsEnabled: Bool {
         store.selectedSession?.conversationSettings?.advancedToolsEnabled == true
     }
@@ -1242,14 +1291,9 @@ struct ChatView: View {
         store.currentConversationConfiguration.protocolMode.supportsLocalTools
     }
 
-    private func toggleWebSearch() {
-        guard supportsWebSearch else {
-            return
-        }
-
-        var updated = store.currentConversationConfiguration
-        updated.nativeWebSearchEnabled.toggle()
-        store.updateSelectedConversationConfiguration(updated)
+    /// 第 313 条：输入框下面的文件夹和 Agent 亮着（开着且请求格式能用）还是灰着。
+    private var isAgentActive: Bool {
+        supportsAdvancedTools && advancedToolsEnabled
     }
 
     private func setAdvancedTools(_ enabled: Bool) {
@@ -1502,11 +1546,13 @@ struct ChatView: View {
     }
 
     private func copyText(for message: ChatMessage) -> String {
+        // 第 320 条：画图引用换成"[图：标题]"。
         var parts = message.processSegments
             .map(\.copyText)
+            .map(WidgetReference.plainText)
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            parts.append(message.text)
+            parts.append(WidgetReference.plainText(message.text))
         }
 
         if let imageURL = message.imageURL {
