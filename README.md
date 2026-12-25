@@ -4,6 +4,8 @@
 
 <h1 align="center">Hesper</h1>
 
+<h3 align="center"><a href="README.en.md">🌐 Switch to English →</a></h3>
+
 <p align="center">
   <strong>原生 iOS Agent</strong><br>
   Hesper 是一款用 Swift 编写的原生 iOS Agent，接入你自己配置的模型服务，在 iPhone 和 iPad 上调用工具完成任务。
@@ -22,8 +24,7 @@
   <a href="../../releases">下载源码</a> ·
   <a href="#功能介绍">功能介绍</a> ·
   <a href="文档/功能详解.md">功能详解</a> ·
-  <a href="#技术细节解析">技术细节解析</a> ·
-  <a href="README.en.md">English</a>
+  <a href="#技术细节解析">技术细节解析</a>
 </p>
 
 ## 简介
