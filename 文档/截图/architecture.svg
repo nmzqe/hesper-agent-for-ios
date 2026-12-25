@@ -40,7 +40,7 @@
   <rect class="soft" x="380" y="170" width="520" height="78" rx="10"/>
   <text class="t" x="396" y="196">流式管线</text>
   <text class="s" x="396" y="217">SSE 按字节切出完整事件 → 按输入速度和积压出字</text>
-  <text class="s" x="396" y="236">→ Markdown 块闭合后才排版 → FormulaEngine 自己画公式</text>
+  <text class="s" x="396" y="236">→ Markdown 写好一段排一段 → FormulaEngine 自己画公式</text>
 
   <!-- 第二行：Agent 循环 -->
   <text class="l" x="60" y="284">Agent 循环</text>
@@ -71,7 +71,7 @@
   <rect class="box" x="60" y="436" width="152" height="92" rx="10"/>
   <text class="t" x="74" y="462">JS 沙箱</text>
   <text class="s" x="74" y="484">WKWebView 独立进程</text>
-  <text class="s" x="74" y="503">断网 · 随包 11 个库</text>
+  <text class="s" x="74" y="503">断网 · 随包 15 个库</text>
 
   <rect class="box" x="232" y="436" width="152" height="92" rx="10"/>
   <text class="t" x="246" y="462">对话文件夹</text>

@@ -40,7 +40,7 @@
   <rect class="soft" x="380" y="170" width="520" height="78" rx="10"/>
   <text class="t" x="396" y="196">Streaming pipeline</text>
   <text class="s" x="396" y="217">SSE split from raw bytes → reveal paced by input rate and backlog</text>
-  <text class="s" x="396" y="236">→ Markdown laid out once a block closes → FormulaEngine draws math</text>
+  <text class="s" x="396" y="236">→ Markdown laid out as parts finish → FormulaEngine draws math</text>
 
   
   <text class="l" x="60" y="284">Agent loop</text>
@@ -71,7 +71,7 @@
   <rect class="box" x="60" y="436" width="152" height="92" rx="10"/>
   <text class="t" x="74" y="462">JS sandbox</text>
   <text class="s" x="74" y="484">separate WKWebView</text>
-  <text class="s" x="74" y="503">offline · 11 libraries</text>
+  <text class="s" x="74" y="503">offline · 15 libraries</text>
 
   <rect class="box" x="232" y="436" width="152" height="92" rx="10"/>
   <text class="t" x="246" y="462">Chat folders</text>
@@ -81,7 +81,7 @@
   <rect class="box" x="404" y="436" width="152" height="92" rx="10"/>
   <text class="t" x="418" y="462">Browser</text>
   <text class="s" x="418" y="484">real pages in WebKit</text>
-  <text class="s" x="418" y="503">passwords stay with you</text>
+  <text class="s" x="418" y="503">you type passwords</text>
 
   <rect class="box" x="576" y="436" width="152" height="92" rx="10"/>
   <text class="t" x="590" y="462">Reminders</text>
