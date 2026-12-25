@@ -21,6 +21,7 @@
   <a href="https://apps.apple.com/cn/app/id6830583336">App Store (China mainland)</a> ·
   <a href="../../releases">Source releases</a> ·
   <a href="#features">Features</a> ·
+  <a href="文档/功能详解.en.md">Features in detail</a> ·
   <a href="#technical-details">Technical details</a> ·
   <a href="README.md">中文</a>
 </p>
@@ -37,6 +38,8 @@ The app never goes through a developer server: messages are sent only to the mod
 
 **Hesper Agent** on the App Store is built from this same code and published by the author of this repository. It is **available only on the China mainland App Store**. It has passed Apple's review and completed China's app filing.
 
+> I'm sorry: because of an oversight in my testing, I didn't catch in time that 2.0 crashes on launch on iOS 17 and 18, including when you build it yourself from the 2.0 source. As the developer, I sincerely apologize. This is fixed in 2.1; once it is on the App Store, updating will let the app open normally.
+
 - Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
 - You bring your own API key; model usage is billed by the provider you choose.
 - This repository publishes stable versions, currently up to 2.0 (2). Source snapshots and release notes for each version are in [Releases](../../releases). Revenue from the App Store version supports ongoing development.
@@ -47,7 +50,7 @@ The app never goes through a developer server: messages are sent only to the mod
 
 - 10 request formats: text APIs such as Responses, Chat Completions, Messages and GenerateContent, plus several image generation APIs.
 - Works with official APIs, relays, self-hosted services and local models on your network.
-- **Capability probing**: after you pick a model, the app sends a few tiny test requests to see whether it accepts images, supports reasoning and web search, and which parameters it takes. Parameters, images and web search each offer three choices: probe automatically, set manually, or don't send. When a result is unclear, it shows "unknown" instead of assuming support.
+- **Capability probing**: after you pick a model, the app checks its built-in tables first, then sends a few tiny test requests for anything undecided: whether it accepts images, supports reasoning and web search, and which parameters it takes. Parameters, images and web search each offer three choices: probe automatically, set manually, or don't send. When a result is unclear, it shows "unknown" instead of assuming support.
 - "Test model" checks a configuration before you save it; failures show the HTTP status and the provider's raw response. Unfinished configurations are kept as drafts.
 - Reasoning effort is simple to set and supports more levels.
 - Several conversations can generate at the same time.
@@ -69,7 +72,7 @@ The app never goes through a developer server: messages are sent only to the mod
 
 - **SSH** lets the agent run commands on servers you configure. Passwords and keys stay in the system Keychain. High-risk commands have a separate permission, even with Full access enabled.
 
-- **Drawing and files** now include Three.js, D3, Matter.js and QR code generation. The agent can also convert PDFs to Word documents on device.
+- **Drawing and files** support Three.js, D3, Matter.js and QR code generation. The agent can also convert PDFs to Word documents on device.
 
 - **Code execution**: JavaScript written by the model runs in an isolated, offline sandbox with 15 bundled libraries such as math.js and simple-statistics, for exact calculation and data analysis. It stops automatically on timeout.
 
@@ -93,7 +96,7 @@ The app never goes through a developer server: messages are sent only to the mod
 
   <img src="文档/截图/store-05.png" width="260" alt="Creating reminders and alarms">
 
-- **Search past conversations**: searches your other conversations on the device. The model only gets titles, dates and a short matching snippet, and reads a few messages when it needs more context.
+- **Search past conversations**: searches your other conversations on the device. Earlier tool records are searched too. The model first gets only titles, dates and a short matching snippet, and reads a few messages when it needs more context.
 
   <img src="文档/截图/search-history.png" width="260" alt="Searching across conversations">
 
@@ -109,12 +112,12 @@ The app never goes through a developer server: messages are sent only to the mod
 - Any answer can be opened in a "Select text" page to select freely across paragraphs, then copy, look up or translate.
 - Photos are taken with the system camera and can be cropped and marked up.
 - Markdown, LaTeX, code highlighting and tables are laid out live while the answer streams.
-- While an answer is being written the screen doesn't auto-lock; after 60 seconds without a touch it dims to black to save power. In the background, you can choose to be notified after each step and when the answer is finished.
+- While an answer is being written the screen doesn't auto-lock; after 60 seconds without a touch it dims to black to save power. In the background, you can choose to be notified after each step and when the answer is finished. The App Store version can keep writing for only about 30 seconds in the background; after that the answer stops, what was written is kept, and you can retry when you return.
 - If the app is closed unexpectedly, unsaved answers are recovered as far as possible the next time it opens.
 
 ### Security and privacy
 
-- Tool permissions can be set per category to "Ask" or "Always allow"; tools set to always allow still confirm the first time they are used. With "Full access" on, most tools stop asking one by one, but a few kinds still ask, and sign-ins, passwords and payments are always done by you.
+- Tool permissions can be set per category to "Ask" or "Always allow"; running code and searching past conversations default to "Always allow" and ask once the first time they are used, while everything else defaults to "Ask". With "Full access" on, most tools stop asking one by one, but a few kinds still ask, and sign-ins, passwords and payments are always done by you.
 
   <img src="文档/截图/tool-permissions.png" width="260" alt="Tool permissions">
 
@@ -135,14 +138,14 @@ The app never goes through a developer server: messages are sent only to the mod
 | --- | --- | --- |
 | UI | Mostly SwiftUI; long text, tables and code blocks are drawn per block with UIKit + TextKit 2, keeping only what's near the screen | [`Views/`](ios开发/Wenxia/Views/) |
 | Networking and streaming | SSE events are split from raw bytes by hand; text, reasoning and tool calls are collected separately | [`HTTPTransport.swift`](ios开发/Wenxia/Services/HTTPTransport.swift) |
-| Markdown | Parsed with swift-markdown (cmark-gfm); a block becomes rich text only once it is closed, and the unfinished tail is shown as plain text | [`MessageBubble.swift`](ios开发/Wenxia/Views/MessageBubble.swift) |
+| Markdown | Parsed with swift-markdown (cmark-gfm); finished blocks become rich text and are reused; lists, tables and code blocks are formatted as they are written, while unfinished paragraphs and formulas are shown as plain text | [`MessageBubble.swift`](ios开发/Wenxia/Views/MessageBubble.swift) |
 | Formulas | Own `FormulaEngine`: one lexing pass → syntax tree → layout → Core Text drawing | [`FormulaEngine/`](ios开发/FormulaEngine/) |
 | Agent loop | Tool definitions, intent sentences, permission checks, execution, returning results; tool sets such as the browser, files and SSH load on demand | [`ToolCalling.swift`](ios开发/Wenxia/Services/ToolCalling.swift) |
 | Context | A compact version goes to the model, the full record stays on the device; long outputs are fetched back by ID; compaction can also run mid-answer | [`ModelContext.swift`](ios开发/Wenxia/Services/ModelContext.swift) · [`CompactionEngine.swift`](ios开发/Wenxia/Services/CompactionEngine.swift) |
 | Code sandbox | Separate WKWebView process; content rules block all network access, plus a CSP layer; nothing is persisted; torn down on timeout | [`JavaScriptSandbox.swift`](ios开发/Wenxia/Services/JavaScriptSandbox.swift) |
 | Animation to video | Swaps the page's clocks, freezes and snapshots each frame, encodes H.264 with AVAssetWriter; no third-party libraries | [`WidgetVideo.swift`](ios开发/Wenxia/Services/WidgetVideo.swift) |
 | Browser | System WebKit; address classification, separate data stores for internet and local network, sensitive steps handed back to you | [`WebBrowserTool.swift`](ios开发/Wenxia/Services/WebBrowserTool.swift) · [`WebBrowserPolicy.swift`](ios开发/Wenxia/Services/WebBrowserPolicy.swift) |
-| Capability probing | Tiny requests find out what a model supports; unclear results are treated as "unknown" | [`ParameterProbeEngine.swift`](ios开发/Wenxia/Services/ParameterProbeEngine.swift) |
+| Capability probing | Built-in tables first, then tiny requests for anything undecided; unclear results are treated as "unknown" | [`ParameterProbeEngine.swift`](ios开发/Wenxia/Services/ParameterProbeEngine.swift) |
 | Storage | Own SQLite wrapper; drafts are saved while text streams in, and unfinished answers are recovered at launch; API keys in the Keychain | [`ConversationDatabase.swift`](ios开发/Wenxia/Services/ConversationDatabase.swift) · [`KeychainStore.swift`](ios开发/Wenxia/Services/KeychainStore.swift) |
 | System features | EventKit reminders, AlarmKit alarms, system camera, WebKit | [`RemindersTool.swift`](ios开发/Wenxia/Services/RemindersTool.swift) · [`AlarmsTool.swift`](ios开发/Wenxia/Services/AlarmsTool.swift) |
 | Tests | Regression tests run in the simulator, covering streaming display, interaction and rich-text layout | [`tests/`](ios开发/tests/) |
@@ -151,7 +154,7 @@ The app never goes through a developer server: messages are sent only to the mod
 
 Answers arrive bit by bit. One network callback may carry half a Chinese character, or several SSE events at once. `HTTPTransport` first collects bytes into a complete line, then decodes UTF-8 and joins the multiple `data:` lines of one event before handing it to the protocol layer. Text and reasoning are collected separately; when a tool call arrives, any text not yet handed over is flushed first.
 
-Revealing text is a separate timeline: how much to show each time depends on the recent input rate and how much is still waiting on screen. The first part appears as soon as possible, and a sudden burst is caught up with smoothly. Markdown is not re-parsed for every new character: the unfinished tail is shown as plain text, and once the boundary of a list, code block, formula or table is certain, that block goes to rich-text layout and is reused from then on.
+Revealing text is a separate timeline: how much to show each time depends on the recent input rate and how much is still waiting on screen. The first part appears as soon as possible, and a sudden burst is caught up with smoothly. Markdown is not re-parsed for every new character: unfinished paragraphs, formulas and quotes are shown as plain text and go to rich-text layout once their boundary is certain. Lists, tables and code blocks are formatted from the start as they are written, and tables take in each row once it is complete. Finished blocks are reused from then on.
 
 Scrolling doesn't follow the network either. As soon as you touch the screen, or the list is still coasting, the app stops writing the auto-scroll position, while new line heights are still committed: your finger owns the reading position, and the answer keeps growing below.
 
@@ -164,7 +167,7 @@ Within one answer the model can call tools in a row: the app runs each call and 
 
 **The intent is part of the tool arguments.** Apart from the few tools that load skills, every tool has a required `user_message` argument: one sentence for the user. The system prompt spells out the rules: be specific, never just "calling a tool"; after a failure, explain the cause and the fix; no JSON, error stacks, keys or passwords. This sentence isn't shown in the argument list; it is shown as its own line in the answer, revealed word by word. Consecutive browser actions are paired by call ID into "intent + status" steps and folded into one scrolling line.
 
-**Tools load on demand.** Each request carries only a few common tools, such as running code and asking you, plus the memory tools when memory is on. Tool sets such as the browser, conversation files, reminders and alarms, history lookup and SSH normally show only a "load skill" entry (`load_browser_skill` and so on). Once the model calls it, the app adds that set and its usage rules to the following requests. Fewer tool descriptions save context and make it less likely the model picks the wrong tool.
+**Tools load on demand.** Each request carries only a few common tools, such as running code and asking you, plus the memory tools when memory is on. Tool sets such as the browser, conversation files, reminders and alarms, history lookup, SSH and subagents normally show only a "load skill" entry (`load_browser_skill` and so on). Once the model calls it, the app adds that set and its usage rules to the following requests. Fewer tool descriptions save context and make it less likely the model picks the wrong tool.
 
 **Permissions are checked before running.** Each call first checks whether its category is "Ask" or "Always allow", then whether it is one of the kinds that still ask under "Full access". If it needs asking, a confirmation card appears: allow once, always allow in this conversation, always allow in all conversations, don't allow, or write a different instruction. The app then runs the call or passes your answer back to the model.
 
@@ -174,7 +177,7 @@ Within one answer the model can call tools in a row: the app runs each call and 
 
 In Agent mode, files sent into a conversation go into that conversation's own folder. The model can list them and work on them with `read_file`, `write_file` or `process_files`. Files of other conversations are invisible by default and have to be enabled separately in Settings. Browser downloads and uploads also stay within the current conversation's folder.
 
-`process_files` never hands file paths to JavaScript. Swift prepares the inputs listed in `read_files`, checks which names may be written and whether they may overwrite according to `write_files`, and the script can only read and write through `wx.files`. If the script tries to write a file that wasn't declared, the whole run fails, and nothing it wrote earlier is saved. Results are written back only on success; Office files are also checked for a complete ZIP and XML structure. Overwriting an existing file must be stated explicitly; the old version goes to the trash and can be restored within 7 days.
+`process_files` never hands file paths to JavaScript. Swift prepares the inputs listed in `read_files`, checks which names may be written and whether they may overwrite according to `write_files`, and the script can only read and write through `wx.files`. If the script tries to write a file that wasn't declared, the whole run fails, and nothing it wrote earlier is saved. When the file names can't be known in advance, it can declare `*`, and existing files with the same name are then not overwritten. Results are written back only on success; Office files are also checked for a complete ZIP and XML structure. Overwriting an existing file must be stated explicitly; the old version goes to the trash and can be restored within 7 days.
 
 ```js
 // write_files only declares "first.txt"
@@ -222,8 +225,8 @@ For code that draws (charts, widgets), the app waits until rendering settles (fo
 
 ### 6. Browser: search, pages and takeover in three layers, with safety rules checked on the literal URL
 
-- **The search engine follows your settings.** Settings offers Bing, Baidu, Google, Sogou, 360 Search or DuckDuckGo. With `open_web_page(search:)` the model only provides keywords, and the app opens the results page of the engine you chose; if the results aren't good enough, it can use another search URL to cross-check.
-- **Pages run in system WebKit.** `WKWebView` loads real pages; the model receives the title, the body text and numbered interactive elements. Several pages can be open at once (each with an ID such as `p1`, `p2`), up to 6 across the whole app; beyond that the least recently used is closed, and pages unused for 10 minutes are torn down.
+- **You choose the default search engine, and the model can switch.** In Settings, the default can be Bing, Baidu, Google, Sogou, 360 Search or DuckDuckGo; it is Bing until you change it. With `open_web_page(search:)` the model only provides keywords, and the app opens the results page of the default engine. If the results aren't good enough, the model can change the keywords or open another search engine's URL itself, including ones not on this list.
+- **Pages run in system WebKit.** `WKWebView` loads real pages; the model receives the title, the body text and numbered interactive elements. Several pages can be open at once (each with an ID such as `p1`, `p2`), up to 6 per conversation and 10 across the whole app; beyond that the least recently used is closed, and pages unused for 10 minutes are torn down.
 - **You can take over at any time.** At passwords, verification codes, payments or anything needing your judgment, the agent stops and hands the page to you. When you tap "Done, hand back", the app re-reads the page you last saw, invalidates old element IDs and unfinished actions, and the model decides the next step from the new page.
 
 Safety rules are checked against the literal URL on every navigation (link clicks, redirects, iframes), and the final URL is checked again after loading:
@@ -231,7 +234,7 @@ Safety rules are checked against the literal URL on every navigation (link click
 - Only `http` and `https` are opened. URLs containing credentials, or parameters that look like keys or passwords (`token`, `password` and the like), are not opened, so secrets from the conversation can't be carried out.
 - Addresses fall into three classes: ordinary domains open normally; numeric IP addresses and local names such as `.local` and `.home.arpa` ask you the first time in each conversation; cloud metadata addresses, link-local addresses and non-standard IP notations are never opened.
 - Internet pages and local network pages use separate data stores, so cookies and storage can't see each other. If an internet page tries to jump into the local network, you are asked on the spot.
-- Login state lives only in the app's own data store, and the model can never read cookies. Purchases and orders require confirmation. The model checks submissions, sends and deletions and asks you when unsure.
+- Login state lives only in the app's own data store, and the model can never read cookies. Buying or ordering on a site you are signed in to asks you first by default, and you always make the payment yourself. The model checks submissions, sends and deletions and asks you when unsure.
 - Downloads triggered by buttons and links are staged temporarily. The agent checks download permissions before saving files to the current conversation’s folder.
 
 Known limitation: domains are not resolved to IPs before checking (with a proxy on, every domain resolves to a fake address and would all be blocked), so a domain secretly pointing into the local network can't be caught; confirmation prompts and "only you enter passwords" are the backstop.
@@ -244,21 +247,27 @@ LaTeX formulas in answers aren't handed to a web renderer. The local Swift packa
 
 - [Parsing](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaParser.swift) · [Layout](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaLayout.swift) · [Design notes (Chinese)](ios开发/FormulaEngine/公式解析.md)
 
-### 8. Model capabilities: tested, not guessed from the name
+### 8. Model capabilities: look up, infer, then test
 
-The same model name can support different things with a different provider, URL or request format, and relays may not forward some parameters. So the app doesn't guess from the model name; it sends tiny real requests for the exact combination of configuration, request format and model: content as short as possible, the lowest reasoning level, and reasoning turned off when possible.
+The same model name can support different things with a different provider, URL or request format, and relays may not forward some parameters. So the app combines three methods:
+
+- **Look up**: the app includes several manually maintained tables. Context and output lengths are looked up by model name. Image input and the request fields for reasoning and web search only count when both the endpoint URL and the request format match, and are never applied to a different URL. If a table gives a clear answer on image input, the app uses it without sending a test.
+- **Infer**: if a context length isn't in the tables, the app looks at the name: whether it states a length, whether it is the next generation of a known series, and which series it belongs to. If none of that helps, it uses 200,000. For reasoning and web search, the name only decides which request fields to try first. It never proves support.
+- **Test**: for anything still undecided, the app sends tiny real requests for the exact combination of configuration, request format and model: content as short as possible, the lowest reasoning level, and reasoning turned off when possible.
+
+If the provider gives the real context length in its model list or in an error, that value is used. If it clearly rejects a parameter during a normal chat, the app remembers and stops sending it. A length you enter yourself always comes first.
 
 Some relays answer "success" even when a parameter had no effect. The app can't tell those apart, so it shows "unknown" or "not sure it's supported" instead of treating it as supported. Usage works the same way: by default the app uses the token counts reported by the provider; some relays report wrong numbers (for example, subtracting cached input from the input), and you can switch to an on-device estimate based on text length so automatic compaction still triggers.
 
-- [Parameter probing](ios开发/Wenxia/Services/ParameterProbeEngine.swift) · [Probing flow](ios开发/Wenxia/Services/ChatStore+Probes.swift) · [Usage ledger and cache hit rate](ios开发/Wenxia/Services/UsageLedger.swift)
+- [Image input table](ios开发/Wenxia/Models/ImageInputCatalog.swift) · [Reasoning field table](ios开发/Wenxia/Models/ReasoningRequestCatalog.swift) · [Web search field table](ios开发/Wenxia/Models/APIProtocolMode.swift) · [Context length tables and name inference](ios开发/Wenxia/Models/APIConfiguration+ContextCatalog.swift) · [Parameter probing](ios开发/Wenxia/Services/ParameterProbeEngine.swift) · [Probing flow](ios开发/Wenxia/Services/ChatStore+Probes.swift) · [Usage ledger and cache hit rate](ios开发/Wenxia/Services/UsageLedger.swift)
 
 ### 9. Storage: recoverable after interruption
 
-Conversations are stored in the app's own SQLite wrapper. While an answer is being written, new text is saved as a draft; if the system kills the app or it crashes, the next launch checks the database first and recovers unfinished answers from drafts and snapshots. Before saving new text the app checks the conversation's version and skips re-reading the whole conversation if it hasn't changed; unchanged messages and tool records reuse their previous encoding, so long conversations still save quickly.
+Conversations are stored in the app's own SQLite wrapper. While an answer is being written, new text is saved as a draft; if the system kills the app or it crashes, the next launch recovers unfinished answers from drafts and snapshots. The app doesn't check the whole database at launch; if it reads a damaged message, it isolates that message, puts a notice in its place and opens everything else as usual. Before saving new text the app checks the conversation's version and skips re-reading the whole conversation if it hasn't changed; unchanged messages and tool records reuse their previous encoding, so long conversations still save quickly.
 
 Laid-out display results are cached in a separate directory, apart from the database. Writes replace whole entries atomically, so an interrupted write never leaves a half-readable file.
 
-- [Database](ios开发/Wenxia/Services/ConversationDatabase.swift) · [Launch checks and recovery](ios开发/Wenxia/Services/ConversationDatabase+Recovery.swift) · [Display result cache](ios开发/Wenxia/Services/PresentationArchiveStore.swift)
+- [Database](ios开发/Wenxia/Services/ConversationDatabase.swift) · [Recovery at launch](ios开发/Wenxia/Services/ConversationDatabase+Recovery.swift) · [Display result cache](ios开发/Wenxia/Services/PresentationArchiveStore.swift)
 
 ### Repository layout
 

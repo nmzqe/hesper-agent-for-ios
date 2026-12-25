@@ -21,6 +21,7 @@
   <a href="https://apps.apple.com/cn/app/id6830583336">App Store（中国大陆）</a> ·
   <a href="../../releases">下载源码</a> ·
   <a href="#功能介绍">功能介绍</a> ·
+  <a href="文档/功能详解.md">功能详解</a> ·
   <a href="#技术细节解析">技术细节解析</a> ·
   <a href="README.en.md">English</a>
 </p>
@@ -37,6 +38,8 @@ App 不经过开发者的服务器：消息只发送给用户自己设置的模�
 
 App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并发布，**只在中国大陆 App Store 上架**。它已通过苹果审核并完成 App 备案，可以在 App Store 下载。
 
+> 很抱歉，因为测试的疏忽，我没有及时发现 2.0 在 iOS 17、18 上一打开就闪退的致命问题，用 2.0 源码自己编译的也一样。对此，我作为开发者表示深深的歉意。2.1 已经修复，上架后更新就能正常打开。
+
 - 基础对话、长期记忆、图片生成免费；Agent 模式为一次性内购。
 - 需要自备 API Key，模型调用费用由所选服务商收取。
 - 开源版放出的是已经稳定的版本，目前到 2.0（2）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
@@ -47,7 +50,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 - 支持 10 种请求格式：Responses、Chat Completions、Messages、GenerateContent 等文本接口，以及多种图片生成接口。
 - 可接入官方接口、中转服务、自建服务和局域网内的本地模型。
-- **能力探测**：选好模型后，App 发几个很小的测试请求，看它能不能看图、能不能深度思考、能不能联网搜索、支持哪些参数。参数、图片、联网各有「自动探测 / 手动指定 / 不传入」三种选法。探测结果拿不准时显示「未知」，不当成支持。
+- **能力探测**：选好模型后，App 先查自带的表，定不下来的再发几个很小的测试请求，看它能不能看图、能不能深度思考、能不能联网搜索、支持哪些参数。参数、图片、联网各有「自动探测 / 手动指定 / 不传入」三种选法。探测结果拿不准时显示「未知」，不当成支持。
 - 配置模型时可以先「测试模型」，失败会显示 HTTP 状态码和服务商返回的原文；没填完的配置会留成草稿。
 - 思考强度设置简单，支持更多档位。
 - 多个对话可以同时生成。
@@ -69,7 +72,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 - **SSH** 可以在你配置的服务器上执行命令。密码和私钥保存在系统钥匙串。高危命令有独立的权限开关，开启完全权限后仍按该开关处理。
 
-- **绘图与文件转换**新增 Three.js、D3、Matter.js 和二维码生成支持。AI 还可以在设备上将 PDF 转成 Word 文档。
+- **绘图与文件转换**支持 Three.js、D3、Matter.js 和二维码生成。AI 还可以在设备上将 PDF 转成 Word 文档。
 
 - **代码执行**：模型编写的 JavaScript 在隔离、断网的沙箱中运行，内置 math.js、simple-statistics 等 15 个库，用于精确计算和数据分析；超时会自动停下。
 
@@ -93,7 +96,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
   <img src="文档/截图/store-05.png" width="260" alt="创建提醒和闹钟">
 
-- **搜旧对话**：在本机搜你以前的其他对话，模型只拿到标题、日期和命中的一小段，要看前后文再读几条。
+- **搜旧对话**：在本机搜你以前的其他对话，以前的工具记录也能搜到。模型先只拿到标题、日期和命中的一小段，要看前后文再读几条。
 
   <img src="文档/截图/search-history.png" width="260" alt="跨对话搜索">
 
@@ -109,12 +112,12 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 - 回答可以打开「选择文本」页，跨段自由选择后复制、查询或翻译。
 - 拍照使用系统相机，拍完可以裁剪和标注。
 - Markdown、LaTeX 公式、代码高亮和表格在流式输出过程中实时排版。
-- 回答还在写时屏幕不自动锁定，60 秒不碰会盖一层黑屏省电；切到后台时，可以选在每做完一步、整个回答写完时发通知。
+- 回答还在写时屏幕不自动锁定，60 秒不碰会盖一层黑屏省电；切到后台时，可以选在每做完一步、整个回答写完时发通知；App Store 版在后台只能再写约 30 秒，到点会中断，已写的会留着，回来可以重试。
 - App 被意外关掉时，没存完的回答下次打开会尽量找回。
 
 ### 安全与隐私
 
-- 工具权限可以按类别设置为「询问」或「始终允许」；设为始终允许的工具，第一次使用时仍会确认。打开「完全权限」后，大部分工具不再逐项询问，但仍有几类需要确认，登录、密码和付款始终由用户本人完成。
+- 工具权限可以按类别设置为「询问」或「始终允许」；代码执行和搜旧对话默认就是「始终允许」，第一次用时会先问一次；其他默认「询问」。打开「完全权限」后，大部分工具不再逐项询问，但仍有几类需要确认，登录、密码和付款始终由用户本人完成。
 
   <img src="文档/截图/tool-permissions.png" width="260" alt="工具权限">
 
@@ -135,14 +138,14 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 | --- | --- | --- |
 | 界面 | SwiftUI 为主；长文、表格、代码块用 UIKit + TextKit 2 按块绘制，只留屏幕附近的绘制结果 | [`Views/`](ios开发/Wenxia/Views/) |
 | 网络与流式 | 自己按字节切 SSE 事件，正文、思考、工具调用分开攒 | [`HTTPTransport.swift`](ios开发/Wenxia/Services/HTTPTransport.swift) |
-| Markdown | swift-markdown（cmark-gfm）解析；块闭合了才转富文本，没写完的尾巴先按纯文本显示 | [`MessageBubble.swift`](ios开发/Wenxia/Views/MessageBubble.swift) |
+| Markdown | swift-markdown（cmark-gfm）解析；写完的块转成富文本后一直复用；列表、表格、代码块边写边排，没写完的段落和公式先按纯文本显示 | [`MessageBubble.swift`](ios开发/Wenxia/Views/MessageBubble.swift) |
 | 公式 | 自写 `FormulaEngine`：一次词法扫描 → 语法树 → 排版 → Core Text 绘制 | [`FormulaEngine/`](ios开发/FormulaEngine/) |
 | Agent 循环 | 工具定义、意图说明、权限检查、执行、结果回传；浏览器、文件、SSH 等工具按需加载 | [`ToolCalling.swift`](ios开发/Wenxia/Services/ToolCalling.swift) |
 | 上下文 | 精简版发给模型，全量档案留本机；长输出按编号取回；回答中途也能压缩 | [`ModelContext.swift`](ios开发/Wenxia/Services/ModelContext.swift) · [`CompactionEngine.swift`](ios开发/Wenxia/Services/CompactionEngine.swift) |
 | 代码沙箱 | WKWebView 独立进程；内容规则拦掉全部网络，再加一层 CSP；数据不落盘，超时就销毁 | [`JavaScriptSandbox.swift`](ios开发/Wenxia/Services/JavaScriptSandbox.swift) |
 | 动画转视频 | 换掉页面时钟逐帧定格截图，交给 AVAssetWriter 编 H.264，不用第三方库 | [`WidgetVideo.swift`](ios开发/Wenxia/Services/WidgetVideo.swift) |
 | 浏览器 | 系统 WebKit；地址分类、互联网和局域网两个数据仓、敏感步骤交还用户 | [`WebBrowserTool.swift`](ios开发/Wenxia/Services/WebBrowserTool.swift) · [`WebBrowserPolicy.swift`](ios开发/Wenxia/Services/WebBrowserPolicy.swift) |
-| 能力探测 | 用很小的请求试出模型支持什么，拿不准按「未知」处理 | [`ParameterProbeEngine.swift`](ios开发/Wenxia/Services/ParameterProbeEngine.swift) |
+| 能力探测 | 先查内置表，定不下来的用很小的请求去试，拿不准按「未知」处理 | [`ParameterProbeEngine.swift`](ios开发/Wenxia/Services/ParameterProbeEngine.swift) |
 | 存储 | 自己封装的 SQLite；出字时存草稿，启动时找回没存完的回答；API Key 在钥匙串 | [`ConversationDatabase.swift`](ios开发/Wenxia/Services/ConversationDatabase.swift) · [`KeychainStore.swift`](ios开发/Wenxia/Services/KeychainStore.swift) |
 | 系统能力 | EventKit 提醒事项、AlarmKit 闹钟、系统相机、WebKit | [`RemindersTool.swift`](ios开发/Wenxia/Services/RemindersTool.swift) · [`AlarmsTool.swift`](ios开发/Wenxia/Services/AlarmsTool.swift) |
 | 测试 | 模拟器里跑的回归测试，覆盖流式显示、交互、富文本排版 | [`tests/`](ios开发/tests/) |
@@ -151,7 +154,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 模型的回答是一点点到的。一次网络回调可能只到半个汉字，也可能一次塞进好几条 SSE 事件。`HTTPTransport` 先按字节攒到完整的一行，再按 UTF-8 解码，把同一事件的多行 `data:` 拼起来交给协议层。正文和思考分开攒；工具调用到了，先把前面没交出去的文字交掉。
 
-出字是另一条时间线：按最近的输入速度和屏幕上还积压多少字，决定每次放出多少。第一段尽快出现，突然来一大段时平滑追上。Markdown 不会每来一个字就把全文重新解析：没写完的尾巴先当纯文本显示，等列表、代码块、公式、表格的边界确定了，再把这一块交给富文本排版，排好的块一直复用。
+出字是另一条时间线：按最近的输入速度和屏幕上还积压多少字，决定每次放出多少。第一段尽快出现，突然来一大段时平滑追上。Markdown 不会每来一个字就把全文重新解析：没写完的段落、公式、引用先当纯文本显示，等边界确定了再交给富文本排版。列表、表格、代码块一开头就按富文本边写边排，表格写完一行收一行。排好的块一直复用。
 
 滚动也不跟着网络跳。你一碰屏幕或列表还在惯性滑动，App 就不再写自动滚动的位置，但新行的高度照常提交：阅读位置归你的手指，回答照样往下长。
 
@@ -164,7 +167,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 **意图是工具参数的一部分。** 除了读取技能的几个工具，每个工具的参数里都有必填的 `user_message`：一句给用户看的说明。系统提示里写明了它的规矩：要具体，不能只写「正在调用工具」；上一次失败了要说清原因和改法；不能带 JSON、报错堆栈、密钥、密码。这句话不放在参数列表里给你看，而是作为回答的一行逐字显示；连续的网页操作按调用编号把「说明 + 状态」配成一步，合成一行滚动显示。
 
-**工具按需加载。** 每次请求只带常用的几个工具，比如运行代码、问你，开了记忆时还有记忆工具。浏览器、对话文件、提醒和闹钟、查询历史记录和 SSH 等工具，平时只露出一个「读取技能」的入口（`load_browser_skill` 等）。模型调用它以后，App 才把这一套工具和使用规则加进后面的请求。工具说明少了，上下文省下来，模型也不容易选错工具。
+**工具按需加载。** 每次请求只带常用的几个工具，比如运行代码、问你，开了记忆时还有记忆工具。浏览器、对话文件、提醒和闹钟、查询历史记录、SSH 和子代理等工具，平时只露出一个「读取技能」的入口（`load_browser_skill` 等）。模型调用它以后，App 才把这一套工具和使用规则加进后面的请求。工具说明少了，上下文省下来，模型也不容易选错工具。
 
 **执行前过权限。** 每次调用先查这一类工具是「询问」还是「始终允许」，再看是不是「完全权限」也要问的那几类。要问的就出询问卡，你选允许一次、这个对话始终允许、所有对话始终允许、不允许，或者写一句别的要求，App 再执行或把你的意思告诉模型。
 
@@ -174,7 +177,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 Agent 模式下发进对话的文件会放进这个对话自己的文件夹。模型可以列出文件，用 `read_file`、`write_file` 或 `process_files` 处理。别的对话的文件默认看不到，要在设置里单独打开。浏览器下载、上传也只在当前对话的文件夹里。
 
-`process_files` 不会把文件路径直接交给 JavaScript。Swift 先按 `read_files` 准备好输入，按 `write_files` 检查能写出哪些名字、能不能覆盖，脚本只能通过 `wx.files` 读写。脚本想写一个没声明过的文件，整次执行失败，前面写好的也不落盘。成功后才写回；Office 文件还会检查压缩包和 XML 是否完整。覆盖已有文件要明说，旧版本进回收站，7 天内能找回。
+`process_files` 不会把文件路径直接交给 JavaScript。Swift 先按 `read_files` 准备好输入，按 `write_files` 检查能写出哪些名字、能不能覆盖，脚本只能通过 `wx.files` 读写。脚本想写一个没声明过的文件，整次执行失败，前面写好的也不落盘；事先不知道会写出哪些文件时，可以声明成 `*`，这时同名的旧文件不会被覆盖。成功后才写回；Office 文件还会检查压缩包和 XML 是否完整。覆盖已有文件要明说，旧版本进回收站，7 天内能找回。
 
 ```js
 // write_files 里只声明了 "先写的.txt"
@@ -222,8 +225,8 @@ wx.files.write("没声明.txt", "2") // 整次失败，上一行写的也不会�
 
 ### 6. 浏览器：搜索、网页、接手分三层，安全规则按字面查
 
-- **搜索引擎跟着设置走。** 设置里能选必应、百度、谷歌、搜狗、360 搜索或 DuckDuckGo。模型调用 `open_web_page(search:)` 只给关键词，App 按你选的引擎打开结果页；结果不合适，也可以换一个搜索网址交叉核对。
-- **网页跑在系统 WebKit 里。** `WKWebView` 加载真实网页，交给模型的是标题、正文和带编号的可操作元素。可以同时开几个网页（每个有编号 `p1`、`p2`），全 App 最多 6 个，超了先关最久没用的，10 分钟没用的自动拆掉。
+- **默认搜索引擎由你选，模型也能换。** 设置里可以把必应、百度、谷歌、搜狗、360 搜索或 DuckDuckGo 设成默认，没改过就是必应。模型用 `open_web_page(search:)` 时只给关键词，App 用默认的那家打开结果页；结果不合适，模型可以换关键词，也可以自己打开别家的搜索网址，不限于这几家。
+- **网页跑在系统 WebKit 里。** `WKWebView` 加载真实网页，交给模型的是标题、正文和带编号的可操作元素。可以同时开几个网页（每个有编号 `p1`、`p2`），一个对话最多 6 个，全 App 最多 10 个，超了先关最久没用的，10 分钟没用的自动拆掉。
 - **你随时能接手。** 遇到密码、验证码、付款或需要你判断的地方，Agent 停下来把网页交给你。你点「好了，交还」后，App 重新读一遍你最后看到的页面，旧的元素编号和没做完的操作全部作废，模型按新页面决定下一步。
 
 安全规则都按网址字面查，每次导航（点链接、跳转、iframe）都查，加载完再核对一次最终网址：
@@ -231,7 +234,7 @@ wx.files.write("没声明.txt", "2") // 整次失败，上一行写的也不会�
 - 只开 `http` 和 `https`。网址里带账号密码、或带着像密钥、口令的参数（`token`、`password` 这类）的不开，免得把对话里的秘密带出去。
 - 地址分三类：普通域名照开；纯数字地址和 `.local`、`.home.arpa` 这类本地名字，每个对话第一次开都要问你；云服务的元数据地址、链路本地地址、写法不标准的 IP 一律不开。
 - 互联网网页和局域网网页各用一份数据仓，cookie 和存储互相看不到。互联网网页想跳进局域网，当场问你。
-- 登录状态只在 App 自己的数据仓里，模型拿不到 cookie。购买和下单会触发确认。提交、发送或删除前由模型检查，有疑问时再询问你。
+- 登录状态只在 App 自己的数据仓里，模型拿不到 cookie。在登录过的网站上购买、下单，默认先问你；付款始终由你自己来。提交、发送或删除前由模型检查，有疑问时再询问你。
 - 网页按钮或链接触发的下载会先暂存。Agent 按网页下载权限将文件保存到当前对话的文件夹。
 
 已知限制：域名不先解析成 IP 再查（开着代理时会把所有域名解析成假地址，一查全拦），所以偷偷指向局域网的域名拦不住，靠询问和「密码只能你自己输」兜底。
@@ -244,21 +247,27 @@ wx.files.write("没声明.txt", "2") // 整次失败，上一行写的也不会�
 
 - [解析](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaParser.swift) · [排版](ios开发/FormulaEngine/Sources/WenxiaFormula/FormulaLayout.swift) · [设计说明](ios开发/FormulaEngine/公式解析.md)
 
-### 8. 模型能力不看名字，靠试
+### 8. 模型能力：先查表，再猜，剩下的试
 
-同一个模型名，换个服务商、网址或请求格式，支持的东西可能就不一样；中转站还可能不转发某些参数。所以 App 不按模型名猜，而是对「配置 + 请求格式 + 模型」这一组实际发很小的请求去试：内容尽量短，思考等级调到最低，能关思考就关掉再试。
+同一个模型名，换个服务商、网址或请求格式，支持的东西可能就不一样；中转站还可能不转发某些参数。所以 App 三样一起用：
+
+- **查表**：App 自带几张手动维护的表。上下文和输出长度按模型名查；能不能看图、思考和联网用什么写法，要接口地址和请求格式都对得上才算，换了地址就不套用。能不能看图，表里有明确结论的直接用，不发请求去试。
+- **猜**：上下文长度表里没有，就看名字：名字里写没写长度，是不是已知系列的下一代，属于哪个系列；都看不出来按 200,000 算。思考和联网，名字只用来排先试哪种写法，不能证明支持。
+- **试**：还定不下来的，对「配置 + 请求格式 + 模型」这一组实际发很小的请求去试：内容尽量短，思考等级调到最低，能关思考就关掉再试。
+
+服务商在模型列表或报错里给了真实的上下文长度，就以它为准；正式聊天时明确拒绝了某个参数，App 会记下来，以后不再发。你自己手动填的长度最优先。
 
 有的中转站参数没生效也回「成功」，这种结果 App 认不出来，就显示「未知」或「不确定是否支持」，不当成支持。用量也一样：默认用服务商报回来的 Token 数；有的中转站报的数不对（比如把命中缓存的部分从输入里减掉了），可以改成本机按字数估算，免得自动压缩一直不触发。
 
-- [参数探测](ios开发/Wenxia/Services/ParameterProbeEngine.swift) · [探测流程](ios开发/Wenxia/Services/ChatStore+Probes.swift) · [用量账本和缓存命中率](ios开发/Wenxia/Services/UsageLedger.swift)
+- [看图的表](ios开发/Wenxia/Models/ImageInputCatalog.swift) · [思考写法的表](ios开发/Wenxia/Models/ReasoningRequestCatalog.swift) · [联网写法的表](ios开发/Wenxia/Models/APIProtocolMode.swift) · [上下文长度的表和按名字推断](ios开发/Wenxia/Models/APIConfiguration+ContextCatalog.swift) · [参数探测](ios开发/Wenxia/Services/ParameterProbeEngine.swift) · [探测流程](ios开发/Wenxia/Services/ChatStore+Probes.swift) · [用量账本和缓存命中率](ios开发/Wenxia/Services/UsageLedger.swift)
 
 ### 9. 存储：被打断也能找回
 
-对话存在自己封装的 SQLite 里。回答在写的时候，新出来的字会存成草稿；App 被系统关掉或闪退，下次启动先检查数据库，从草稿和快照里把没存完的回答找回来。存新字之前会核对对话的版本，版本没变就不重读整个对话；没改过的消息和工具记录沿用上次的编码结果，长对话保存起来也不慢。
+对话存在自己封装的 SQLite 里。回答在写的时候，新出来的字会存成草稿；App 被系统关掉或闪退，下次启动时从草稿和快照里把没存完的回答找回来。启动时不会把整个数据库检查一遍，读到坏掉的消息就单独隔离，在原来的位置放一张提示，别的照常打开。存新字之前会核对对话的版本，版本没变就不重读整个对话；没改过的消息和工具记录沿用上次的编码结果，长对话保存起来也不慢。
 
 排好版的显示结果另外缓存在单独的目录里，跟数据库分开；写入是整份替换，写到一半被打断也不会留下读一半的文件。
 
-- [数据库](ios开发/Wenxia/Services/ConversationDatabase.swift) · [启动检查与恢复](ios开发/Wenxia/Services/ConversationDatabase+Recovery.swift) · [显示结果缓存](ios开发/Wenxia/Services/PresentationArchiveStore.swift)
+- [数据库](ios开发/Wenxia/Services/ConversationDatabase.swift) · [启动时的恢复](ios开发/Wenxia/Services/ConversationDatabase+Recovery.swift) · [显示结果缓存](ios开发/Wenxia/Services/PresentationArchiveStore.swift)
 
 ### 目录说明
 
