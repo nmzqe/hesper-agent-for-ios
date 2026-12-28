@@ -1,0 +1,432 @@
+# Hesper iOS（开发版）
+
+> **本目录入口**：交付状态与近期批次索引看根 README.md；SSE／呈现／滚动的当前技术约定看 [流式显示技术约定.md](../文档/流式显示技术约定.md#当前技术约定)。
+这是 Hesper（曾用名开发测试、问匣）的 iOS 开发版客户端，使用 SwiftUI 开发。功能设计和协议行为是安卓版本对齐的主要参考。当前工程 Bundle ID 是 `local.wenxia.app`，Xcode 安装显示名和 App 内主标题都是“开发测试”。
+
+当前图片历史策略（2026-11-02 第 154 条起）：所有图（用户发的、回答里的、工具拿到的）都有 `img_` 短编号，跟对话存、不归零；消息末尾带"[附图编号（按顺序）：…]"，工具结果带 `image_ref`。没被压缩的消息里的图，请求格式/模型确认支持图片时一直带真实图片；压缩掉的列在 `[压缩前的图片]`（编号和来源），模型用 `view_earlier_image` 按编号取。`[历史图片]`、`read_image`、图片轻量摘要已删。在那之前的图片历史策略（2026-10-24 第 76 条起；10-31 核对）：没被压缩的消息里的图，当前请求格式/模型确认支持图片时一直带真实图片；压缩掉的普通图片和 PDF 派生图不在上下文里，列在 `[压缩前的图片]`，模型用 `view_earlier_image` 按序号取（2026-08-30～10-23 是“最近 3 个已完成轮次”的窗口）；不向模型发送 `[历史图片]`、`image_ref` 或轻量图片摘要，也不开放 `read_image`。原图、PDF 原文件、派生图和 `img_###` 本地账本仍保留，仅供本地显示与恢复；当前轮新上传图片不受影响。
+
+当前 PDF 输入策略（2026-08-31）：所有对话请求格式统一在本地把 PDF 转成逐页 Markdown 和独立真实图片块，原 PDF 字节不外发。模型输入按“本页 Markdown → 本页图片”逐页排列；支持图片的协议发送真实图片块，不支持图片时发送扁平 Markdown 和视觉省略说明。图片不写成本地 Markdown 路径，也不把 Base64 放进 Markdown。当前只保证页级顺序，不包含页内坐标级交错、OCR、复杂表格结构化或完整 PDF 版式恢复；非 PDF 文档保持原有编解码和文字 fallback。
+
+## 本地运行
+
+用 Xcode 打开 workspace：
+
+```text
+ios开发/Hesper.xcworkspace
+```
+
+也可以直接打开工程：
+
+```text
+ios开发/Wenxia.xcodeproj
+```
+
+两者是同一个 `Wenxia` scheme，工程文件在：
+
+```text
+ios开发/Wenxia.xcodeproj
+```
+
+打开 Xcode 后，选择可用的 iOS Simulator，点击运行 `Wenxia` scheme。
+
+## 技术栈
+
+| 项目 | 说明 |
+| --- | --- |
+| UI | SwiftUI |
+| 语言 | Swift 6.0 |
+| 最低系统 | iOS 17.0 |
+| 工具 | Xcode 27.0 正式版（2026-10-01 起；Beta 版已移除） |
+| Scheme | `Wenxia` |
+| Bundle ID | `local.wenxia.app` |
+| 安装显示名 | `Hesper`；发布版见 `scripts/make-release.py`（默认临时 `Hesper 发布`、`local.wenxia.release`；11-04 起加参数生成正式的 `Hesper`、`com.example.hesper`） |
+| API Key 存储 | iOS Keychain |
+
+## 文件结构
+
+```text
+ios开发/
+├── README.md
+├── Hesper.xcworkspace              ← 正确的 Xcode 打开入口
+├── Wenxia.xcodeproj              ← Xcode 工程文件，不能删除
+├── scripts/
+│   ├── run-ios-sim.sh            ← 构建、安装并启动模拟器 app 的脚本
+│   ├── install-ios-device.sh     ← 构建、安装并尝试启动真机 app 的脚本
+│   ├── prepare-streaming-regressions.mjs   ← 生成隔离回归工程（把 tests/*.swift 追加进生产源码）
+│   ├── prepare-presentation-regressions.mjs
+│   ├── run-streaming-regressions.mjs       ← 在模拟器里跑指定套件并取回 JSON
+│   └── inspect-conversations.py  ← 本地只读对话原文工具
+├── tests/                     ← 回归与探针源码（非 XCTest）
+│   └── results/    ← 跑完测试后生成，不在仓库里
+├── FormulaEngine/             ← 自有公式引擎及其验证夹具
+└── Wenxia/
+    ├── WenxiaApp.swift           ← App 入口
+    ├── Models/                   ← 协议、设置、消息、会话模型
+    ├── Services/                 ← 网络、存储、Keychain、请求路由
+    ├── Views/                    ← 聊天、会话列表、设置等界面
+    │   ├── ChatView.swift
+    │   ├── ChatScrollSupport.swift ← 聊天滚动指标、跟随控制和 UIKit 观察器
+    │   ├── ChatPickerSheets.swift ← 收藏夹、模型选择 Sheet 和模型选择按钮
+    │   ├── ChatEmptyStateViews.swift ← 空会话（小点阵 + 模型名）和损坏会话提示视图
+    │   ├── ChatInputAccessoryViews.swift ← 输入栏"+"菜单、Agent 模式说明页、询问卡 / 问题卡、附件条和消息编辑 Sheet
+    │   ├── ChatProbeStatusViews.swift ← 参数探测状态展示
+    │   ├── ConversationQuickSettingsSheet.swift ← 对话快捷设置 Sheet
+    │   ├── MessageBubble.swift ← 气泡主体与中文富文本、流式播放、TextKit、CJK、LaTeX
+    │   ├── MessageBubbleChrome.swift ← 工具时间线、工具行 / 浏览器行、小点阵（`DotMatrixSpinner`）、恢复卡、附件和生成图片等非富文本壳层
+    │   ├── RichMarkdownRenderer.swift ← reasoning 与 answer 共用的 Markdown/LaTeX 解析模型
+    │   ├── SettingsView.swift    ← 设置入口；正在按职责逐批拆分
+    │   └── Settings/
+    │       ├── SettingsComponents.swift  ← 设置页与对话设置共用展示组件与按钮样式
+    │       ├── RequestFormatViews.swift  ← 请求格式选择页和卡片
+    │       ├── ContextWindowLimitControl.swift ← 上下文上限和自动压缩阈值控件
+    │       ├── MemoryManagementViews.swift ← 持久化记忆管理页、列表行和编辑页
+    │       ├── GeneralSettingsPage.swift ← 主题、字号、显示和通用设置页
+    │       ├── ProviderListAndCreation.swift ← 供应商列表和空白配置创建页
+    │       ├── ProviderDetailPage.swift      ← 供应商详情、上下文选择和模型选择 Sheet
+    │       └── ModelListContent.swift        ← 默认模型页、模型列表和模型行
+    └── Assets.xcassets/          ← App 图标和颜色资源
+```
+
+当前拆分状态（2026-10-31 按 `wc -l` 实测，含空行和注释）：`SettingsView.swift` 272 行；`ChatView.swift` 1,972 行，快捷设置文件 `ConversationQuickSettingsSheet.swift` 1,020 行；`ConversationDatabase.swift` 4,496 行；`ChatStore.swift` 11,428 行，另拆出的 `ContextWindowFeedbackParser.swift` 281 行；`MessageBubble.swift` 16,013 行，另拆出的非富文本 `MessageBubbleChrome.swift` 2,324 行；`Wenxia/` 下全部生产 Swift 106 个文件、103,406 行。这些文件在拆分之后一直在增长，数字以现测为准。
+
+
+`MessageBubbleChrome.swift` 只保存工具时间线、恢复卡、错误详情、附件、头像、生成图片等非富文本壳层。中文富文本、reasoning、流式播放、Markdown 缓存、TextKit、CJK 和 LaTeX 核心仍原样留在主文件；当前生产解析器的 10 组中文样例已通过。这部分改动风险较高，后续拆分每次只搬一小块，搬完核对并跑相关测试。
+
+主要服务文件：
+
+```text
+Services/
+├── HTTPTransport.swift
+├── OpenAIClient.swift
+├── ResponsesAPIClient.swift
+├── ChatCompletionsAPIClient.swift
+├── AnthropicAPIClient.swift
+├── GeminiAPIClient.swift
+├── DashScopeAPIClient.swift
+├── ImageGenerationAPIClient.swift
+├── DashScopeImageAPIClient.swift
+├── ParameterErrorParser.swift
+├── ContextWindowFeedbackParser.swift
+├── ParameterProbeEngine.swift
+├── ChatStore.swift
+├── ChatStore+SessionSignature.swift
+├── ChatStore+ModelDiscovery.swift
+├── CompactionEngine.swift
+├── MemoryStore.swift
+├── ModelContext.swift
+├── ToolCalling.swift
+├── KeychainStore.swift
+├── PersistenceStore.swift
+├── ConversationDatabase.swift
+├── ConversationDatabase+SQLite.swift
+├── ConversationDatabase+Memory.swift
+├── ConversationDatabase+Sessions.swift
+├── ConversationDatabase+Generations.swift
+├── ConversationDatabase+GenerationState.swift
+├── ConversationDatabase+Tools.swift
+└── ProviderSettingsFileRepository.swift
+```
+
+主要能力表与参数模型：
+
+```text
+Models/
+├── APIProtocolMode.swift              ← 请求格式和服务端联网字段表
+├── ProviderCapabilityCatalog.swift    ← 精确 URL、请求格式和模型匹配的公共规则
+├── ImageInputCatalog.swift            ← 图片输入能力与图片请求编码策略表
+├── ReasoningRequestCatalog.swift      ← 思考字段策略、可用选项和请求值映射表
+├── ModelParameter.swift               ← 普通参数、推理选项及协议适用性
+└── ModelParameterSupport.swift        ← 参数、图片、思考和联网探测缓存
+```
+
+请求路由大致为：
+
+```text
+ChatStore
+  -> 图片 / 思考 / 联网能力解析
+  -> ResolvedParameterPlan
+  -> OpenAIClient
+    -> ResponsesAPIClient
+    -> ChatCompletionsAPIClient
+    -> AnthropicAPIClient
+    -> GeminiAPIClient
+    -> DashScopeAPIClient
+    -> ImageGenerationAPIClient
+    -> DashScopeImageAPIClient
+      -> HTTPTransport
+```
+
+图片和思考不是只按模型名判断。运行时使用：
+
+```text
+规范化后的精确 Base URL
++ APIProtocolMode
++ 模型名称或受控模型前缀
+```
+
+同一模型在 Chat Completions、Responses、Anthropic、Gemini 或 DashScope 格式下会读取不同策略。未命中内置表时才主动探测，探测成功后把实际字段策略保存到当前精确组合的缓存中。
+
+## 工具位置
+
+| 用途 | 位置 |
+| --- | --- |
+| Xcode | `/Applications/Xcode.app`（Xcode 27.0 正式版，2026-10-01 起唯一使用） |
+| 命令行构建 | `DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" xcodebuild` |
+| iOS 子项目入口 | `ios开发/Wenxia.xcodeproj` |
+| iOS 辅助脚本 | `<项目根目录>/ios开发/scripts/run-ios-sim.sh` |
+| iOS 真机安装脚本 | `<项目根目录>/ios开发/scripts/install-ios-device.sh` |
+
+iOS 工程不依赖安卓工具链，两边互不影响。
+
+## 打开和运行
+
+Xcode 打开入口：
+
+```text
+ios开发/Hesper.xcworkspace
+```
+
+
+在 Xcode 中选择任意可用的 iOS Simulator 或真机，然后运行 `Wenxia` scheme。真机运行需要在 Xcode 的 `Signing & Capabilities` 中选择 Apple 开发团队。
+
+装到哪台真机由 `scripts/install-ios-device.sh` 开头的 `DEVICE_NAME`、`XCODE_DEVICE_ID`、`COREDEVICE_ID` 决定，换成自己的设备：
+
+```text
+DEVICE_NAME=… XCODE_DEVICE_ID=… COREDEVICE_ID=…
+```
+
+命令行构建、安装并尝试启动到这台真机：
+
+```bash
+cd "<项目根目录>/ios开发"
+DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" ./scripts/install-ios-device.sh
+```
+
+如果手机锁屏，安装仍会成功，但远程启动会被 iOS 拒绝；解锁后在手机桌面点 `Hesper` 即可。
+
+如果手机提示开发版 app 不可用、无法验证，或点开没有反应，优先检查开发签名描述文件是否过期。`scripts/install-ios-device.sh` 已带 `-allowProvisioningUpdates`，会在有可用 Apple 开发账号登录 Xcode 的情况下尝试自动刷新 `local.wenxia.app` 的开发描述文件；仍失败时，打开 Xcode 的 `Signing & Capabilities`，确认 Development Team 后重新运行。
+
+命令行验证构建：
+
+```bash
+cd "<项目根目录>/ios开发"
+DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" \
+  xcodebuild -workspace "Hesper.xcworkspace" -scheme Wenxia -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" build
+```
+
+## 呈现性能诊断
+
+开发版在「设置 → 诊断开关」按组开启性能探针，选择保存在本机并跨重启保留。默认全关；性能时间线组供 Instruments 的 Points of Interest/OSLog 查看 `Presentation` 类别。其余类别、启动覆盖、关闭成本和记录去向统一见 [技术约定 §7](../文档/流式显示技术约定.md#7-源码与验证入口)。Release 不提供此入口。
+
+真机 `.ips` 由 iOS 独立生成，不受这些开关控制。读取时核对同一进程、实际事件时间和二进制身份，不把系统卡顿报告与 App 分段计时混为一项。
+
+> [2026-09-25 复核：真机 `.ips` 里出现的"HangTracer"是**系统私有框架**，不是本项目集成的工具——仓库内无同名文件或类型，只在真机报告的镜像表里出现（`com.apple.HangTracer 1.0 (385)`），活动源码唯一命中是 `Views/MessageBubble.swift:3010`、`:3130` 两处注释；因此它**没有开关可关**，`Report threshold` 也只是报告字段（0918 起 13 份 0.25s、0909–0917 共 14 份 0.5s，我方无常量、无读点）。逐帧/连续掉帧仍只能用 App 内探针（`tests/MarkdownLayoutCadenceProbe.swift:76` `FrameSampler`、`tests/FrameLagProbe.swift:1-16`，test-only 不进包）或本段的 signpost 通道，`.ips` 抓不到。]
+
+### 隔离回归与探针
+
+回归不是 XCTest，而是把 `tests/*.swift` 追加进生产源码后编译出一个隔离 app，在模拟器里跑完把 JSON 写到 app 容器再取回：
+
+```bash
+cd <项目根目录>/ios开发
+node scripts/prepare-streaming-regressions.mjs tmp/regression-<日期-主题>
+cd tmp/regression-<日期-主题> && xcodebuild -project Wenxia.xcodeproj -scheme Wenxia \
+  -configuration Debug -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath dd build && cd ../..
+SIM=<模拟器 UDID>; xcrun simctl boot "$SIM"
+xcrun simctl install "$SIM" tmp/regression-<日期-主题>/dd/Build/Products/Debug-iphonesimulator/Wenxia.app
+node scripts/run-streaming-regressions.mjs "$SIM" tmp/regression-<日期-主题>/results interaction
+xcrun simctl shutdown "$SIM"
+```
+
+套件名见 `scripts/run-streaming-regressions.mjs` 顶部的 `suites`（`interaction`、`presentation`、`richtext`、`frame-lag`、`appearance-fade` 等）。四个必须记住的坑：**一次调用只跑一个采样类套件**（同调用里模拟器未 boot 完会抛未捕获异常）；**不要往已 prepare 过的 tmp 目录单文件覆盖**（会冲掉追加进去的测试代码，报 `cannot find '…Regression' in scope`，要改就整目录重新 prepare）；**采样类套件的 JSON 没有 `failed` 字段**，脚本会退出 1 并打印 `undefined`，判定看 `checks[].passed`；**运行前显式 `cd` 到 `ios开发`**，cwd 漂在 tmp 或备份目录是 MODULE_NOT_FOUND 的常见原因。每批实际用过的命令以该批 `tests/results/<日期-主题>/RESULTS.md` 的「复现」段为准。
+
+模拟器只有约 20fps，**帧级指标一律用偏移速度 pt/s，不用单帧步长**，且所有模拟器数字不得外推到真机。
+
+构建、安装并启动模拟器 app：
+
+```bash
+cd "<项目根目录>/ios开发"
+DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" ./scripts/run-ios-sim.sh
+```
+
+脚本默认使用 `iPhone 17 Pro Max`。如需指定模拟器：
+
+```bash
+DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" \
+  DEVICE_NAME="iPhone 16 Pro" ./scripts/run-ios-sim.sh
+```
+
+每次代码修改后应做与风险相称的构建和测试。用上述脚本启动的模拟器，测试完记得关掉。装到真机用 `scripts/install-ios-device.sh`。
+
+## 功能范围
+
+- 多会话聊天；不同会话的主回答可以同时请求，切换或新建会话不会取消原会话的后台生成。停止、流式状态和持久化都按会话区分；同一会话仍只允许一个主回答任务
+- 新会话的正式标题默认留空。第一次正式发送时，正常回答请求和只负责起标题的独立非流式请求同时启动；标题请求只读取首次发送内容。界面始终显示不落盘的“新对话”，不显示生成状态；标题结果即使先返回也只保存为隐藏候选值，必须等第一条正常回答完整成功后才一次性写入正式标题。失败时继续显示“新对话”，手动命名始终优先
+- 多服务商配置
+- 每个服务商配置独立保存 API Key
+- 每个会话直接绑定所选模型所属的服务商；聊天请求不使用其他“全局当前服务商”兜底。删除已绑定的服务商后，该会话保持未配置并停止发送与探测，直到重新选择模型
+- 当前对话可单独设置系统指令、请求格式、上下文方式、流式输出、联网搜索和生成参数
+- 已接入上下文压缩、持久化记忆和工具调用辅助流程
+- 思考设置按模型已确认的能力分成四类：只支持开关时显示“关闭 / 开启”；支持开关和等级时先显示“关闭 / 开启”，开启后再显示“默认 + 已确认等级”；只能思考、不能关闭时显示“自动 / 手动选择”，手动后再显示已确认等级；确认不支持思考时不提供操作，只提示“非思考模型”。控件继续使用原来的生成参数设置行、标题、说明和间距
+- 思考等级菜单只显示最新一次探测或内置精确表明确确认 `supported` 的命名档位；关闭、开启和自动不会混入等级菜单。新探测结果会完整替换旧快照，不把历史支持项继续累加。自定义端点不根据 URL、服务商名称或模型名称推断协议和推理档位，只依据当前请求格式、内置精确端点表与实际探测响应。单纯 HTTP 2xx 只记为 `accepted`；只有选择性拒绝形成有效档位边界、响应回显实际档位，或开关前后出现明确推理内容 / Token 差异时，才提升为 `supported`
+- 内置精确表与主动探测共用同一套思考分类和正式请求逻辑。能力已确认时，设置行状态与实际可选项保持一致；证据不足时显示“未确认”和可点击的小问号。“未确认”不等于“不支持”，也不会放宽等级菜单只使用 `supported` 档位的规则
+- “关闭思考”继续使用独立探测和独立字段策略：按当前请求格式逐一尝试可用的关闭写法，并为每种写法发送同题的开启对照请求。只有确认存在关闭能力时才提供“关闭”；`.none` 只代表关闭，不再算作思考强度，也不会成为图片或联网探测使用的最低思考值。推理等级字段与关闭字段可以不同，正式请求会分别使用各自已确认的策略；“默认开启”使用服务商默认行为，不发送伪造的 `on` 等级字段
+- 切换模型时，如果目标模型已有独立保存的配置，就恢复该模型自己的思考选择；如果目标模型没有独立配置，则清空从上一个模型带来的思考值，避免界面残留旧等级而正式请求又因能力不匹配将其忽略
+- 生成参数探测会在本机保存最近 100 条历史，包含时间、服务商、模型、请求格式、Base URL、探测阶段、HTTP 状态码和服务商错误摘要；对话设置的“生成参数”区域可以查看或清空历史，清空历史不会删除已经确认的模型能力
+- 联网字段与请求格式解耦保存：对话设置提供“检测”“全部检测”“手动选择”，检测结果按服务商配置、Base URL、模型和请求格式持久化；URL、服务商名称和模型名称不会把候选项硬缩减成某一种字段，手动选择只显示实际探测为 `supported` 的格式；从手动切回自动会复用当前精确组合以前的检测结果。Responses 同时覆盖正式、预览和版本化预览工具，Chat Completions 覆盖常见选项、布尔字段和工具结构，Gemini 同时覆盖 `google_search`、`googleSearch` 及新旧 retrieval 写法；联网探测若被缓存的思考字段干扰，会自动去掉思考字段重试
+- 支持 OpenAI Responses 兼容格式
+- 支持 OpenAI Chat Completions 兼容接口
+- 支持 Anthropic Messages 兼容格式
+- 支持 Gemini `generateContent` 兼容格式
+- 支持 DashScope 文本生成和多模态生成两个独立兼容格式；端点由格式固定选择，不自动切换
+- 支持 OpenAI Images 兼容生图接口
+- 支持 Gemini、DashScope 千问和 DashScope 万相图片生成兼容格式
+- 支持流式输出
+- 支持图片和文件附件输入；最近 3 个完成轮次且当前能力允许时保留并发送真实历史图片，超出窗口的普通图片和 PDF 派生视觉直接从模型上下文省略，不生成历史图片引用、`image_ref`、轻量摘要，也不开放 `read_image`。原始附件和本地账本继续保存；DashScope 的 Chat Completions 兼容方式仍按通用能力发送当前/近期真实图片，DashScope 文本生成兼容格式不发送图片
+- 普通文本附件加入输入栏后会在后台严格解析并显示“正在解析…”，完成前不能发送；自动识别覆盖 Unicode、常见中日韩与欧美旧编码，并综合 BOM、严格 UTF-8、系统建议、文字质量、语言和字节结构直接选择最可能的编码。候选接近时不再要求确认，第一候选全文失败会自动尝试下一候选；自动识别失败才阻止发送，不会用替换字符静默生成乱码。全局入口为“系统设置 → 文件编码解析”，点入后可在折叠项中竖向选择标准/广泛/全部/自定义自动范围或指定一种编码；不再提供单附件临时改选。0.5 MiB 以内用全文比较候选，更大文件只抽取首、中、尾合计 0.5 MiB
+- PDF 对所有对话请求格式统一本地解析，不再按协议、供应商或模型区分“原生 PDF”。原 PDF 只留在本地完整消息档案，所有网络编码器都防御性过滤 PDF 字节。PDFKit 提取带页码的文字层；普通嵌入位图按页码和出现顺序提取；扫描页优先保留可解码的整页扫描位图，无法直接提取时再整页渲染；嵌套 Form、soft mask/不支持图片和明显复杂矢量页也使用整页兜底。符合当前规则线启发式的简单“直线 + 文字”表格通常保持文字表示；细长轴对齐规则线（包括常见 `re f`）会按表格线处理，非轴对齐/曲线/复杂填充或描边则使用整页兜底，这不是完整表格识别。只有当前请求格式与模型都已确认可携带普通图片时才发送当前轮或最近 3 个完成轮次的派生图；否则只发文字与“视觉未发送”说明。超出历史窗口的 PDF 派生图和普通图片直接省略，不生成“历史图片”引用、`image_ref` 或轻量摘要；原文件和派生图仍完整保存在本地。
+- 支持联网搜索开关；内置表按“规范化后的精确 Base URL + 请求格式”匹配，同一 Base URL 在 Responses、Chat Completions、Anthropic、Gemini 或 DashScope 格式下可以对应不同字段。未知中转地址不会默认套用 OpenAI 字段；DeepSeek、Kimi 和 MiniMax 官方普通聊天接口当前没有简单内联联网字段，图片生成格式也不启用
+- 支持请求失败后原地重试
+- 模型列表严格跟随配置选择的请求格式：OpenAI 兼容格式读取兼容模型端点，Anthropic、Gemini 和 DashScope 格式使用各自对应的模型端点。DashScope 文本生成兼容格式固定使用 `text-generation`，多模态生成兼容格式固定使用 `multimodal-generation`；模型列表模态字段和图片附件都不能改变端点
+- HTTP 错误在聊天中显示状态码和简短原因；原始服务端响应可通过“查看详情”打开、选择并完整复制
+- 整条消息、代码、公式、工具过程文本和完整报错统一复制到系统剪贴板；保留 Universal Clipboard 跨设备使用，所有复制内容在写入 5 分钟后自动过期
+- 本地聊天档案和 HTTP 错误详情不设置总大小硬限制；模型请求仍按上下文窗口和压缩状态生成轻量上下文
+- 外观：跟随系统 / 浅色 / 深色；另有五套配色（新装默认米黄），设置页"外观与配色"里选（第 62 条，见 `架构.md` §2.1）。原来的"暖白"读成浅色
+- 支持生图参数配置
+- 新增配置只显示“对话 / Chat”和“图片生成 / Image Generation”两个空白用途入口；选择用途后进入详情时只建立内存草稿，不写入设置文件或 Keychain。配置名称、有效 Base URL、请求格式、模型名称和 API Key 全部完成后，点“保存”或完整后返回才一次性创建；未完成直接返回不会留下配置。草稿阶段的模型列表探测可发起网络请求，但结果只在内存使用，不落盘。不展示内置服务模板，也不预填服务名称、Base URL、模型或 API Key
+- 代码执行工具（2026-10-21 第 52 条①，取代原来的 6 个数学工具）：`Services/JavaScriptSandbox.swift` 在一个断网、不留数据的 `WKWebView` 里运行模型给的 JavaScript，`Services/AdvancedTools.swift` 是工具定义 `run_javascript`、执行胶水和小部件文件仓；当前会话可通过输入框底部工具栏的"高级工具"按钮（原数学按钮，名字集中在 `AdvancedTools`）开启或关闭。默认关闭，只有支持本地工具的请求格式才注入 schema，并沿用现有工具记录、checkpoint、恢复和分支绑定。超时或点停止直接拆掉网页视图。行为细节见 `架构.md` §9.2。
+- 10 月以来加的其他功能（浏览器、对话文件夹的子文件夹和回收站、提醒事项和闹钟、技能、选择文本、压缩改法、开源声明和隐私……）只在首页「功能介绍」里写，细节见 `架构.md` §8、§9、§21、§22。
+
+请求格式选择器分成“对话 / Chat”和“图片生成 / Image Generation”两组，当前支持十种格式：
+
+| 分类 | 格式 | 路径 / 行为 | 常见用途 |
+| --- | --- | --- | --- |
+| 对话 / Chat | OpenAI Responses 兼容格式 | `/v1/responses` | 按 Responses 请求结构提供服务的接口 |
+| 对话 / Chat | OpenAI Chat Completions 兼容格式 | `/v1/chat/completions` | 按 Chat Completions 请求结构提供服务的接口 |
+| 对话 / Chat | Anthropic Messages 兼容格式 | `/v1/messages` | 按 Messages 请求结构提供服务的接口 |
+| 对话 / Chat | Gemini `generateContent` 兼容格式 | `generateContent` | 按 `generateContent` 请求结构提供服务的接口 |
+| 对话 / Chat | DashScope 文本生成兼容格式 | `text-generation` | 文本与 Function Calling；不接受图片附件 |
+| 对话 / Chat | DashScope 多模态生成兼容格式 | `multimodal-generation` | 多模态、图片理解和 Function Calling |
+| 图片生成 / Image Generation | OpenAI Images 兼容格式 | `/v1/images/generations` | 按 Images 请求结构提供图片生成服务的接口 |
+| 图片生成 / Image Generation | Gemini 图片生成兼容格式 | `generateContent` + `responseModalities` | 文生图和带图编辑 |
+| 图片生成 / Image Generation | DashScope 千问图片生成兼容格式 | `/api/v1/services/aigc/multimodal-generation/generation` | 同步图片生成 |
+| 图片生成 / Image Generation | DashScope 万相图片生成兼容格式 | 异步任务 + `/api/v1/tasks/{task_id}` | 异步图片生成 |
+
+Chat Completions 的 Base URL 可以填写服务根地址、以 `/v1` 结尾的地址，或与当前格式匹配的完整 `/chat/completions` 端点。App 会按所选请求格式补齐缺少的路径，完整端点不会重复追加。DashScope 兼容地址可以填写到 `/compatible-mode/v1` 或完整的 `/compatible-mode/v1/chat/completions`；两者都进入通用 `ChatCompletionsAPIClient`，不会改走 DashScope 专用 Client，也没有文本生成兼容格式的附件限制。若用户填写的是其他请求格式的完整端点，App 不会猜测并替用户切换格式，应由用户修正 URL 或请求格式。
+
+Responses 提供“自动”“携带上下文”和 `previous_response_id` 三种方式。“自动”默认携带本地历史；“携带上下文”明确始终发送本地历史。服务端链不再保存为可单独复用的裸 ID，而是绑定配置 UUID、规范化 Base URL、Responses 协议、模型、不可逆 API Key 指纹、client、session、当前分支和压缩状态；这些身份在模型上下文构建和最终编码前各核对一次，任一变化都改用本地上下文。旧存档中的裸 ID 会在升级时丢弃。含图片历史的会话仍不复用 `previous_response_id` 链，避免旧链继续带出历史图片引用。
+
+## 富文本渲染（当前实现，2026-09-20）
+
+assistant 正文使用 CommonMark/GFM + LaTeX；思考内容改为完整展开的纯文本 SSE。详细参数、边界、源码符号和后续修改规则统一见 [当前技术约定](../文档/流式显示技术约定.md#当前技术约定)，本节只维护实现概况。
+
+- `OpenAIClient.swift` 的 `StreamingDeltaBuffer` 首片立即交付，后续普通正文/思考约 100ms 合并；`ChatStore` 向单条消息发布，接收不依赖当前页面是否展示聊天。
+- `MessageBubble.swift` 将接收源、播放游标和排版发布分开。排版发布闸门按**已揭示字符数**而非墙钟：`min(24, max(4, ceil(播放速率 / 30)))` —— 钉住频率（≤30Hz），慢输入 4 字、普通 10 字、积压追赶 24 字（旧的写死 12 字会让整块突然跳动、下移）。**注意 4/24 是"攒够多少字才发布"的门槛、不是每口上限**：每口实际是"上次发布以来已揭示的全部字符"，所以每口大小 = 发布间隔 × 播放速率。2026-09-22 删除了显示层另外压着的第二道 `Task.sleep(100ms)`（思考 `schedulePublish`、正文 `publishCurrentSource(immediately:)`）——它睡醒后把这段时间的字一次性交出去，把三四口合成一口，字符闸门形同虚设，实测提交间隔 130~280ms、单次长高 63~903pt，45 次里 40 次超过 44pt 同帧预算而走滑行 = 先露出一截再往下滑（正文与思考同一条路径）。删除后提交间隔 60~73ms、单次长高 21~42pt；代价是发布频率翻倍、模拟器帧率降 33~37%。`StreamingPlainTextView` 只对新追加字形做 `revealDuration = 0.30s`、透明度 0.18→1 的 easeOut 淡入，旧内容和文字高度稳定，支持减弱动态效果。内部显示时钟请求 60～120Hz，不是让全文按这个频率重排。
+- 未闭合的 Markdown 活动尾部先显示纯文本；`StreamingMarkdownBoundary` 判断安全边界，闭合前缀后台解析后提交，呈现层再按块身份/环境异步补齐公式、代码颜色和测量缓存。流式闭块没有统一的“全部准备完才显示”门禁，UIKit 测量仍在主线程按块执行。稳定块复用解析结果、身份、测量和页面分组；尾部更新不会重新准备整个前缀。**"复用"包含每口发布的记账成本**（2026-09-23）：页尺寸缓存按提案宽度分槽、整页定型后 O(1) 返回、追加块只标新后缀，页身份建页时算一次，细则见 [当前技术约定](../文档/流式显示技术约定.md#当前技术约定) 的「富文本页布局尺寸复用」行。
+- **流式接管的块不淡入**；淡入只保留给切换变体/编辑重发这类整段替换（0.08s、1.5s 窗口）。刚结束 3s 内的直播回答不算历史，仍逐字揭示。
+- 流式尾部取消 320pt 内滚预览和最后 16,000 字符截断，按自然高度随外层延展。内部尾部工作集超过预算时转为稳定纯文本块，完整原文仍保留；完成且播放追上后全文核对，复用等价块身份，必要时纠正跨块语义。
+- `PreparedConversationList` 以消息为单位复用；高度变化在**非手势期间同帧提交**[同一行末注：2026-09-24 起手势期同样同帧提交高度，"非手势期间"这个限定已作废]，流式行的瞬时收缩先挂 `pendingShrink` 宽限再定。`ChatScrollController` 在 pan 开始立即暂停跟随，拖动/惯性中暂缓高度提交[2026-09-24 作废：手势期改为"行高照常提交"，暂缓会让已画出的新字被 cell 裁掉（看起来像手一碰就停住）。规格见 [流式显示技术约定.md §4](../文档/流式显示技术约定.md#4-滚动控制权与眼前内容锚定)]，结束后按最新可见内容锚定；流式期间的钉底跟随**一次提交 ≤44pt 时同帧精确贴底**（页面自己往上走一步），超过才走滑行时钟，回答结束同帧贴底。明确回底按钮可以接管惯性，普通高度变化不能擅自恢复追底。
+- 已完成内容跨显示对象复用，派生呈现缓存持久化 Markdown、稳定身份及可复用尺寸/公式结果；宽度、字号、主题和内容变化按对应依赖失效。设置覆盖聊天时停止聊天呈现时钟，网络继续，返回后恢复阅读位置或底部跟随。
+- `RichMarkdownRenderer.swift` 使用 swift-markdown/cmark-gfm 建立 block/inline 模型；完整原文保留并可复制。HTML 不执行；链接按允许的 scheme 处理。公式核心为本地 WenxiaFormula，具体语法能力与缺陷见 [公式解析.md](FormulaEngine/公式解析.md)。
+- `CodeSyntaxHighlighter` 在后台 actor 上处理词法着色并复用语言正则和词法结果，呈现颜色按主题缓存；只改颜色，不改原文、字体和行高。超过 16,384 UTF-16 单元时跳过高亮而保留完整代码。已完成长代码块可以使用自己的有界视口，与流式活动尾部自然延展分开。
+- CJK 粗体、斜体、粗斜体、下划线和删除线按需要进入 Compact TextKit 路径；Mermaid 和可执行 HTML/artifact 不属于本轮已实现能力。
+
+## 设置和数据
+
+新建模型配置时，“对话 / Chat”和“图片生成 / Image Generation”两个入口都先建立只在内存中的草稿。只有配置名称、有效 Base URL、请求格式、模型名称和 API Key 全部完成后，点“保存”或完整后返回才会一次性写入配置仓库与 Keychain；未完成离开不会留下空配置。草稿阶段允许用户主动获取模型列表，但探测结果不落盘，且离开后的迟到结果会被代次门禁丢弃。
+
+设置页首页（2026-10-31 按 `Views/SettingsView.swift` 核对；第 69 条重排过）：
+
+- 模型配置：添加时先选对话或图片用途，再手动选择同用途的请求格式；用途卡只创建内存草稿，配置完整后才能一次性保存，直接返回不会创建空配置；也可以选择、删除已有服务商并进入详情
+- 外观（跟随系统 / 浅色 / 深色和配色）、首页、记忆与上下文、Agent 模式（工具和权限）、文件夹、用量统计、高级设置（重试、记忆撤销、文件、缓存、链接）、隐私与协议、开源声明、关于；Debug 版另有"诊断开关"
+
+当前对话的设置不在设置页：点输入框"+"旁边的"对话设置"按钮（`ConversationSettingsButton`）打开 `Views/ConversationQuickSettingsSheet.swift`，里面是这个对话的系统提示和文件夹、模型能力（生成参数、图片输入、联网，能探测）、请求、上下文压缩、长期记忆、工具记录。
+
+聊天页顶部的模型选择器可以按全部模型或当前提供方切换当前模型。
+
+服务商详情页可以编辑 API Key、名称、模型列表、协议、Base URL、上下文方式和生图参数；生成参数放在对话设置里。
+
+API Key 保存在 iOS Keychain。会话使用全新的 `Application Support/Conversations-v4/conversations.sqlite`，SQLite 运行在 WAL + `synchronous=FULL` 模式；`sessions`、`messages`、`tool_interactions`、`image_lightweight_summaries`、`attachments`、`generations`、`stream_chunks` 和 `tool_calls` 分工保存会话元数据、逐条内容、流式恢复状态和工具执行账。附件正文位于同目录的 `attachments/`，数据库只保存相对路径、大小、类型和摘要。开发阶段不读取或迁移旧会话仓库。
+
+聊天主回答的 Task、send ID、assistant 消息 ID、iOS background task 和流式持久化状态都按会话管理，因此不同会话可以并行生成，取消或删除时也只影响目标会话；同一会话仍保持一个主回答任务。输入框里没发的字按会话各存一份（2026-10-23 第 73 条，`ChatStore.composerDrafts`，存在 UserDefaults，切换会话、重开 App 都还在）；待发送附件仍是 App 级状态，切换会话时跟着输入框走。
+
+自动标题的状态、尚未展示的候选标题和第一条正常回答的成功终态标记保存在会话 metadata payload 中，正式标题保存在 `sessions.title`。界面的“新对话”只是空标题期间的视觉占位，不写入数据库，也没有“正在生成标题”提示。首次发送时标题请求与主回答并行，但它独立于正常聊天上下文，不使用联网、工具或 `previous_response_id`，只读取经过脱敏和截断的首次发送内容。标题请求必须完整返回后才形成候选值；正式标题还要继续等待第一条正常回答完整成功，取消、失败、中断或半截输出都不会解锁标题。两者无论谁先结束，都只会在两个条件同时满足时一次性提交标题。中途退出留下的 pending 状态会在下次启动补跑；若候选值已保存则不重复请求，只继续等待正常回答。明确失败保持空标题并显示“新对话”，手动命名会取消自动标题任务、清除候选值且不会被迟到结果覆盖。
+
+每次真实会话修改都会推进单调递增的 `updatedAt`；未变化会话由时间戳缓存跳过，若某个新修改入口漏触发时间戳，完整内容签名会兜底发现差异并自动补推进后保存。重启加载时以 SQLite `sessions.updated_at` 作为权威 revision，避免会话 JSON 内的旧时间覆盖数据库实际时间。网络请求前必须先在同一事务保存并精确确认用户消息、assistant 骨架和唯一 generation；未确认时不启动模型、参数探测、预检或自动标题，也不回退成普通会话保存后继续联网。门禁失败会恢复发送前时间线，保留草稿和待发送附件，并显示只存在于 UI、不进入聊天消息或模型上下文的红色本地存储提示。外部 `SQLITE_BUSY` 静默等待的墙上总预算约 1 秒；同连接 `SQLITE_LOCKED` 只在语句清理且事务确认关闭后立即补试一次，磁盘满、数据库损坏、约束或版本冲突不盲目重试。流式正文每 3 秒只追加尚未保存的增量，没有新增内容时零写入，已有 flush 进行中时新请求会标记 dirty 并在结束后补写；每个 chunk 按 generation、序号、类型和内容摘要精确确认。确认失败时只取消对应 session/send/generation，界面退回最后确认落盘的正文与 reasoning，红色提示仍只存在于 UI；正文成功而 reasoning 失败时保留各自已经确认的部分，迟到的取消、错误或完成回调不能把未保存尾巴重新写回。完成、失败、取消和切后台会立即 flush。工具账在执行过程中使用 `planned/running`，稳定终态为 `finished/failed/not_executed`；旧数据中的 `unknown` 只在读取时按失败兼容，不再写入新的第四种用户状态。数据库确认状态会同步到 assistant 过程条和工具历史，均不自动重跑；非 generation 的工具保存也同时核对 revision 和完整内容签名。图片或附件写入、读取、大小或 SHA-256 校验失败时，只把对应媒体标记为丢失并提示，文字对话和其他会话继续保存；工具事务成功但图片降级时，会把数据库中的缺失标记和新时间戳回灌到内存。新会话数据库提交成功后才写入 `selectedSessionID`，失败则回滚内存选择。
+
+坏行保留与占位、按 generation 收窄启动恢复、同一会话普通保存合并、工具登记失败后的统一停止和有限重试已经完成。仍未验收的强杀窄窗口、数据库/文件系统故障注入、真机 WAL 时序和性能统一记录在 `文档/问题清单.md`，完成前不能写成已经通过。
+
+2026-10-26 起（问题清单第 90 条）数据库打开时不做 `integrity_check`，开 App 把会话完整读一遍（中断恢复真改了东西才再读一遍），删过期 generation 后读一遍 checkpoint 就发布；附件读出来不再算 SHA-256（发给模型前 `isAvailable` 仍核对内容）。孤儿附件清理（完整读取附件引用、遍历附件目录，两边都确认完成才删）挪到界面出来 2 秒后在后台做，失败只停止清理并保留数据。改前改后对照见 `tests/results/20261026-launch-reads/RESULTS.md`。
+
+启动会话发布现在使用完整读取门禁：首次无副作用扫描、generation 恢复和二次会话扫描明确成功后，先完整扫描一次工具恢复 checkpoint 作为 maintenance 前门禁；保守 maintenance 结束或因不确定而停止清理后，再完整扫描一次 checkpoint，以当时的磁盘状态作为最终恢复列表，随后才允许旧分支绑定迁移、启动会话准备和 `ChatStore.ready`。maintenance 是 best-effort 清理，不是会话发布硬门禁；它的内部步骤失败会保留数据并停止后续清理。这样 checkpoint 读取失败时不会先运行清理，maintenance 级联清掉过期 generation/checkpoint 后也不会发布已经失效的恢复卡。sessions/messages/tools/image summaries/attachments/checkpoints 的 prepare、bind 或 step 失败都会保留具体失败类别并进入保护页；任何扫描前缀或失败后的空数组都不能成为可保存基线。工具 checkpoint 使用一次 JOIN 同时读取 generation lease，避免逐条二次查询失败又被误认为记录无效；坏 digest、旧坏 payload 和成功读取后的 lease 不匹配仍按既有隔离语义跳过，不让单个遗留坏 checkpoint 封锁全部聊天。
+
+数据库重试不会无条件使用 `SQLITE_OPEN_CREATE`。主库缺失时，只有本进程此前从未观察到主库，并且 Conversations-v4 目录不存在或能完整确认为空（忽略 `.DS_Store`），才允许首次创建；存在 WAL/SHM、附件、备份或无法列目录时一律失败关闭。同进程首次建库在 configure/schema 阶段失败会保留 fresh 初始化身份，释放空间后点击重试可继续完成；App 启动前已经存在的 version 0 文件不会凭版本号自动初始化，跨 App 重启的未完成 version 0 文件也继续保守拒绝。2026-08-26 通用 iOS Simulator Debug 构建成功，并在专用模拟器完成空目录首次初始化、NOTADB 保护页、主库缺失时拒绝补建空库、恢复健康主库/WAL/SHM 后原地重试、`integrity_check = ok`、schema v9 且会话数保持 1 的回归。维护前后 checkpoint 双扫描补齐后再次完成最终构建、模拟器覆盖安装和健康启动，结果仍为 `ok / v9 / 1`。本批没有安装真机；真实 ENOSPC、物理 WAL 损坏、逐表 step 注入、跨进程首次初始化恢复和大库性能仍待验证。
+
+普通设置、供应商、模型配置、收藏夹和能力结果保存在独立仓库：
+
+```text
+Application Support/Wenxia/Settings-v1/
+├── settings.json
+├── Providers/<供应商 UUID>/
+│   ├── supplier.json
+│   ├── Models/<模型 UUID>.json
+│   └── Capabilities/<模型 UUID>.json
+├── Favorites/
+│   ├── manifest.json
+│   └── Folders/<收藏夹 UUID>.json
+└── Quarantine/
+```
+
+供应商 UUID 确实是一个目录；同一供应商中的每个模型配置和对应能力探测结果都按模型 UUID 单独保存。文件原子写入并保留 `.last-good`，单个模型损坏时只恢复或隔离该模型，不影响同供应商其他模型。有效的 `settings.json` 是供应商可见性和顺序的唯一权威清单：清单外的 UUID 目录只作为不可见残留保留，不会重新追加到界面；只有清单缺失或损坏时，启动加载才扫描全部供应商目录尝试恢复。
+
+删除供应商现在按“保存仍保留的配置 → 原子提交并复读 `settings.json` → 清理供应商目录 → 删除 Keychain 项”的顺序执行。清单提交失败或仍保留的供应商无法安全表示时，删除立即停止，界面、原供应商目录和后续凭据清理都不继续；清单已成功但目录清理失败时，逻辑删除仍然成功，残留目录保持不可见且重启不复活。App 不跨启动主动扫描删除这类清单外残留，因为其中可能包含旧 App 无法识别的未来版本文件，安全上宁可留下少量磁盘残留，也不猜测删除。
+
+如果清单仍引用某个供应商 UUID，但对应目录缺失、为空或已经无法恢复，运行时会用同一个 UUID 建立不落盘的 `.missing` 占位。列表和详情页显示“供应商配置已丢失 / 本地配置无法读取，请重新设置”；普通 `persist()`、模型探测和其他后台保存只保留清单 ID，不会生成新的空供应商目录。用户第一次真实修改配置时才用原 UUID 重新创建；若原目录含需要保护的未来 schema，编辑会失败并继续保留旧清单与原文件。
+
+所有设置文件会先轻量读取 `schemaVersion`。较新版本文件提示更新 App，无法兼容的旧版本提示重新配置；主文件和 `.last-good` 都原地保留、不隔离、不覆盖，也不会再叠加“文件损坏”提示。供应商一旦进入版本保护，普通配置和派生能力文件都不再写入其目录。临时读取失败只提示“本地设置暂时无法读取，请重新打开 App 后再试”，不对无法确认的 API Key 状态作保证性描述。`UserDefaults` 只保留选中会话 ID、上次实际发送配置等小状态。
+
+开发版不读取、不迁移旧 `UserDefaults` 设置或 legacy Keychain 凭据。启动时会区分确认有数据、首次空仓库、暂时无法读取和文件结构损坏：只有明确属于首次空仓库，且默认数据完整初始化、复读成功并写入仓库历史标记后，才允许清理本应用自身 `Wenxia.APIKey` 服务下的旧 Keychain 项。暂时读取失败时不隔离、不初始化、不覆盖任何配置或 API Key，只提示重新打开 App；确认文件结构损坏时会保留原仓库的损坏归档，提示“原配置无法恢复，请重新配置”，也不清 Keychain。历史标记位于 `Settings-v1` 之外，因此损坏仓库归档后立即崩溃，下次启动也不会把空目录误判为首次安装。不触碰其他 App 或其他 Keychain 服务。
+
+
+
+
+
+
+
+
+
+
+`ModelParameterSupport` 内部分开保存普通参数探测、图片/推理等模型能力，以及服务端联网格式记录。能力缓存包含规范化 Base URL、请求格式和模型；思考记录分别保存推理等级策略、关闭思考策略、各候选状态和可用档位，联网记录再按请求格式分层保存自动检测字段、手动字段、候选状态和最后检测时间。
+
+上下文压缩、持久化记忆和工具调用辅助流程已经接入主 app，会按当前协议、模型、上下文状态和用户请求决定是否启用。当前本地工具循环覆盖 Responses、Chat Completions、Anthropic Messages、Gemini GenerateContent，以及 DashScope 文本生成和多模态生成兼容格式；Gemini 使用 `function_declarations`、`functionCall` 和 `functionResponse`，并保留服务端调用 ID 与 Gemini 3 `thoughtSignature`。代码执行工具与这些 native tools 共用同一调用、结果回填、持久化和恢复链路；高级工具开关关闭时不会注入它的 schema。
+
+## 模型上下文资料
+
+内置上下文资料已于 2026-07-24 按官方文档更新，覆盖 OpenAI GPT-5.3～5.6、Claude 4.x/5、Gemini 3.x、Grok 4.x，以及 Qwen、DeepSeek、Kimi、MiniMax、GLM、豆包和 ERNIE 等主要系列。资料分为三层，不能互相冒充：
+
+| 层级 | 用途 | 界面含义 |
+| --- | --- | --- |
+| 官方精确表 | 厂商官方模型 ID、上下文窗口和已明确公布的最大输出 | 精确资料 |
+| 第三方别名表 | 中转站命名、提供商前缀、已下线兼容别名 | 第三方资料 |
+| 家族估算表 | 只有型号前缀能判断、没有精确官方 ID 的模型 | 估算资料 |
+
+运行时请求反馈和模型接口返回的精确资料优先于内置表；模型名自带的 `128k`、`1m` 等显式窗口其次；最后才使用家族估算和默认兜底。上下文自动压缩始终读取合并后的最终 `effectiveContextWindowTokens`，不会绕过端点反馈。
+
+DashScope 额外按请求格式分开：
+
+- `DashScope 文本生成兼容格式` 只读取 `text-generation` 的文本端点上下文表。
+- `DashScope 多模态生成兼容格式` 只读取 `multimodal-generation` 的多模态端点表；例如同一个 Qwen3.5 基座在文本端点可为 256K，而多模态端点只有 32K / 8K 输出。
+- DashScope `/compatible-mode/v1` 使用通用 Chat Completions：最终请求视图含真实图片时按 `image_url` 内容块发送，否则发送普通文本；它使用通用资料与请求反馈，不进入两张专用端点表，也不自动切换到多模态生成端点。
+- `qwen3.5-omni-plus` 当前属于 Chat Completions 兼容方式模型，不伪装成 DashScope 多模态生成格式的型号；`qwen-omni-turbo` 则保留多模态端点资料。
+- 图片附件、模型列表模态字段和上下文资料都不能自动改变请求格式或端点。
+
+
+## 注意事项
+
+- 不要删除 `Wenxia.xcodeproj` 或 `Hesper.xcworkspace`，workspace 依赖该 Xcode 工程。
+- `ios开发/Hesper.xcworkspace` 引用 `ios开发/Wenxia.xcodeproj`。
+- Xcode 提示 Development Team 时，优先确认是在真机运行；模拟器通常不需要开发团队。
+- 开发签名团队（`<TEAM_ID>`）换成你自己的。同一 Bundle ID 如果改用其他团队签名，iOS 不允许直接覆盖已安装版本；必须继续使用当前团队，或先卸载旧 App。
+- HTTP 400 优先检查协议、Base URL 和模型名是否匹配服务商。聊天中的“查看详情”会保留服务端原始错误正文，便于进一步排查。
+- 生图不显示时，先确认选择了与模型相符的 OpenAI、Gemini、DashScope Qwen 或 DashScope Wan 图片格式，再检查模型、Base URL、区域和当前配置的 API Key。
+- API Key 不要写进 Swift 源码、README、Xcode project 文件、git、截图或公开 issue。Debug 本机导入只是把经过显式 UUID 绑定的 Key 写入当前设备或模拟器的 Keychain，不代表 Key 被编译进 app 包。泄露后应到服务商后台作废并重新生成。

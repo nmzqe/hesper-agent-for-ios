@@ -1,0 +1,2864 @@
+{
+ "updated": "2026-10-30",
+ "groups": [
+  {
+   "id": "app",
+   "title": "应用程序"
+  },
+  {
+   "id": "js",
+   "title": "JavaScript 库"
+  },
+  {
+   "id": "toolchain",
+   "title": "编译工具链"
+  },
+  {
+   "id": "bundled",
+   "title": "随附依赖"
+  }
+ ],
+ "components": [
+  {
+   "id": "swift-markdown-0.8.0",
+   "name": "swift-markdown",
+   "version": "0.8.0",
+   "group": "app",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (c) 2021 Apple Inc. and the Swift project authors",
+   "source": "https://github.com/swiftlang/swift-markdown",
+   "usage": "Markdown 解析",
+   "bundledIn": [],
+   "versionNote": "版本依据 Package.resolved（提交 3c6f952）。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "swift-markdown-0.8.0/LICENSE.txt"
+    },
+    {
+     "title": "NOTICE.txt",
+     "path": "swift-markdown-0.8.0/NOTICE.txt"
+    }
+   ]
+  },
+  {
+   "id": "swift-cmark-0.8.0",
+   "name": "swift-cmark（cmark-gfm）",
+   "version": "0.8.0",
+   "group": "app",
+   "license": "BSD-2-Clause（部分文件为 MIT）",
+   "copyright": "Copyright (c) 2014, John MacFarlane\nCopyright (C) 2012 Vicent Martí\n(C) 2009 Public Software Group e. V., Berlin, Germany.\nCopyright (c) 2013 Karl Dubost",
+   "source": "https://github.com/swiftlang/swift-cmark",
+   "usage": "Markdown 解析",
+   "bundledIn": [],
+   "versionNote": "版本依据 Package.resolved（提交 924936d）。",
+   "files": [
+    {
+     "title": "COPYING",
+     "path": "swift-cmark-0.8.0/COPYING"
+    }
+   ]
+  },
+  {
+   "id": "mathjs-15.2.0",
+   "name": "mathjs",
+   "version": "15.2.0",
+   "group": "js",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (C) 2013-2026 Jos de Jong <wjosdejong@gmail.com>",
+   "source": "https://www.npmjs.com/package/mathjs/v/15.2.0",
+   "usage": "数学计算",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 mathjs@15.2.0 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "mathjs-15.2.0/LICENSE"
+    },
+    {
+     "title": "NOTICE",
+     "path": "mathjs-15.2.0/NOTICE"
+    }
+   ]
+  },
+  {
+   "id": "chart.js-4.5.1",
+   "name": "chart.js",
+   "version": "4.5.1",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2024 Chart.js Contributors",
+   "source": "https://www.npmjs.com/package/chart.js/v/4.5.1",
+   "usage": "图表绘制",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 chart.js@4.5.1 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "chart.js-4.5.1/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "simple-statistics-7.12.1",
+   "name": "simple-statistics",
+   "version": "7.12.1",
+   "group": "js",
+   "license": "ISC",
+   "copyright": "Copyright (c) 2014, Tom MacWright",
+   "source": "https://www.npmjs.com/package/simple-statistics/v/7.12.1",
+   "usage": "统计计算",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 simple-statistics@7.12.1 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "simple-statistics-7.12.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "papaparse-5.7.0",
+   "name": "papaparse",
+   "version": "5.7.0",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015 Matthew Holt",
+   "source": "https://www.npmjs.com/package/papaparse/v/5.7.0",
+   "usage": "CSV 读写",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 papaparse@5.7.0 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "papaparse-5.7.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "exceljs-4.4.0",
+   "name": "exceljs",
+   "version": "4.4.0",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2019 Guyon Roche",
+   "source": "https://www.npmjs.com/package/exceljs/v/4.4.0",
+   "usage": "Excel 文件读写",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 exceljs@4.4.0 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "exceljs-4.4.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "docx-9.10.0",
+   "name": "docx",
+   "version": "9.10.0",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2016 Dolan",
+   "source": "https://www.npmjs.com/package/docx/v/9.10.0",
+   "usage": "Word 文件生成",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 docx@9.10.0 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "docx-9.10.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "pptxgenjs-4.0.1",
+   "name": "pptxgenjs",
+   "version": "4.0.1",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015-2022 Brent Ely",
+   "source": "https://www.npmjs.com/package/pptxgenjs/v/4.0.1",
+   "usage": "PowerPoint 文件生成",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 pptxgenjs@4.0.1 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "pptxgenjs-4.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "pdf-lib-1.17.1",
+   "name": "pdf-lib",
+   "version": "1.17.1",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2019 Andrew Dillon",
+   "source": "https://www.npmjs.com/package/pdf-lib/v/1.17.1",
+   "usage": "PDF 处理",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 pdf-lib@1.17.1 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "pdf-lib-1.17.1/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "jszip-3.10.1",
+   "name": "jszip",
+   "version": "3.10.1",
+   "group": "js",
+   "license": "MIT（原许可为 MIT 或 GPL-3.0-or-later，本应用选用 MIT）",
+   "copyright": "Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso\ncopyright on the Program, and are irrevocable provided the stated",
+   "source": "https://www.npmjs.com/package/jszip/v/3.10.1",
+   "usage": "ZIP 文件读写",
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "与 npm 发布包 jszip@3.10.1 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE.markdown",
+     "path": "jszip-3.10.1/LICENSE.markdown"
+    }
+   ]
+  },
+  {
+   "id": "sql.js-1.14.2",
+   "name": "sql.js",
+   "version": "1.14.2",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 sql.js authors (see AUTHORS)\nCopyright 2017 Ryusei Yamaguchi",
+   "source": "https://www.npmjs.com/package/sql.js/v/1.14.2",
+   "usage": "SQLite 数据库读写",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 sql.js@1.14.2 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "sql.js-1.14.2/LICENSE"
+    },
+    {
+     "title": "AUTHORS",
+     "path": "sql.js-1.14.2/AUTHORS",
+     "note": "LICENSE 里写着\"see AUTHORS\"，一并附上。"
+    }
+   ]
+  },
+  {
+   "id": "js-yaml-4.3.2",
+   "name": "js-yaml",
+   "version": "4.3.2",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (C) 2011-2015 by Vitaly Puzrin",
+   "source": "https://www.npmjs.com/package/js-yaml/v/4.3.2",
+   "usage": "YAML 读写",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 js-yaml@4.3.2 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "js-yaml-4.3.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "emscripten-5.0.0",
+   "name": "Emscripten",
+   "version": "5.0.0",
+   "group": "toolchain",
+   "license": "MIT 或 NCSA",
+   "copyright": "Copyright (c) 2010-2014 Emscripten authors, see AUTHORS file.\nCopyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://github.com/emscripten-core/emscripten",
+   "usage": null,
+   "bundledIn": [
+    "sql.js 1.14.2"
+   ],
+   "versionNote": "版本依据 sql.js 1.14.2 的构建配置（.devcontainer/Dockerfile）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "emscripten-5.0.0/LICENSE"
+    },
+    {
+     "title": "AUTHORS",
+     "path": "emscripten-5.0.0/AUTHORS",
+     "note": "LICENSE 所引用的作者名单。"
+    }
+   ]
+  },
+  {
+   "id": "musl-emscripten-5.0.0",
+   "name": "musl libc",
+   "version": "随 Emscripten 5.0.0",
+   "group": "toolchain",
+   "license": "MIT",
+   "copyright": "Copyright © 2005-2020 Rich Felker, et al.\nCopyright © 1993,2004 Sun Microsystems or\nCopyright © 2003-2011 David Schultz or\nCopyright © 2003-2009 Steven G. Kargl or",
+   "source": "https://musl.libc.org",
+   "usage": null,
+   "bundledIn": [
+    "sql.js 1.14.2"
+   ],
+   "versionNote": "许可证取自 Emscripten 5.0.0 源码（system/lib/libc/musl/COPYRIGHT）。",
+   "files": [
+    {
+     "title": "COPYRIGHT",
+     "path": "musl-emscripten-5.0.0/COPYRIGHT"
+    }
+   ]
+  },
+  {
+   "id": "babel-runtime-7.28.6",
+   "name": "@babel/runtime",
+   "version": "7.28.6",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-present Sebastian McKenzie and other contributors",
+   "source": "https://www.npmjs.com/package/@babel/runtime/v/7.28.6",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "babel-runtime-7.28.6/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "fast-csv-format-4.3.5",
+   "name": "@fast-csv/format",
+   "version": "4.3.5",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2011-2019 C2FO",
+   "source": "https://www.npmjs.com/package/@fast-csv/format/v/4.3.5",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "fast-csv-format-4.3.5/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "fast-csv-parse-4.3.6",
+   "name": "@fast-csv/parse",
+   "version": "4.3.6",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2011-2019 C2FO",
+   "source": "https://www.npmjs.com/package/@fast-csv/parse/v/4.3.6",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "fast-csv-parse-4.3.6/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "kurkle-color-0.3.2",
+   "name": "@kurkle/color",
+   "version": "0.3.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018-2021 Jukka Kurkela",
+   "source": "https://www.npmjs.com/package/@kurkle/color/v/0.3.2",
+   "usage": null,
+   "bundledIn": [
+    "chart.js 4.5.1"
+   ],
+   "versionNote": "版本依据 chart.js 4.5.1 的 source map。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "kurkle-color-0.3.2/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "pdf-lib-standard-fonts-1.0.0",
+   "name": "@pdf-lib/standard-fonts",
+   "version": "1.0.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018 Andrew Dillon",
+   "source": "https://www.npmjs.com/package/@pdf-lib/standard-fonts/v/1.0.0",
+   "usage": null,
+   "bundledIn": [
+    "pdf-lib 1.17.1"
+   ],
+   "versionNote": "版本依据 pdf-lib 1.17.1 发布包中的 yarn.lock。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "pdf-lib-standard-fonts-1.0.0/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "pdf-lib-upng-1.0.1",
+   "name": "@pdf-lib/upng",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 Photopea",
+   "source": "https://www.npmjs.com/package/@pdf-lib/upng/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "pdf-lib 1.17.1"
+   ],
+   "versionNote": "版本依据 pdf-lib 1.17.1 发布包中的 yarn.lock。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "pdf-lib-upng-1.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "asn1.js-5.4.1",
+   "name": "asn1.js",
+   "version": "5.4.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 Fedor Indutny",
+   "source": "https://www.npmjs.com/package/asn1.js/v/5.4.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "asn1.js-5.4.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "available-typed-arrays-1.0.7",
+   "name": "available-typed-arrays",
+   "version": "1.0.7",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2020 Inspect JS",
+   "source": "https://www.npmjs.com/package/available-typed-arrays/v/1.0.7",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "available-typed-arrays-1.0.7/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "base64-js-1.5.1",
+   "name": "base64-js",
+   "version": "1.5.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014 Jameson Little",
+   "source": "https://www.npmjs.com/package/base64-js/v/1.5.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0",
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "base64-js-1.5.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "bn.js-4.12.0",
+   "name": "bn.js",
+   "version": "4.12.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2015.",
+   "source": "https://www.npmjs.com/package/bn.js/v/4.12.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "bn.js-4.12.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "brorand-1.1.0",
+   "name": "brorand",
+   "version": "1.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2014.",
+   "source": "https://www.npmjs.com/package/brorand/v/1.1.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "brorand-1.1.0/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "browser-pack-6.1.0",
+   "name": "browser-pack",
+   "version": "6.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "作者：James Halliday <mail@substack.net>",
+   "source": "https://www.npmjs.com/package/browser-pack/v/6.1.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "browser-pack-6.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "browserify-aes-1.2.0",
+   "name": "browserify-aes",
+   "version": "1.2.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2017 browserify-aes contributors",
+   "source": "https://www.npmjs.com/package/browserify-aes/v/1.2.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "browserify-aes-1.2.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "browserify-cipher-1.0.1",
+   "name": "browserify-cipher",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2017 Calvin Metcalf & contributors",
+   "source": "https://www.npmjs.com/package/browserify-cipher/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "browserify-cipher-1.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "browserify-des-1.0.2",
+   "name": "browserify-des",
+   "version": "1.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2017 Calvin Metcalf, Fedor Indutny & contributors",
+   "source": "https://www.npmjs.com/package/browserify-des/v/1.0.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "license",
+     "path": "browserify-des-1.0.2/license"
+    }
+   ]
+  },
+  {
+   "id": "browserify-rsa-4.1.0",
+   "name": "browserify-rsa",
+   "version": "4.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2016 Calvin Metcalf & contributors",
+   "source": "https://www.npmjs.com/package/browserify-rsa/v/4.1.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "browserify-rsa-4.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "browserify-sign-4.2.1",
+   "name": "browserify-sign",
+   "version": "4.2.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright (c) 2014-2015 Calvin Metcalf and browserify-sign contributors",
+   "source": "https://www.npmjs.com/package/browserify-sign/v/4.2.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "browserify-sign-4.2.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "buffer-5.2.1",
+   "name": "buffer",
+   "version": "5.2.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) Feross Aboukhadijeh, and other contributors.",
+   "source": "https://www.npmjs.com/package/buffer/v/5.2.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "buffer-5.2.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "buffer-5.7.1",
+   "name": "buffer",
+   "version": "5.7.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) Feross Aboukhadijeh, and other contributors.",
+   "source": "https://www.npmjs.com/package/buffer/v/5.7.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "buffer-5.7.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "buffer-xor-1.0.3",
+   "name": "buffer-xor",
+   "version": "1.0.3",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015 Daniel Cousens",
+   "source": "https://www.npmjs.com/package/buffer-xor/v/1.0.3",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "buffer-xor-1.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "call-bind-1.0.8",
+   "name": "call-bind",
+   "version": "1.0.8",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2020 Jordan Harband",
+   "source": "https://www.npmjs.com/package/call-bind/v/1.0.8",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "call-bind-1.0.8/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "call-bind-apply-helpers-1.0.2",
+   "name": "call-bind-apply-helpers",
+   "version": "1.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 Jordan Harband",
+   "source": "https://www.npmjs.com/package/call-bind-apply-helpers/v/1.0.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "call-bind-apply-helpers-1.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "call-bound-1.0.4",
+   "name": "call-bound",
+   "version": "1.0.4",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 Jordan Harband",
+   "source": "https://www.npmjs.com/package/call-bound/v/1.0.4",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "call-bound-1.0.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "cipher-base-1.0.4",
+   "name": "cipher-base",
+   "version": "1.0.4",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 crypto-browserify contributors",
+   "source": "https://www.npmjs.com/package/cipher-base/v/1.0.4",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "cipher-base-1.0.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "complex.js-2.4.2",
+   "name": "complex.js",
+   "version": "2.4.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 Robert Eisele",
+   "source": "https://www.npmjs.com/package/complex.js/v/2.4.2",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "complex.js-2.4.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "core-js-3.33.0",
+   "name": "core-js",
+   "version": "3.33.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2023 Denis Pushkarev",
+   "source": "https://www.npmjs.com/package/core-js/v/3.33.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "core-js-3.33.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "core-util-is-1.0.3",
+   "name": "core-util-is",
+   "version": "1.0.3",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Node.js contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/core-util-is/v/1.0.3",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "core-util-is-1.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "create-ecdh-4.0.4",
+   "name": "create-ecdh",
+   "version": "4.0.4",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2017 createECDH contributors",
+   "source": "https://www.npmjs.com/package/create-ecdh/v/4.0.4",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "create-ecdh-4.0.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "create-hash-1.2.0",
+   "name": "create-hash",
+   "version": "1.2.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 crypto-browserify contributors",
+   "source": "https://www.npmjs.com/package/create-hash/v/1.2.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "create-hash-1.2.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "create-hmac-1.1.7",
+   "name": "create-hmac",
+   "version": "1.1.7",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 crypto-browserify contributors",
+   "source": "https://www.npmjs.com/package/create-hmac/v/1.1.7",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "create-hmac-1.1.7/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "crypto-browserify-3.12.0",
+   "name": "crypto-browserify",
+   "version": "3.12.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2013 Dominic Tarr",
+   "source": "https://www.npmjs.com/package/crypto-browserify/v/3.12.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "crypto-browserify-3.12.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "dayjs-1.11.10",
+   "name": "dayjs",
+   "version": "1.11.10",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018-present, iamkun",
+   "source": "https://www.npmjs.com/package/dayjs/v/1.11.10",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "dayjs-1.11.10/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "decimal.js-10.5.0",
+   "name": "decimal.js",
+   "version": "10.5.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2025 Michael Mclaughlin",
+   "source": "https://www.npmjs.com/package/decimal.js/v/10.5.0",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENCE.md",
+     "path": "decimal.js-10.5.0/LICENCE.md"
+    }
+   ]
+  },
+  {
+   "id": "define-data-property-1.1.4",
+   "name": "define-data-property",
+   "version": "1.1.4",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2023 Jordan Harband",
+   "source": "https://www.npmjs.com/package/define-data-property/v/1.1.4",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "define-data-property-1.1.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "des.js-1.1.0",
+   "name": "des.js",
+   "version": "1.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2015.",
+   "source": "https://www.npmjs.com/package/des.js/v/1.1.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "des.js-1.1.0/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "diffie-hellman-5.0.3",
+   "name": "diffie-hellman",
+   "version": "5.0.3",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 Calvin Metcalf",
+   "source": "https://www.npmjs.com/package/diffie-hellman/v/5.0.3",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "diffie-hellman-5.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "dunder-proto-1.0.1",
+   "name": "dunder-proto",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 ECMAScript Shims",
+   "source": "https://www.npmjs.com/package/dunder-proto/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "dunder-proto-1.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "elliptic-6.5.4",
+   "name": "elliptic",
+   "version": "6.5.4",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2014.",
+   "source": "https://www.npmjs.com/package/elliptic/v/6.5.4",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "elliptic-6.5.4/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "es-define-property-1.0.1",
+   "name": "es-define-property",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 Jordan Harband",
+   "source": "https://www.npmjs.com/package/es-define-property/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "es-define-property-1.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "es-errors-1.3.0",
+   "name": "es-errors",
+   "version": "1.3.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 Jordan Harband",
+   "source": "https://www.npmjs.com/package/es-errors/v/1.3.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "es-errors-1.3.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "es-object-atoms-1.1.1",
+   "name": "es-object-atoms",
+   "version": "1.1.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 Jordan Harband",
+   "source": "https://www.npmjs.com/package/es-object-atoms/v/1.1.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "es-object-atoms-1.1.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "escape-latex-1.2.0",
+   "name": "escape-latex",
+   "version": "1.2.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2012 Dang Mai",
+   "source": "https://www.npmjs.com/package/escape-latex/v/1.2.0",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "escape-latex-1.2.0/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "events-2.1.0",
+   "name": "events",
+   "version": "2.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Joyent, Inc. and other Node contributors.",
+   "source": "https://www.npmjs.com/package/events/v/2.1.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "events-2.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "events-3.3.0",
+   "name": "events",
+   "version": "3.3.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Joyent, Inc. and other Node contributors.",
+   "source": "https://www.npmjs.com/package/events/v/3.3.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "events-3.3.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "evp_bytestokey-1.0.3",
+   "name": "evp_bytestokey",
+   "version": "1.0.3",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 crypto-browserify contributors",
+   "source": "https://www.npmjs.com/package/evp_bytestokey/v/1.0.3",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "evp_bytestokey-1.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "fast-csv-4.3.6",
+   "name": "fast-csv",
+   "version": "4.3.6",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2011-2019 C2FO",
+   "source": "https://www.npmjs.com/package/fast-csv/v/4.3.6",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "fast-csv-4.3.6/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "for-each-0.3.5",
+   "name": "for-each",
+   "version": "0.3.5",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2012 Raynos.",
+   "source": "https://www.npmjs.com/package/for-each/v/0.3.5",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "for-each-0.3.5/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "fraction.js-5.2.2",
+   "name": "fraction.js",
+   "version": "5.2.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2025 Robert Eisele",
+   "source": "https://www.npmjs.com/package/fraction.js/v/5.2.2",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "fraction.js-5.2.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "function-bind-1.1.2",
+   "name": "function-bind",
+   "version": "1.1.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2013 Raynos.",
+   "source": "https://www.npmjs.com/package/function-bind/v/1.1.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "function-bind-1.1.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "get-intrinsic-1.3.0",
+   "name": "get-intrinsic",
+   "version": "1.3.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2020 Jordan Harband",
+   "source": "https://www.npmjs.com/package/get-intrinsic/v/1.3.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "get-intrinsic-1.3.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "get-proto-1.0.1",
+   "name": "get-proto",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2025 Jordan Harband",
+   "source": "https://www.npmjs.com/package/get-proto/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "get-proto-1.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "gopd-1.2.0",
+   "name": "gopd",
+   "version": "1.2.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2022 Jordan Harband",
+   "source": "https://www.npmjs.com/package/gopd/v/1.2.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "gopd-1.2.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "has-property-descriptors-1.0.2",
+   "name": "has-property-descriptors",
+   "version": "1.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2022 Inspect JS",
+   "source": "https://www.npmjs.com/package/has-property-descriptors/v/1.0.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "has-property-descriptors-1.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "has-symbols-1.1.0",
+   "name": "has-symbols",
+   "version": "1.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2016 Jordan Harband",
+   "source": "https://www.npmjs.com/package/has-symbols/v/1.1.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "has-symbols-1.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "has-tostringtag-1.0.2",
+   "name": "has-tostringtag",
+   "version": "1.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2021 Inspect JS",
+   "source": "https://www.npmjs.com/package/has-tostringtag/v/1.0.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "has-tostringtag-1.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "hash-base-3.1.0",
+   "name": "hash-base",
+   "version": "3.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2016 Kirill Fomichev",
+   "source": "https://www.npmjs.com/package/hash-base/v/3.1.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "hash-base-3.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "hash.js-1.1.7",
+   "name": "hash.js",
+   "version": "1.1.7",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2014.",
+   "source": "https://www.npmjs.com/package/hash.js/v/1.1.7",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0",
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "hash.js-1.1.7/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "hasown-2.0.2",
+   "name": "hasown",
+   "version": "2.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) Jordan Harband and contributors",
+   "source": "https://www.npmjs.com/package/hasown/v/2.0.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "hasown-2.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "hmac-drbg-1.0.1",
+   "name": "hmac-drbg",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2017.",
+   "source": "https://www.npmjs.com/package/hmac-drbg/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "hmac-drbg-1.0.1/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "ieee754-1.2.1",
+   "name": "ieee754",
+   "version": "1.2.1",
+   "group": "bundled",
+   "license": "BSD-3-Clause",
+   "copyright": "Copyright 2008 Fair Oaks Labs, Inc.",
+   "source": "https://www.npmjs.com/package/ieee754/v/1.2.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0",
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "ieee754-1.2.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "immediate-3.0.6",
+   "name": "immediate",
+   "version": "3.0.6",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, Domenic Denicola, Brian Cavalier",
+   "source": "https://www.npmjs.com/package/immediate/v/3.0.6",
+   "usage": null,
+   "bundledIn": [
+    "jszip 3.10.1"
+   ],
+   "versionNote": "版本依据 jszip 3.10.1 的 package-lock.json。亦随附于 exceljs、docx 所含的 jszip。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "immediate-3.0.6/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "id": "inherits-2.0.3",
+   "name": "inherits",
+   "version": "2.0.3",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright (c) Isaac Z. Schlueter",
+   "source": "https://www.npmjs.com/package/inherits/v/2.0.3",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "inherits-2.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "inherits-2.0.4",
+   "name": "inherits",
+   "version": "2.0.4",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright (c) Isaac Z. Schlueter",
+   "source": "https://www.npmjs.com/package/inherits/v/2.0.4",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0",
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "inherits-2.0.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "is-arguments-1.2.0",
+   "name": "is-arguments",
+   "version": "1.2.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014 Jordan Harband",
+   "source": "https://www.npmjs.com/package/is-arguments/v/1.2.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "is-arguments-1.2.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "is-callable-1.2.7",
+   "name": "is-callable",
+   "version": "1.2.7",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015 Jordan Harband",
+   "source": "https://www.npmjs.com/package/is-callable/v/1.2.7",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "is-callable-1.2.7/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "is-generator-function-1.0.10",
+   "name": "is-generator-function",
+   "version": "1.0.10",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014 Jordan Harband",
+   "source": "https://www.npmjs.com/package/is-generator-function/v/1.0.10",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "is-generator-function-1.0.10/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "is-typed-array-1.1.15",
+   "name": "is-typed-array",
+   "version": "1.1.15",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015 Jordan Harband",
+   "source": "https://www.npmjs.com/package/is-typed-array/v/1.1.15",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "is-typed-array-1.1.15/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "isarray-1.0.0",
+   "name": "isarray",
+   "version": "1.0.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;",
+   "source": "https://www.npmjs.com/package/isarray/v/1.0.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "isarray-1.0.0/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "javascript-natural-sort-0.7.1",
+   "name": "javascript-natural-sort",
+   "version": "0.7.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) Jim Palmer",
+   "source": "https://www.npmjs.com/package/javascript-natural-sort/v/0.7.1",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "source-header.txt",
+     "path": "javascript-natural-sort-0.7.1/source-header.txt",
+     "note": "发布包及官方仓库均未附许可证文件，此为源码开头的许可声明。"
+    },
+    {
+     "title": "MIT-License.txt",
+     "path": "javascript-natural-sort-0.7.1/MIT-License.txt",
+     "note": "依上述声明附 MIT 许可证标准文本。"
+    }
+   ]
+  },
+  {
+   "id": "jszip-3.10.2",
+   "name": "jszip",
+   "version": "3.10.2",
+   "group": "bundled",
+   "license": "MIT（原许可为 MIT 或 GPL-3.0-or-later，本应用选用 MIT）",
+   "copyright": "Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso\ncopyright on the Program, and are irrevocable provided the stated",
+   "source": "https://www.npmjs.com/package/jszip/v/3.10.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE.markdown",
+     "path": "jszip-3.10.2/LICENSE.markdown"
+    }
+   ]
+  },
+  {
+   "id": "lie-3.3.0",
+   "name": "lie",
+   "version": "3.3.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2018 Calvin Metcalf, Jordan Harband",
+   "source": "https://www.npmjs.com/package/lie/v/3.3.0",
+   "usage": null,
+   "bundledIn": [
+    "jszip 3.10.1"
+   ],
+   "versionNote": "版本依据 jszip 3.10.1 的 package-lock.json。亦随附于 exceljs、docx 所含的 jszip。",
+   "files": [
+    {
+     "title": "license.md",
+     "path": "lie-3.3.0/license.md"
+    }
+   ]
+  },
+  {
+   "id": "lodash.escaperegexp-4.1.2",
+   "name": "lodash.escaperegexp",
+   "version": "4.1.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>\nCopyright and related rights for sample code are waived via CC0. Sample",
+   "source": "https://www.npmjs.com/package/lodash.escaperegexp/v/4.1.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "lodash.escaperegexp-4.1.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "lodash.groupby-4.6.0",
+   "name": "lodash.groupby",
+   "version": "4.6.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>\nCopyright and related rights for sample code are waived via CC0. Sample",
+   "source": "https://www.npmjs.com/package/lodash.groupby/v/4.6.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "lodash.groupby-4.6.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "lodash.isboolean-3.0.3",
+   "name": "lodash.isboolean",
+   "version": "3.0.3",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright 2012-2016 The Dojo Foundation <http://dojofoundation.org/>",
+   "source": "https://www.npmjs.com/package/lodash.isboolean/v/3.0.3",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "lodash.isboolean-3.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "lodash.isequal-4.5.0",
+   "name": "lodash.isequal",
+   "version": "4.5.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright JS Foundation and other contributors <https://js.foundation/>\nCopyright and related rights for sample code are waived via CC0. Sample",
+   "source": "https://www.npmjs.com/package/lodash.isequal/v/4.5.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "lodash.isequal-4.5.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "lodash.isfunction-3.0.9",
+   "name": "lodash.isfunction",
+   "version": "3.0.9",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright JS Foundation and other contributors <https://js.foundation/>\nCopyright and related rights for sample code are waived via CC0. Sample",
+   "source": "https://www.npmjs.com/package/lodash.isfunction/v/3.0.9",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "lodash.isfunction-3.0.9/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "lodash.isnil-4.0.0",
+   "name": "lodash.isnil",
+   "version": "4.0.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright 2012-2016 The Dojo Foundation <http://dojofoundation.org/>",
+   "source": "https://www.npmjs.com/package/lodash.isnil/v/4.0.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "lodash.isnil-4.0.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "lodash.isundefined-3.0.1",
+   "name": "lodash.isundefined",
+   "version": "3.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright 2012-2015 The Dojo Foundation <http://dojofoundation.org/>",
+   "source": "https://www.npmjs.com/package/lodash.isundefined/v/3.0.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "lodash.isundefined-3.0.1/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "id": "lodash.uniq-4.5.0",
+   "name": "lodash.uniq",
+   "version": "4.5.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright jQuery Foundation and other contributors <https://jquery.org/>\nCopyright and related rights for sample code are waived via CC0. Sample",
+   "source": "https://www.npmjs.com/package/lodash.uniq/v/4.5.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "lodash.uniq-4.5.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "math-intrinsics-1.1.0",
+   "name": "math-intrinsics",
+   "version": "1.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 ECMAScript Shims",
+   "source": "https://www.npmjs.com/package/math-intrinsics/v/1.1.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "math-intrinsics-1.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "md5.js-1.3.5",
+   "name": "md5.js",
+   "version": "1.3.5",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2016 Kirill Fomichev",
+   "source": "https://www.npmjs.com/package/md5.js/v/1.3.5",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "md5.js-1.3.5/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "miller-rabin-4.0.1",
+   "name": "miller-rabin",
+   "version": "4.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2014.",
+   "source": "https://www.npmjs.com/package/miller-rabin/v/4.0.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "miller-rabin-4.0.1/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "minimalistic-assert-1.0.1",
+   "name": "minimalistic-assert",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2015 Calvin Metcalf",
+   "source": "https://www.npmjs.com/package/minimalistic-assert/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0",
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "minimalistic-assert-1.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "minimalistic-crypto-utils-1.0.1",
+   "name": "minimalistic-crypto-utils",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Fedor Indutny, 2017.",
+   "source": "https://www.npmjs.com/package/minimalistic-crypto-utils/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "minimalistic-crypto-utils-1.0.1/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "nanoid-6.0.2",
+   "name": "nanoid",
+   "version": "6.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright 2017 Andrey Sitnik <andrey@sitnik.es>",
+   "source": "https://www.npmjs.com/package/nanoid/v/6.0.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "nanoid-6.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "pako-1.0.10",
+   "name": "pako",
+   "version": "1.0.10",
+   "group": "bundled",
+   "license": "(MIT AND Zlib)",
+   "copyright": "Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn",
+   "source": "https://www.npmjs.com/package/pako/v/1.0.10",
+   "usage": null,
+   "bundledIn": [
+    "pdf-lib 1.17.1"
+   ],
+   "versionNote": "版本依据 pdf-lib 1.17.1 发布包中的 yarn.lock。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "pako-1.0.10/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "pako-1.0.11",
+   "name": "pako",
+   "version": "1.0.11",
+   "group": "bundled",
+   "license": "(MIT AND Zlib)",
+   "copyright": "Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn",
+   "source": "https://www.npmjs.com/package/pako/v/1.0.11",
+   "usage": null,
+   "bundledIn": [
+    "pdf-lib 1.17.1"
+   ],
+   "versionNote": "版本依据 pdf-lib 1.17.1 发布包中的 yarn.lock。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "pako-1.0.11/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "pako-1.0.5",
+   "name": "pako",
+   "version": "1.0.5",
+   "group": "bundled",
+   "license": "(MIT AND Zlib)",
+   "copyright": "Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn",
+   "source": "https://www.npmjs.com/package/pako/v/1.0.5",
+   "usage": null,
+   "bundledIn": [
+    "jszip 3.10.1"
+   ],
+   "versionNote": "版本依据 jszip 3.10.1 的 package-lock.json。亦随附于 exceljs、docx 所含的 jszip。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "pako-1.0.5/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "parse-asn1-5.1.6",
+   "name": "parse-asn1",
+   "version": "5.1.6",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright (c) 2017, crypto-browserify contributors",
+   "source": "https://www.npmjs.com/package/parse-asn1/v/5.1.6",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "parse-asn1-5.1.6/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "pbkdf2-3.1.2",
+   "name": "pbkdf2",
+   "version": "3.1.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014 Daniel Cousens",
+   "source": "https://www.npmjs.com/package/pbkdf2/v/3.1.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "pbkdf2-3.1.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "possible-typed-array-names-1.0.0",
+   "name": "possible-typed-array-names",
+   "version": "1.0.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2024 Jordan Harband",
+   "source": "https://www.npmjs.com/package/possible-typed-array-names/v/1.0.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "possible-typed-array-names-1.0.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "process-0.11.10",
+   "name": "process",
+   "version": "0.11.10",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2013 Roman Shtylman <shtylman@gmail.com>",
+   "source": "https://www.npmjs.com/package/process/v/0.11.10",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "process-0.11.10/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "process-nextick-args-2.0.1",
+   "name": "process-nextick-args",
+   "version": "2.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015 Calvin Metcalf",
+   "source": "https://www.npmjs.com/package/process-nextick-args/v/2.0.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "license.md",
+     "path": "process-nextick-args-2.0.1/license.md"
+    }
+   ]
+  },
+  {
+   "id": "public-encrypt-4.0.3",
+   "name": "public-encrypt",
+   "version": "4.0.3",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 Calvin Metcalf",
+   "source": "https://www.npmjs.com/package/public-encrypt/v/4.0.3",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "public-encrypt-4.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "randombytes-2.1.0",
+   "name": "randombytes",
+   "version": "2.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 crypto-browserify",
+   "source": "https://www.npmjs.com/package/randombytes/v/2.1.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "randombytes-2.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "randomfill-1.0.4",
+   "name": "randomfill",
+   "version": "1.0.4",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 crypto-browserify",
+   "source": "https://www.npmjs.com/package/randomfill/v/1.0.4",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "randomfill-1.0.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "readable-stream-2.3.8",
+   "name": "readable-stream",
+   "version": "2.3.8",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Node.js contributors. All rights reserved.\nCopyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/readable-stream/v/2.3.8",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "readable-stream-2.3.8/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "readable-stream-3.6.2",
+   "name": "readable-stream",
+   "version": "3.6.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Node.js contributors. All rights reserved.\nCopyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/readable-stream/v/3.6.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0",
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "readable-stream-3.6.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "regenerator-runtime-0.13.11",
+   "name": "regenerator-runtime",
+   "version": "0.13.11",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-present, Facebook, Inc.",
+   "source": "https://www.npmjs.com/package/regenerator-runtime/v/0.13.11",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "regenerator-runtime-0.13.11/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "ripemd160-2.0.2",
+   "name": "ripemd160",
+   "version": "2.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2016 crypto-browserify",
+   "source": "https://www.npmjs.com/package/ripemd160/v/2.0.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "ripemd160-2.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "safe-buffer-5.1.2",
+   "name": "safe-buffer",
+   "version": "5.1.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) Feross Aboukhadijeh",
+   "source": "https://www.npmjs.com/package/safe-buffer/v/5.1.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "safe-buffer-5.1.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "safe-buffer-5.2.1",
+   "name": "safe-buffer",
+   "version": "5.2.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) Feross Aboukhadijeh",
+   "source": "https://www.npmjs.com/package/safe-buffer/v/5.2.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "safe-buffer-5.2.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "safer-buffer-2.1.2",
+   "name": "safer-buffer",
+   "version": "2.1.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018 Nikita Skovoroda <chalkerx@gmail.com>",
+   "source": "https://www.npmjs.com/package/safer-buffer/v/2.1.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "safer-buffer-2.1.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "sax-1.2.4",
+   "name": "sax",
+   "version": "1.2.4",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors\nCopyright Mathias Bynens <https://mathiasbynens.be/>",
+   "source": "https://www.npmjs.com/package/sax/v/1.2.4",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "sax-1.2.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "saxes-5.0.1",
+   "name": "saxes",
+   "version": "5.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright (c) Contributors\nCopyright (c) Isaac Z. Schlueter and Contributors\nCopyright Mathias Bynens <https://mathiasbynens.be/>",
+   "source": "https://www.npmjs.com/package/saxes/v/5.0.1",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "saxes-5.0.1/LICENSE",
+     "note": "发布包未附许可证文件，此文件取自官方仓库 v5.0.1 标签。"
+    }
+   ]
+  },
+  {
+   "id": "seedrandom-3.0.5",
+   "name": "seedrandom",
+   "version": "3.0.5",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright 2019 David Bau.",
+   "source": "https://www.npmjs.com/package/seedrandom/v/3.0.5",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "README-license-section.txt",
+     "path": "seedrandom-3.0.5/README-license-section.txt",
+     "note": "发布包未附许可证文件，此为 README 中的许可证部分。"
+    }
+   ]
+  },
+  {
+   "id": "set-function-length-1.2.2",
+   "name": "set-function-length",
+   "version": "1.2.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) Jordan Harband and contributors",
+   "source": "https://www.npmjs.com/package/set-function-length/v/1.2.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "set-function-length-1.2.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "setimmediate-1.0.5",
+   "name": "setimmediate",
+   "version": "1.0.5",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, and Domenic Denicola",
+   "source": "https://www.npmjs.com/package/setimmediate/v/1.0.5",
+   "usage": null,
+   "bundledIn": [
+    "jszip 3.10.1"
+   ],
+   "versionNote": "版本依据 jszip 3.10.1 的 package-lock.json。亦随附于 exceljs、docx 所含的 jszip。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "setimmediate-1.0.5/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "id": "sha.js-2.4.11",
+   "name": "sha.js",
+   "version": "2.4.11",
+   "group": "bundled",
+   "license": "(MIT AND BSD-3-Clause)",
+   "copyright": "Copyright (c) 2013-2018 sha.js contributors\nCopyright (c) 1998 - 2009, Paul Johnston & Contributors",
+   "source": "https://www.npmjs.com/package/sha.js/v/2.4.11",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "sha.js-2.4.11/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "stream-browserify-2.0.2",
+   "name": "stream-browserify",
+   "version": "2.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) James Halliday",
+   "source": "https://www.npmjs.com/package/stream-browserify/v/2.0.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "stream-browserify-2.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "stream-browserify-3.0.0",
+   "name": "stream-browserify",
+   "version": "3.0.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) James Halliday",
+   "source": "https://www.npmjs.com/package/stream-browserify/v/3.0.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "stream-browserify-3.0.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "string_decoder-1.1.1",
+   "name": "string_decoder",
+   "version": "1.1.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Node.js contributors. All rights reserved.\nCopyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/string_decoder/v/1.1.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "string_decoder-1.1.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "string_decoder-1.3.0",
+   "name": "string_decoder",
+   "version": "1.3.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Node.js contributors. All rights reserved.\nCopyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/string_decoder/v/1.3.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "string_decoder-1.3.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "timers-browserify-1.4.2",
+   "name": "timers-browserify",
+   "version": "1.4.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright © 2012 J. Ryan Stinnett <jryans@gmail.com>\nCopyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/timers-browserify/v/1.4.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "timers-browserify-1.4.2/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "tiny-emitter-2.1.0",
+   "name": "tiny-emitter",
+   "version": "2.1.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2017 Scott Corgan",
+   "source": "https://www.npmjs.com/package/tiny-emitter/v/2.1.0",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "tiny-emitter-2.1.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "tslib-1.11.1",
+   "name": "tslib",
+   "version": "1.11.1",
+   "group": "bundled",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (c) Microsoft Corporation. All rights reserved.",
+   "source": "https://www.npmjs.com/package/tslib/v/1.11.1",
+   "usage": null,
+   "bundledIn": [
+    "pdf-lib 1.17.1"
+   ],
+   "versionNote": "版本依据 pdf-lib 1.17.1 发布包中的 yarn.lock。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "tslib-1.11.1/LICENSE.txt"
+    },
+    {
+     "title": "CopyrightNotice.txt",
+     "path": "tslib-1.11.1/CopyrightNotice.txt"
+    }
+   ]
+  },
+  {
+   "id": "typed-function-4.2.1",
+   "name": "typed-function",
+   "version": "4.2.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014-2024 Jos de Jong",
+   "source": "https://www.npmjs.com/package/typed-function/v/4.2.1",
+   "usage": null,
+   "bundledIn": [
+    "mathjs 15.2.0"
+   ],
+   "versionNote": "版本依据 mathjs 15.2.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "typed-function-4.2.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "util-0.10.4",
+   "name": "util",
+   "version": "0.10.4",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/util/v/0.10.4",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "util-0.10.4/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "util-0.12.5",
+   "name": "util",
+   "version": "0.12.5",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Joyent, Inc. and other Node contributors. All rights reserved.",
+   "source": "https://www.npmjs.com/package/util/v/0.12.5",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "util-0.12.5/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "util-deprecate-1.0.2",
+   "name": "util-deprecate",
+   "version": "1.0.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>",
+   "source": "https://www.npmjs.com/package/util-deprecate/v/1.0.2",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0",
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "util-deprecate-1.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "uuid-8.3.2",
+   "name": "uuid",
+   "version": "8.3.2",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2010-2020 Robert Kieffer and other contributors",
+   "source": "https://www.npmjs.com/package/uuid/v/8.3.2",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "uuid-8.3.2/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "vite-plugin-node-polyfills-0.28.0",
+   "name": "vite-plugin-node-polyfills",
+   "version": "0.28.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2022 David R. Myers",
+   "source": "https://www.npmjs.com/package/vite-plugin-node-polyfills/v/0.28.0",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "vite-plugin-node-polyfills-0.28.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "which-typed-array-1.1.19",
+   "name": "which-typed-array",
+   "version": "1.1.19",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2015 Jordan Harband",
+   "source": "https://www.npmjs.com/package/which-typed-array/v/1.1.19",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "which-typed-array-1.1.19/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "xml-1.0.1",
+   "name": "xml",
+   "version": "1.0.1",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2011-2016 Dylan Greene <dylang@gmail.com>",
+   "source": "https://www.npmjs.com/package/xml/v/1.0.1",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "xml-1.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "xml-js-1.6.11",
+   "name": "xml-js",
+   "version": "1.6.11",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2016-2017 Yousuf Almarzooqi",
+   "source": "https://www.npmjs.com/package/xml-js/v/1.6.11",
+   "usage": null,
+   "bundledIn": [
+    "docx 9.10.0"
+   ],
+   "versionNote": "版本依据 docx 9.10.0 的 package-lock.json。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "xml-js-1.6.11/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "xmlchars-2.2.0",
+   "name": "xmlchars",
+   "version": "2.2.0",
+   "group": "bundled",
+   "license": "MIT",
+   "copyright": "Copyright Louis-Dominique Dubeau and contributors to xmlchars",
+   "source": "https://www.npmjs.com/package/xmlchars/v/2.2.0",
+   "usage": null,
+   "bundledIn": [
+    "exceljs 4.4.0"
+   ],
+   "versionNote": "exceljs 4.4.0 未提供锁定文件，版本系按其依赖范围推定（2023-10-19 前发布的最高符合版本）。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "xmlchars-2.2.0/LICENSE"
+    }
+   ]
+  }
+ ]
+}

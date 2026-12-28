@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+	</array>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>在你同意后，AI 可以按你的要求定闹钟、修改和删除闹钟，到点像系统闹钟一样响铃。每次操作前都会先问你。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>只在你打开“定位保活”后使用：回答还在写时你切到后台，用低精度定位让本应用继续运行，写完或回到本应用就停。位置不保存、不上传，也不用于其他用途。</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
+</dict>
+</plist>

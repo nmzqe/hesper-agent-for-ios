@@ -1,0 +1,34 @@
+[
+  {
+    "id": "unclosed",
+    "source": "\\frac{a}{b"
+  },
+  {
+    "id": "unknown",
+    "source": "\\notarealcommand{x}"
+  },
+  {
+    "id": "mismatched-env",
+    "source": "\\begin{matrix}a\\end{cases}"
+  },
+  {
+    "id": "dangling-script",
+    "source": "x^"
+  },
+  {
+    "id": "missing-right",
+    "source": "\\left(x"
+  },
+  {
+    "id": "extra-close",
+    "source": "x}"
+  },
+  {
+    "id": "text-unclosed",
+    "source": "\\text{中文"
+  },
+  {
+    "id": "misplaced-align",
+    "source": "x&y"
+  }
+]
