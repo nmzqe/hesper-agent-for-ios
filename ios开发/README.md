@@ -73,6 +73,9 @@ ios开发/
     │   ├── ConversationQuickSettingsSheet.swift ← 对话快捷设置 Sheet
     │   ├── MessageBubble.swift ← 气泡主体与中文富文本、流式播放、TextKit、CJK、LaTeX
     │   ├── MessageBubbleChrome.swift ← 工具时间线、工具行 / 浏览器行、小点阵（`DotMatrixSpinner`）、恢复卡、附件和生成图片等非富文本壳层
+    │   ├── MarkdownInlineRenderer.swift ← 正文一行字怎么画：行内样式、`<mark>` 高亮、注音、行内公式、中文旁加粗/斜体记号整理和它们的缓存（第 207 条 11-16 从 MessageBubble.swift 原样拆出）
+    │   ├── PlainTextBlocks.swift ← 思考区分块显示：思考的字按段冻成块、只建屏幕附近的、量高度、共用内存额度（第 207 条 11-16 从 MessageBubble.swift 原样拆出）
+    │   ├── MarkdownTableViews.swift ← 表格：SwiftUI 表格、UIKit 分块画的表格、大表格的滑动框、横向滑动提示条（第 207 条 11-16 从 MessageBubble.swift 原样拆出）
     │   ├── RichMarkdownRenderer.swift ← reasoning 与 answer 共用的 Markdown/LaTeX 解析模型
     │   ├── SettingsView.swift    ← 设置入口；正在按职责逐批拆分
     │   └── Settings/
@@ -87,7 +90,7 @@ ios开发/
     └── Assets.xcassets/          ← App 图标和颜色资源
 ```
 
-当前拆分状态（2026-10-31 按 `wc -l` 实测，含空行和注释）：`SettingsView.swift` 272 行；`ChatView.swift` 1,972 行，快捷设置文件 `ConversationQuickSettingsSheet.swift` 1,020 行；`ConversationDatabase.swift` 4,496 行；`ChatStore.swift` 11,428 行，另拆出的 `ContextWindowFeedbackParser.swift` 281 行；`MessageBubble.swift` 16,013 行，另拆出的非富文本 `MessageBubbleChrome.swift` 2,324 行；`Wenxia/` 下全部生产 Swift 106 个文件、103,406 行。这些文件在拆分之后一直在增长，数字以现测为准。
+当前拆分状态（2026-10-31 按 `wc -l` 实测，含空行和注释）：`SettingsView.swift` 272 行；`ChatView.swift` 1,972 行，快捷设置文件 `ConversationQuickSettingsSheet.swift` 1,020 行；`ConversationDatabase.swift` 4,496 行；`ChatStore.swift` 11,428 行，另拆出的 `ContextWindowFeedbackParser.swift` 281 行；`MessageBubble.swift` 16,013 行，另拆出的非富文本 `MessageBubbleChrome.swift` 2,324 行；`Wenxia/` 下全部生产 Swift 106 个文件、103,406 行。这些文件在拆分之后一直在增长，数字以现测为准。2026-11-16 起按第 207 条继续拆 `MessageBubble.swift`（一块一块原样搬，不改行为）：第 1 步拆出 `MarkdownInlineRenderer.swift`，第 2 步拆出 `PlainTextBlocks.swift`，第 3 步拆出 `MarkdownTableViews.swift`，`MessageBubble.swift` 17,031 → 14,746 → 13,929 → 12,378 行，拆到这里先停；进度见[问题清单第 207 条](../文档/问题清单.md)。
 
 
 `MessageBubbleChrome.swift` 只保存工具时间线、恢复卡、错误详情、附件、头像、生成图片等非富文本壳层。中文富文本、reasoning、流式播放、Markdown 缓存、TextKit、CJK 和 LaTeX 核心仍原样留在主文件；当前生产解析器的 10 组中文样例已通过。这部分改动风险较高，后续拆分每次只搬一小块，搬完核对并跑相关测试。

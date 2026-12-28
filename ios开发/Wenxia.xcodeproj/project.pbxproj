@@ -98,6 +98,9 @@
 		1A0000010000000000000053 /* ChatStore+ModelDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000001000000000000014C /* ChatStore+ModelDiscovery.swift */; };
 		1A0000010000000000000054 /* ContextWindowFeedbackParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000001000000000000014D /* ContextWindowFeedbackParser.swift */; };
 		1A0000010000000000000055 /* MessageBubbleChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000001000000000000014E /* MessageBubbleChrome.swift */; };
+		1A0000010000000000000D01 /* MarkdownInlineRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000D02 /* MarkdownInlineRenderer.swift */; };
+		1A0000010000000000000D03 /* PlainTextBlocks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000D04 /* PlainTextBlocks.swift */; };
+		1A0000010000000000000D05 /* MarkdownTableViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000D06 /* MarkdownTableViews.swift */; };
 		1A0000010000000000000056 /* PDFDocumentExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000001000000000000014F /* PDFDocumentExtractor.swift */; };
 		1A0000010000000000000057 /* ResponsesContextChain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000150 /* ResponsesContextChain.swift */; };
 		1A0000010000000000000058 /* DebugAPIKeyBinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000151 /* DebugAPIKeyBinding.swift */; };
@@ -246,6 +249,9 @@
 		1A000001000000000000014C /* ChatStore+ModelDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+ModelDiscovery.swift"; sourceTree = "<group>"; };
 		1A000001000000000000014D /* ContextWindowFeedbackParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextWindowFeedbackParser.swift; sourceTree = "<group>"; };
 		1A000001000000000000014E /* MessageBubbleChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBubbleChrome.swift; sourceTree = "<group>"; };
+		1A0000010000000000000D02 /* MarkdownInlineRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownInlineRenderer.swift; sourceTree = "<group>"; };
+		1A0000010000000000000D04 /* PlainTextBlocks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlainTextBlocks.swift; sourceTree = "<group>"; };
+		1A0000010000000000000D06 /* MarkdownTableViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownTableViews.swift; sourceTree = "<group>"; };
 		1A000001000000000000014F /* PDFDocumentExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFDocumentExtractor.swift; sourceTree = "<group>"; };
 		1A0000010000000000000150 /* ResponsesContextChain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResponsesContextChain.swift; sourceTree = "<group>"; };
 		1A0000010000000000000151 /* DebugAPIKeyBinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugAPIKeyBinding.swift; sourceTree = "<group>"; };
@@ -395,6 +401,9 @@
 				1A0000010000000000000909 /* ConversationFileViews.swift */,
 				1A0000010000000000000105 /* MessageBubble.swift */,
 				1A000001000000000000014E /* MessageBubbleChrome.swift */,
+				1A0000010000000000000D02 /* MarkdownInlineRenderer.swift */,
+				1A0000010000000000000D04 /* PlainTextBlocks.swift */,
+				1A0000010000000000000D06 /* MarkdownTableViews.swift */,
 				1A0000010000000000000B0C /* ToolActivityIcon.swift */,
 				1A0000010000000000000B0D /* MermaidDiagram.swift */,
 				1A0000010000000000000B0E /* FileTypeIcon.swift */,
@@ -533,6 +542,9 @@
 				1A0000010000000000000049 /* ConversationQuickSettingsSheet.swift in Sources */,
 				1A0000010000000000000005 /* MessageBubble.swift in Sources */,
 				1A0000010000000000000055 /* MessageBubbleChrome.swift in Sources */,
+				1A0000010000000000000D01 /* MarkdownInlineRenderer.swift in Sources */,
+				1A0000010000000000000D03 /* PlainTextBlocks.swift in Sources */,
+				1A0000010000000000000D05 /* MarkdownTableViews.swift in Sources */,
 				1A0000010000000000000A0C /* ToolActivityIcon.swift in Sources */,
 				1A0000010000000000000A0D /* MermaidDiagram.swift in Sources */,
 				1A0000010000000000000A0E /* FileTypeIcon.swift in Sources */,
@@ -763,7 +775,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -779,7 +791,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
@@ -799,7 +811,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
@@ -815,7 +827,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.2;
+				MARKETING_VERSION = 1.3;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
