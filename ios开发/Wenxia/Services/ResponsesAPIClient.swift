@@ -16,7 +16,7 @@ struct ResponsesAPIClient: Sendable {
             apiKey: apiKey,
             path: APIProtocolMode.responses.path
         )
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,
@@ -59,7 +59,7 @@ struct ResponsesAPIClient: Sendable {
             apiKey: apiKey,
             path: APIProtocolMode.responses.path
         )
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,

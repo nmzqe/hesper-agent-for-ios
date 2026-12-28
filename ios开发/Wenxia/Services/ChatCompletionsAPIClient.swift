@@ -25,7 +25,7 @@ struct ChatCompletionsAPIClient: Sendable {
         var responseData: Data?
 
         while true {
-            request.httpBody = try JSONEncoder().encode(
+            request.httpBody = try JSONEncoder.modelRequest().encode(
                 makeBody(
                     request: chatRequest,
                     session: session,
@@ -117,7 +117,7 @@ struct ChatCompletionsAPIClient: Sendable {
 
         while true {
             let didYieldFromAttempt = LockedBoolean()
-            request.httpBody = try JSONEncoder().encode(
+            request.httpBody = try JSONEncoder.modelRequest().encode(
                 makeBody(
                     request: chatRequest,
                     session: session,

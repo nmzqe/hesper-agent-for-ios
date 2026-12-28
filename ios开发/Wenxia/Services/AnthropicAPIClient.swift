@@ -12,7 +12,7 @@ struct AnthropicAPIClient: Sendable {
         tools: [ToolDefinition] = []
     ) async throws -> ClientResult {
         var request = try makeRequest(configuration: configuration, apiKey: apiKey)
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,
@@ -58,7 +58,7 @@ struct AnthropicAPIClient: Sendable {
         continuation: AsyncThrowingStream<ClientStreamEvent, Error>.Continuation
     ) async throws {
         var request = try makeRequest(configuration: configuration, apiKey: apiKey)
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,

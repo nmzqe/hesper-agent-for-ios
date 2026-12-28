@@ -66,6 +66,20 @@ struct UsageGroup: UsageTokenCounts, Sendable, Equatable {
     var cachedInputTokens: Int
 }
 
+/// 一个对话的缓存命中（第 216 条）。
+/// 只算回答和调工具的请求（带着整段对话的那些；起标题、压缩、整理记忆不算）。命中率 = 命中缓存的输入 ÷ 输入。
+/// 只给这个对话合计的，不给"最近一次"的。
+struct UsageCacheHits: Sendable, Equatable {
+    /// 这个对话合计：给了缓存数的那些请求加起来算；一次都没给就是 nil。
+    var total: Double?
+
+    /// 上下文弹出框里写的：没有就是"-"。
+    static func text(_ rate: Double?) -> String {
+        guard let rate else { return "-" }
+        return "\(Int((min(1, max(0, rate)) * 100).rounded()))%"
+    }
+}
+
 /// 明细里的一行对应账本里的哪些记录（第 132 条：左滑只删它在这段时间的记录）。
 enum UsageMatch: Sendable, Equatable {
     case model(provider: String, model: String)

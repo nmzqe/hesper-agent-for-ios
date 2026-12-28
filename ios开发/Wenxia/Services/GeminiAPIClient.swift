@@ -33,7 +33,7 @@ struct GeminiAPIClient: Sendable {
         tools: [ToolDefinition] = []
     ) async throws -> ClientResult {
         var request = try makeRequest(configuration: configuration, apiKey: apiKey, stream: false)
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,
@@ -77,7 +77,7 @@ struct GeminiAPIClient: Sendable {
         continuation: AsyncThrowingStream<ClientStreamEvent, Error>.Continuation
     ) async throws {
         var request = try makeRequest(configuration: configuration, apiKey: apiKey, stream: true)
-        request.httpBody = try JSONEncoder().encode(
+        request.httpBody = try JSONEncoder.modelRequest().encode(
             makeBody(
                 request: chatRequest,
                 session: session,
