@@ -54,7 +54,7 @@ extension ChatStore {
         session.previousResponseID = nil
         touchSession(&session)
         sessions[location.sessionIndex] = session
-        persist()
+        persistChangedSession(id: session.id)   // 第 342 条：切回答版本只动这一个对话
     }
 
     func shouldRetryWithoutStreaming(after error: Error) -> Bool {

@@ -5,24 +5,24 @@ import Foundation
 extension ChatStore {
     func updateTheme(_ theme: AppTheme) {
         settings.theme = theme
-        persist()
+        persistAppSettings()
     }
 
     /// 换配色时强调色换回"跟随配色"：配色自带的强调色才配得上它的底色。
     func updatePalette(_ palette: AppPalette) {
         settings.palette = palette
         settings.accentColor = .automatic
-        persist()
+        persistAppSettings()
     }
 
     func updateAccentColor(_ accentColor: AppAccentColor) {
         settings.accentColor = accentColor
-        persist()
+        persistAppSettings()
     }
 
     func updateFontSize(_ fontSize: AppFontSize) {
         settings.fontSize = fontSize
-        persist()
+        persistAppSettings()
     }
 
     /// 首页显示什么（第 64 条）：开关小组件、排顺序、问候开关。
@@ -33,29 +33,29 @@ extension ChatStore {
 
     func updateShowMessageStats(_ isEnabled: Bool) {
         settings.showMessageStats = isEnabled
-        persist()
+        persistAppSettings()
     }
 
     func updateShowsComposerNote(_ isOn: Bool) {
         settings.showsComposerNote = isOn
-        persist()
+        persistAppSettings()
     }
 
     /// 第 138 条：设置 → 后台与提醒 页的开关（11-11 第 173 条拿掉了定位保活）。
     func updateStepDoneSound(_ isOn: Bool) {
         settings.stepDoneSound = isOn
-        persist()
+        persistAppSettings()
     }
 
     func updateFinishAlert(_ isOn: Bool) {
         settings.finishAlert = isOn
-        persist()
+        persistAppSettings()
     }
 
     /// 第 173 条：回答时屏幕不锁（默认开）。
     func updateKeepScreenAwake(_ isOn: Bool) {
         settings.keepScreenAwake = isOn
-        persist()
+        persistAppSettings()
     }
 
     func updateTextEncodingParsingMode(_ mode: TextEncodingParsingMode) {
@@ -89,7 +89,7 @@ extension ChatStore {
         } else {
             settings.messageStatItems.remove(item)
         }
-        persist()
+        persistAppSettings()
     }
 
     func savePromptTemplate(title: String, content: String) {
@@ -104,7 +104,7 @@ extension ChatStore {
             PromptTemplate(title: trimmedTitle, content: trimmedContent),
             at: 0
         )
-        persist()
+        persistAppSettings()
     }
 
     func updatePromptTemplate(_ template: PromptTemplate, title: String, content: String) {
@@ -123,13 +123,13 @@ extension ChatStore {
                 PromptTemplate(title: trimmedTitle, content: trimmedContent),
                 at: 0
             )
-            persist()
+            persistAppSettings()
             return
         }
 
         settings.promptTemplates[index].title = trimmedTitle
         settings.promptTemplates[index].content = trimmedContent
-        persist()
+        persistAppSettings()
     }
 
     func updateSystemPromptTemplate(_ template: PromptTemplate, title: String, content: String) {
@@ -149,16 +149,16 @@ extension ChatStore {
         }
         settings.systemPromptTemplates[updatedIndex].title = trimmedTitle
         settings.systemPromptTemplates[updatedIndex].content = trimmedContent
-        persist()
+        persistAppSettings()
     }
 
     func deletePromptTemplate(_ template: PromptTemplate) {
         settings.promptTemplates.removeAll { $0.id == template.id }
-        persist()
+        persistAppSettings()
     }
 
     func deleteSystemPromptTemplate(_ template: PromptTemplate) {
         settings.systemPromptTemplates.removeAll { $0.id == template.id }
-        persist()
+        persistAppSettings()
     }
 }

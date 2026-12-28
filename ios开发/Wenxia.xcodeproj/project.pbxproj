@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1A0000010000000000000E28 /* SSHSettingsPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E29 /* SSHSettingsPages.swift */; };
+		1A0000010000000000000E26 /* ChatStore+SSH.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E27 /* ChatStore+SSH.swift */; };
+		1A0000010000000000000E24 /* SSHTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E25 /* SSHTools.swift */; };
+		1A0000010000000000000E22 /* SSHClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E23 /* SSHClient.swift */; };
+		1A0000010000000000000E20 /* SSHServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E21 /* SSHServer.swift */; };
 		1A0000010000000000000C03 /* AgentUnlockViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000C04 /* AgentUnlockViews.swift */; };
 		1A0000010000000000000C01 /* AgentPurchase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000C02 /* AgentPurchase.swift */; };
 		8D19DC3276264EAB935FD001 /* DevelopmentDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D19DC3276264EAB935FD002 /* DevelopmentDiagnostics.swift */; };
@@ -16,6 +21,7 @@
 		1A0000010000000000000063 /* PreparedConversationList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000156 /* PreparedConversationList.swift */; };
 		1A0000010000000000000001 /* WenxiaApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000101 /* WenxiaApp.swift */; };
 		1A0000010000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000102 /* ContentView.swift */; };
+		1A0000010000000000000E2A /* LaunchSplash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E2B /* LaunchSplash.swift */; };
 		1A0000010000000000000003 /* SessionListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000103 /* SessionListView.swift */; };
 		1A0000010000000000000004 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000104 /* ChatView.swift */; };
 		1A0000010000000000000802 /* ContextUsageRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000902 /* ContextUsageRing.swift */; };
@@ -95,6 +101,10 @@
 		1A0000010000000000000040 /* ChatStore+LocalAPIKeyImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000140 /* ChatStore+LocalAPIKeyImport.swift */; };
 		1A0000010000000000000041 /* ChatStore+ThemeSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000141 /* ChatStore+ThemeSettings.swift */; };
 		1A0000010000000000000D23 /* ChatStore+ToolProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000D24 /* ChatStore+ToolProcess.swift */; };
+		1A0000010000000000000E16 /* SubagentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E17 /* SubagentViews.swift */; };
+		1A0000010000000000000E14 /* ChatStore+Subagents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E15 /* ChatStore+Subagents.swift */; };
+		1A0000010000000000000E12 /* SubagentTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E13 /* SubagentTools.swift */; };
+		1A0000010000000000000E10 /* Subagent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000E11 /* Subagent.swift */; };
 		1A0000010000000000000D25 /* ChatStore+Cancellation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000D26 /* ChatStore+Cancellation.swift */; };
 		1A0000010000000000000D27 /* ChatStore+SessionPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000D28 /* ChatStore+SessionPersistence.swift */; };
 		1A0000010000000000000042 /* ChatStore+Probes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000142 /* ChatStore+Probes.swift */; };
@@ -155,9 +165,17 @@
 		1A0000010000000000000803 /* UsageStatisticsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000903 /* UsageStatisticsPage.swift */; };
 		1A0000010000000000000804 /* UsageCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000010000000000000904 /* UsageCharts.swift */; };
 		1A0000010000000000000048 /* Markdown in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000010000000000000703 /* Markdown */; };
+		1A0000010000000000000E1D /* NIOSSH in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000010000000000000E1A /* NIOSSH */; };
+		1A0000010000000000000E1E /* NIOCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000010000000000000E1B /* NIOCore */; };
+		1A0000010000000000000E1F /* NIOPosix in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000010000000000000E1C /* NIOPosix */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		1A0000010000000000000E29 /* SSHSettingsPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHSettingsPages.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E27 /* ChatStore+SSH.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+SSH.swift"; sourceTree = "<group>"; };
+		1A0000010000000000000E25 /* SSHTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTools.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E23 /* SSHClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHClient.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E21 /* SSHServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHServer.swift; sourceTree = "<group>"; };
 		1A0000010000000000000C04 /* AgentUnlockViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUnlockViews.swift; sourceTree = "<group>"; };
 		1A0000010000000000000C02 /* AgentPurchase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentPurchase.swift; sourceTree = "<group>"; };
 		1A0000010000000000000157 /* JavaScriptSandbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JavaScriptSandbox.swift; sourceTree = "<group>"; };
@@ -203,6 +221,7 @@
 		1A0000010000000000000156 /* PreparedConversationList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreparedConversationList.swift; sourceTree = "<group>"; };
 		1A0000010000000000000101 /* WenxiaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WenxiaApp.swift; sourceTree = "<group>"; };
 		1A0000010000000000000102 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E2B /* LaunchSplash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchSplash.swift; sourceTree = "<group>"; };
 		1A0000010000000000000103 /* SessionListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionListView.swift; sourceTree = "<group>"; };
 		1A0000010000000000000104 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		1A0000010000000000000902 /* ContextUsageRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextUsageRing.swift; sourceTree = "<group>"; };
@@ -282,6 +301,10 @@
 		1A0000010000000000000140 /* ChatStore+LocalAPIKeyImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+LocalAPIKeyImport.swift"; sourceTree = "<group>"; };
 		1A0000010000000000000141 /* ChatStore+ThemeSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+ThemeSettings.swift"; sourceTree = "<group>"; };
 		1A0000010000000000000D24 /* ChatStore+ToolProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+ToolProcess.swift"; sourceTree = "<group>"; };
+		1A0000010000000000000E17 /* SubagentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentViews.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E15 /* ChatStore+Subagents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+Subagents.swift"; sourceTree = "<group>"; };
+		1A0000010000000000000E13 /* SubagentTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubagentTools.swift; sourceTree = "<group>"; };
+		1A0000010000000000000E11 /* Subagent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Subagent.swift; sourceTree = "<group>"; };
 		1A0000010000000000000D26 /* ChatStore+Cancellation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+Cancellation.swift"; sourceTree = "<group>"; };
 		1A0000010000000000000D28 /* ChatStore+SessionPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+SessionPersistence.swift"; sourceTree = "<group>"; };
 		1A0000010000000000000142 /* ChatStore+Probes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatStore+Probes.swift"; sourceTree = "<group>"; };
@@ -315,6 +338,9 @@
 			files = (
 				1A0000010000000000000048 /* Markdown in Frameworks */,
 				1A0000010000000000000018 /* WenxiaFormula in Frameworks */,
+				1A0000010000000000000E1D /* NIOSSH in Frameworks */,
+				1A0000010000000000000E1E /* NIOCore in Frameworks */,
+				1A0000010000000000000E1F /* NIOPosix in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -353,6 +379,8 @@
 				1A0000010000000000000107 /* APIProtocolMode.swift */,
 				1A0000010000000000000B01 /* AppLegal.swift */,
 				1A0000010000000000000108 /* AppSettings.swift */,
+				1A0000010000000000000E11 /* Subagent.swift */,
+				1A0000010000000000000E21 /* SSHServer.swift */,
 				1A0000010000000000000D08 /* APIConfigurationTypes.swift */,
 				1A0000010000000000000D0A /* APIConfiguration.swift */,
 				1A0000010000000000000D0C /* APIConfiguration+ContextCatalog.swift */,
@@ -394,6 +422,11 @@
 				1A0000010000000000000151 /* DebugAPIKeyBinding.swift */,
 				1A0000010000000000000141 /* ChatStore+ThemeSettings.swift */,
 				1A0000010000000000000D24 /* ChatStore+ToolProcess.swift */,
+				1A0000010000000000000E15 /* ChatStore+Subagents.swift */,
+				1A0000010000000000000E27 /* ChatStore+SSH.swift */,
+				1A0000010000000000000E13 /* SubagentTools.swift */,
+				1A0000010000000000000E25 /* SSHTools.swift */,
+				1A0000010000000000000E23 /* SSHClient.swift */,
 				1A0000010000000000000D26 /* ChatStore+Cancellation.swift */,
 				1A0000010000000000000D28 /* ChatStore+SessionPersistence.swift */,
 				1A0000010000000000000142 /* ChatStore+Probes.swift */,
@@ -457,10 +490,12 @@
 			children = (
 				1A0000010000000000000C04 /* AgentUnlockViews.swift */,
 				1A0000010000000000000102 /* ContentView.swift */,
+				1A0000010000000000000E2B /* LaunchSplash.swift */,
 				1A000001000000000000011E /* AppThemeStyle.swift */,
 				1A0000010000000000000103 /* SessionListView.swift */,
 				1A0000010000000000000104 /* ChatView.swift */,
 				1A0000010000000000000902 /* ContextUsageRing.swift */,
+				1A0000010000000000000E17 /* SubagentViews.swift */,
 				1A0000010000000000000156 /* PreparedConversationList.swift */,
 				1A0000010000000000000148 /* ConversationQuickSettingsSheet.swift */,
 				1A0000010000000000000138 /* ChatScrollSupport.swift */,
@@ -504,6 +539,7 @@
 				1A0000010000000000000132 /* ContextWindowLimitControl.swift */,
 				1A0000010000000000000133 /* MemoryManagementViews.swift */,
 				1A0000010000000000000134 /* GeneralSettingsPage.swift */,
+				1A0000010000000000000E29 /* SSHSettingsPages.swift */,
 				1A000001000000000000015F /* BrowserSettingsPage.swift */,
 				1A0000010000000000000B02 /* LegalPages.swift */,
 				1A0000010000000000000903 /* UsageStatisticsPage.swift */,
@@ -542,6 +578,9 @@
 			packageProductDependencies = (
 				1A0000010000000000000701 /* WenxiaFormula */,
 				1A0000010000000000000703 /* Markdown */,
+				1A0000010000000000000E1A /* NIOSSH */,
+				1A0000010000000000000E1B /* NIOCore */,
+				1A0000010000000000000E1C /* NIOPosix */,
 			);
 			productName = Wenxia;
 			productReference = 1A0000010000000000000111 /* Wenxia.app */;
@@ -575,6 +614,8 @@
 			packageReferences = (
 				1A0000010000000000000700 /* XCLocalSwiftPackageReference "FormulaEngine" */,
 				1A0000010000000000000702 /* XCRemoteSwiftPackageReference "swift-markdown" */,
+				1A0000010000000000000E18 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */,
+				1A0000010000000000000E19 /* XCRemoteSwiftPackageReference "swift-nio" */,
 			);
 			productRefGroup = 1A0000010000000000000206 /* Products */;
 			projectDirPath = "";
@@ -611,6 +652,7 @@
 				8D19DC3276264EAB935FD001 /* DevelopmentDiagnostics.swift in Sources */,
 				1A0000010000000000000001 /* WenxiaApp.swift in Sources */,
 				1A0000010000000000000002 /* ContentView.swift in Sources */,
+				1A0000010000000000000E2A /* LaunchSplash.swift in Sources */,
 				1A0000010000000000000003 /* SessionListView.swift in Sources */,
 				1A0000010000000000000004 /* ChatView.swift in Sources */,
 				1A0000010000000000000802 /* ContextUsageRing.swift in Sources */,
@@ -639,6 +681,7 @@
 				1A0000010000000000000032 /* ContextWindowLimitControl.swift in Sources */,
 				1A0000010000000000000033 /* MemoryManagementViews.swift in Sources */,
 				1A0000010000000000000034 /* GeneralSettingsPage.swift in Sources */,
+				1A0000010000000000000E28 /* SSHSettingsPages.swift in Sources */,
 				1A0000010000000000000035 /* ProviderListAndCreation.swift in Sources */,
 				1A0000010000000000000036 /* ProviderDetailPage.swift in Sources */,
 				1A0000010000000000000037 /* ModelListContent.swift in Sources */,
@@ -678,6 +721,14 @@
 				1A0000010000000000000058 /* DebugAPIKeyBinding.swift in Sources */,
 				1A0000010000000000000041 /* ChatStore+ThemeSettings.swift in Sources */,
 				1A0000010000000000000D23 /* ChatStore+ToolProcess.swift in Sources */,
+				1A0000010000000000000E16 /* SubagentViews.swift in Sources */,
+				1A0000010000000000000E14 /* ChatStore+Subagents.swift in Sources */,
+				1A0000010000000000000E26 /* ChatStore+SSH.swift in Sources */,
+				1A0000010000000000000E12 /* SubagentTools.swift in Sources */,
+				1A0000010000000000000E24 /* SSHTools.swift in Sources */,
+				1A0000010000000000000E22 /* SSHClient.swift in Sources */,
+				1A0000010000000000000E10 /* Subagent.swift in Sources */,
+				1A0000010000000000000E20 /* SSHServer.swift in Sources */,
 				1A0000010000000000000D25 /* ChatStore+Cancellation.swift in Sources */,
 				1A0000010000000000000D27 /* ChatStore+SessionPersistence.swift in Sources */,
 				1A0000010000000000000042 /* ChatStore+Probes.swift in Sources */,
@@ -891,7 +942,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.9;
+				MARKETING_VERSION = 2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
@@ -927,7 +978,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				MARKETING_VERSION = 1.9;
+				MARKETING_VERSION = 2.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-weak_framework",
@@ -980,6 +1031,22 @@
 				version = 0.8.0;
 			};
 		};
+		1A0000010000000000000E18 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-nio-ssh.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.15.4;
+			};
+		};
+		1A0000010000000000000E19 /* XCRemoteSwiftPackageReference "swift-nio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/apple/swift-nio.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.81.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -992,6 +1059,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 1A0000010000000000000702 /* XCRemoteSwiftPackageReference "swift-markdown" */;
 			productName = Markdown;
+		};
+		1A0000010000000000000E1A /* NIOSSH */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1A0000010000000000000E18 /* XCRemoteSwiftPackageReference "swift-nio-ssh" */;
+			productName = NIOSSH;
+		};
+		1A0000010000000000000E1B /* NIOCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1A0000010000000000000E19 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOCore;
+		};
+		1A0000010000000000000E1C /* NIOPosix */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1A0000010000000000000E19 /* XCRemoteSwiftPackageReference "swift-nio" */;
+			productName = NIOPosix;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

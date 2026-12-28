@@ -288,7 +288,7 @@ extension ChatStore {
                 didUpdate: &didUpdateMetadata
             )
             if didUpdateMetadata {
-                persist()
+                persistAppSettings()   // 第 342 条：只改了设置里这个模型的资料
             }
         }
 

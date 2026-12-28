@@ -1,5 +1,5 @@
 {
- "updated": "2026-10-30",
+ "updated": "2026-12-14",
  "groups": [
   {
    "id": "app",
@@ -56,6 +56,104 @@
     {
      "title": "COPYING",
      "path": "swift-cmark-0.8.0/COPYING"
+    }
+   ]
+  },
+  {
+   "id": "swift-nio-ssh-0.15.4",
+   "name": "swift-nio-ssh",
+   "version": "0.15.4",
+   "group": "app",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (c) 2019-2020 Apple Inc. and the SwiftNIO project authors",
+   "source": "https://github.com/apple/swift-nio-ssh",
+   "usage": "SSH 连接",
+   "bundledIn": [],
+   "versionNote": "版本依据 Package.resolved（提交 787f7de）。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "swift-nio-ssh-0.15.4/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "id": "swift-nio-2.106.0",
+   "name": "swift-nio",
+   "version": "2.106.0",
+   "group": "app",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2017, 2018 The SwiftNIO Project",
+   "source": "https://github.com/apple/swift-nio",
+   "usage": "网络连接（SSH 用）",
+   "bundledIn": [],
+   "versionNote": "版本依据 Package.resolved（提交 7934ad3）。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "swift-nio-2.106.0/LICENSE.txt"
+    },
+    {
+     "title": "NOTICE.txt",
+     "path": "swift-nio-2.106.0/NOTICE.txt"
+    }
+   ]
+  },
+  {
+   "id": "swift-crypto-5.2.0",
+   "name": "swift-crypto",
+   "version": "5.2.0",
+   "group": "app",
+   "license": "Apache-2.0",
+   "copyright": "Copyright 2019 The SwiftCrypto Project",
+   "source": "https://github.com/apple/swift-crypto",
+   "usage": "加密（SSH 用）",
+   "bundledIn": [],
+   "versionNote": "版本依据 Package.resolved（提交 b0b1963）。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "swift-crypto-5.2.0/LICENSE.txt"
+    },
+    {
+     "title": "NOTICE.txt",
+     "path": "swift-crypto-5.2.0/NOTICE.txt"
+    }
+   ]
+  },
+  {
+   "id": "swift-atomics-1.3.1",
+   "name": "swift-atomics",
+   "version": "1.3.1",
+   "group": "app",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (c) 2020 - 2025 Apple Inc. and the Swift project authors",
+   "source": "https://github.com/apple/swift-atomics",
+   "usage": "并发支持（SSH 的依赖）",
+   "bundledIn": [],
+   "versionNote": "版本依据 Package.resolved（提交 0442cb5）。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "swift-atomics-1.3.1/LICENSE.txt"
+    }
+   ]
+  },
+  {
+   "id": "swift-collections-1.7.7",
+   "name": "swift-collections",
+   "version": "1.7.7",
+   "group": "app",
+   "license": "Apache-2.0",
+   "copyright": "Copyright (c) 2021 - 2026 Apple Inc. and the Swift project authors",
+   "source": "https://github.com/apple/swift-collections",
+   "usage": "数据结构（SSH 的依赖）",
+   "bundledIn": [],
+   "versionNote": "版本依据 Package.resolved（提交 1fafba0）。",
+   "files": [
+    {
+     "title": "LICENSE.txt",
+     "path": "swift-collections-1.7.7/LICENSE.txt"
     }
    ]
   },
@@ -2857,6 +2955,744 @@
     {
      "title": "LICENSE",
      "path": "xmlchars-2.2.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "three-0.187.0",
+   "name": "three",
+   "version": "0.187.0",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright © 2010-2026 three.js authors",
+   "source": "https://www.npmjs.com/package/three/v/0.187.0",
+   "usage": "3D 绘图",
+   "bundledIn": [],
+   "versionNote": "App 里的 three.min.js 由 npm 发布包 three@0.187.0（已核对校验值）里的 build/three.core.js、build/three.module.js、examples/jsm/controls/OrbitControls.js 用 esbuild 0.28.2 打成一个文件并压缩，代码没改，文件开头写明了打法。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "three-0.187.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-7.9.2",
+   "name": "d3",
+   "version": "7.9.2",
+   "group": "js",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3/v/7.9.2",
+   "usage": "数据可视化",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 d3@7.9.2 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-7.9.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "matter-js-0.20.0",
+   "name": "matter-js",
+   "version": "0.20.0",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) Liam Brummitt and contributors.",
+   "source": "https://www.npmjs.com/package/matter-js/v/0.20.0",
+   "usage": "2D 物理",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 matter-js@0.20.0 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "matter-js-0.20.0/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "qrcode-generator-2.0.4",
+   "name": "qrcode-generator",
+   "version": "2.0.4",
+   "group": "js",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2009 Kazuhiko Arase",
+   "source": "https://www.npmjs.com/package/qrcode-generator/v/2.0.4",
+   "usage": "二维码生成",
+   "bundledIn": [],
+   "versionNote": "与 npm 发布包 qrcode-generator@2.0.4 一致，已核对校验值。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "qrcode-generator-2.0.4/LICENSE",
+     "note": "发布包未附许可证文件，此文件取自官方仓库 js2.0.4 标签。"
+    },
+    {
+     "title": "source-header.txt",
+     "path": "qrcode-generator-2.0.4/source-header.txt",
+     "note": "源码开头的许可声明（含 QR Code 商标说明）。"
+    }
+   ]
+  },
+  {
+   "id": "esbuild-0.28.2",
+   "name": "esbuild",
+   "version": "0.28.2",
+   "group": "toolchain",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2020 Evan Wallace",
+   "source": "https://www.npmjs.com/package/esbuild/v/0.28.2",
+   "usage": null,
+   "bundledIn": [
+    "three 0.187.0"
+   ],
+   "versionNote": "把 three 打成一个文件用的工具，打出来的文件里带了它的几行辅助代码。",
+   "files": [
+    {
+     "title": "LICENSE.md",
+     "path": "esbuild-0.28.2/LICENSE.md"
+    }
+   ]
+  },
+  {
+   "id": "d3-array-3.2.5",
+   "name": "d3-array",
+   "version": "3.2.5",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-array/v/3.2.5",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-array-3.2.5/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-axis-3.0.1",
+   "name": "d3-axis",
+   "version": "3.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-axis/v/3.0.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-axis-3.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-brush-3.0.1",
+   "name": "d3-brush",
+   "version": "3.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-brush/v/3.0.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-brush-3.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-chord-3.0.2",
+   "name": "d3-chord",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-chord/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-chord-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-color-3.1.1",
+   "name": "d3-color",
+   "version": "3.1.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-color/v/3.1.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-color-3.1.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-contour-4.0.3",
+   "name": "d3-contour",
+   "version": "4.0.3",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2012-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-contour/v/4.0.3",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-contour-4.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-delaunay-6.0.6",
+   "name": "d3-delaunay",
+   "version": "6.0.6",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2018-2026 Observable, Inc.\nCopyright 2021 Mapbox",
+   "source": "https://www.npmjs.com/package/d3-delaunay/v/6.0.6",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-delaunay-6.0.6/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-dispatch-3.0.2",
+   "name": "d3-dispatch",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-dispatch/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-dispatch-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-drag-3.0.1",
+   "name": "d3-drag",
+   "version": "3.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-drag/v/3.0.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-drag-3.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-dsv-3.0.2",
+   "name": "d3-dsv",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2013-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-dsv/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-dsv-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-ease-3.0.2",
+   "name": "d3-ease",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "BSD-3-Clause",
+   "copyright": "Copyright 2010-2026 Mike Bostock\nCopyright 2001 Robert Penner",
+   "source": "https://www.npmjs.com/package/d3-ease/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-ease-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-fetch-3.0.2",
+   "name": "d3-fetch",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2016-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-fetch/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-fetch-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-force-3.0.1",
+   "name": "d3-force",
+   "version": "3.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-force/v/3.0.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-force-3.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-format-3.1.3",
+   "name": "d3-format",
+   "version": "3.1.3",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-format/v/3.1.3",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-format-3.1.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-geo-3.1.2",
+   "name": "d3-geo",
+   "version": "3.1.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock\nCopyright 2008-2012 Charles Karney",
+   "source": "https://www.npmjs.com/package/d3-geo/v/3.1.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-geo-3.1.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-hierarchy-3.1.3",
+   "name": "d3-hierarchy",
+   "version": "3.1.3",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-hierarchy/v/3.1.3",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-hierarchy-3.1.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-interpolate-3.0.2",
+   "name": "d3-interpolate",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-interpolate/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-interpolate-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-path-3.1.1",
+   "name": "d3-path",
+   "version": "3.1.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2015-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-path/v/3.1.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-path-3.1.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-polygon-3.0.2",
+   "name": "d3-polygon",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-polygon/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-polygon-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-quadtree-3.0.2",
+   "name": "d3-quadtree",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-quadtree/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-quadtree-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-random-3.0.2",
+   "name": "d3-random",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-random/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-random-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-scale-4.0.3",
+   "name": "d3-scale",
+   "version": "4.0.3",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-scale/v/4.0.3",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-scale-4.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-scale-chromatic-3.1.1",
+   "name": "d3-scale-chromatic",
+   "version": "3.1.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock\nCopyright 2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania State University",
+   "source": "https://www.npmjs.com/package/d3-scale-chromatic/v/3.1.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-scale-chromatic-3.1.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-selection-3.0.1",
+   "name": "d3-selection",
+   "version": "3.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-selection/v/3.0.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-selection-3.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-shape-3.2.1",
+   "name": "d3-shape",
+   "version": "3.2.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-shape/v/3.2.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-shape-3.2.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-time-3.1.1",
+   "name": "d3-time",
+   "version": "3.1.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-time/v/3.1.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-time-3.1.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-time-format-4.1.1",
+   "name": "d3-time-format",
+   "version": "4.1.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-time-format/v/4.1.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-time-format-4.1.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-timer-3.0.2",
+   "name": "d3-timer",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-timer/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-timer-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-transition-3.0.2",
+   "name": "d3-transition",
+   "version": "3.0.2",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-transition/v/3.0.2",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-transition-3.0.2/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "d3-zoom-3.0.1",
+   "name": "d3-zoom",
+   "version": "3.0.1",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2010-2026 Mike Bostock",
+   "source": "https://www.npmjs.com/package/d3-zoom/v/3.0.1",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "d3-zoom-3.0.1/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "internmap-2.0.3",
+   "name": "internmap",
+   "version": "2.0.3",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright 2021 Mike Bostock",
+   "source": "https://www.npmjs.com/package/internmap/v/2.0.3",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "internmap-2.0.3/LICENSE"
+    }
+   ]
+  },
+  {
+   "id": "delaunator-5.1.0",
+   "name": "delaunator",
+   "version": "5.1.0",
+   "group": "bundled",
+   "license": "ISC",
+   "copyright": "Copyright (c) 2026, Mapbox",
+   "source": "https://www.npmjs.com/package/delaunator/v/5.1.0",
+   "usage": null,
+   "bundledIn": [
+    "d3 7.9.2"
+   ],
+   "versionNote": "版本依据 d3 7.9.2 发布时官方仓库的 pnpm-lock.yaml。",
+   "files": [
+    {
+     "title": "LICENSE",
+     "path": "delaunator-5.1.0/LICENSE"
     }
    ]
   }
