@@ -683,7 +683,27 @@ enum StreamingPipelineRegression {
         }
         try? image.pngData()?.write(to: directory.appendingPathComponent("streaming-final.png"))
         for (name, value) in await store.regressionStreamingLifecycle(assistantID: assistant.id) { check(value, name) }
+        for (name, value) in await store.regressionRevisionRace(sessionID: session.id) { check(value, name) }
+        // 第 198 条：输入框在组字时点发送，先结束组字、交回确认后的字，等的这一下发送键不接第二下。
+        let composer = UITextView(frame: CGRect(x: 20, y: 120, width: 280, height: 44))
+        window.addSubview(composer)
+        composer.text = "轻量化"
+        _ = composer.becomeFirstResponder()
+        composer.setMarkedText("a gent", selectedRange: NSRange(location: 6, length: 0))
+        let composingBefore = ComposerMarkedText.isComposing()
+        async let ended = ComposerMarkedText.endComposition()
+        let blockedSecondTap = ComposerMarkedText.isEnding
+        let committed = await ended
+        check(composingBefore && composer.markedTextRange == nil && !composer.isFirstResponder
+              && committed == composer.text && committed?.hasPrefix("轻量化") == true
+              && !ComposerMarkedText.isEnding,
+              "composer: sending while composing ends the composition first and returns the committed text (\(committed ?? "nil"), blocked second tap \(blockedSecondTap))")
+        check(!ComposerMarkedText.isComposing() && ComposerMarkedText.isEnding == false,
+              "composer: an ordinary send (not composing) is not delayed")
+        composer.removeFromSuperview()
         window.isHidden = true
+        // 上面弹出又收起了键盘；等它收完再往下测，免得后面按时间判断的检查被键盘动画拖慢。
+        await pause(1000)
     }
 
     static func providerChecks() async {

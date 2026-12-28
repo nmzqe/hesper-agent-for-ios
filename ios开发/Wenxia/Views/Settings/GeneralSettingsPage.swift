@@ -684,8 +684,14 @@ struct AboutPage: View {
     }
 
     static var version: String {
+        guard AppEdition.isRelease else { return displayVersion }
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
         return "\(shortVersion)（\(build)）"
+    }
+
+    /// 开发版（Agent 不用买那版，TestFlight 测试用的也是它）写"1.2（开发）"，发布版只写版本号。设置首页"更新日志"那行、"关于"的版本都用它。
+    static var displayVersion: String {
+        AppEdition.isRelease ? shortVersion : "\(shortVersion)（开发）"
     }
 
     /// 第 189 条：设置首页"更新日志"那行写的短版本号（"1.1"），和更新日志里的版本号同一种写法。

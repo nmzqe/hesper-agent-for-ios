@@ -17,6 +17,7 @@ extension ChatStore {
         hasher.combine(session.attachmentLimitReminderOff)
         combineOptional(session.memorySnapshot, into: &hasher)
         hasher.combine(session.memoryChangeMarks)
+        hasher.combine(session.compactionMarks)
         hasher.combine(session.compactState != nil)
         if let compactState = session.compactState {
             combineCompactState(compactState, into: &hasher)

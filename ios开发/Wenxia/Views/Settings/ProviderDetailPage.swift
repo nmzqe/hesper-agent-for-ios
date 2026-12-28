@@ -74,7 +74,8 @@ struct ProviderDetailPage: View {
                     VStack(spacing: 0) {
                         ProviderTextFieldRow(
                             title: "Base URL",
-                            placeholder: "https://api.example.com/v1",
+                            // 第 201 条：不放示例地址。
+                            placeholder: "请输入 Base URL",
                             text: configBinding(\.baseURL),
                             keyboardType: .URL
                         )
@@ -200,7 +201,8 @@ struct ProviderDetailPage: View {
                     VStack(spacing: 0) {
                         ProviderTextFieldRow(
                             title: "模型名称",
-                            placeholder: "例如 qwen-plus",
+                            // 第 201 条：占位文字不放具体模型名。
+                            placeholder: "请输入模型 ID",
                             text: configBinding(\.model)
                         )
                         .onSubmit {

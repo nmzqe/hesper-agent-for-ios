@@ -380,7 +380,9 @@ struct AssistantProcessTimeline: View {
                 .foregroundStyle(theme.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
         case .compaction:
-            CompactionMarkerRow(text: segment.text, status: segment.status, appearedAt: segment.createdAt)
+            // 第 206 条：压完的一律写"上下文已压缩"，以前存下的"已压缩"也换。
+            CompactionMarkerRow(text: segment.status == .completed ? ChatStore.compactionDoneText : segment.text,
+                                status: segment.status, appearedAt: segment.createdAt)
         }
     }
 

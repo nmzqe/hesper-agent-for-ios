@@ -32,6 +32,8 @@ if (!originalChat.includes('func streamingMessagePresentation(')) {
     'let observer = unobserved.streamingMessagePresentation(for: assistant.id)\n        return observer.message?.text == "Already received"',
     'return unobserved.message(id: assistant.id)?.text == "Already received" // The baseline observes the whole store.');
 }
+// 第 207 条（11-16）：找不到就报错，不再悄悄跳过（回归用的 init(regressionSessions:) 没加上，测试会编不过或用错商店）。
+if (originalChat.split('    init() {').length - 1 !== 1) throw new Error('ChatStore init() anchor not found exactly once');
 fs.writeFileSync(path.join(output, 'Wenxia/Services/ChatStore.swift'),
   originalChat.replace('    init() {', initializer + '    init() {') + '\n' + storeTests);
 // 第 75 条：浏览器要先读技能才有工具。老的浏览器测试脚本直接调浏览器工具，回归副本里默认当作已经读过；
@@ -80,8 +82,13 @@ fs.appendFileSync(path.join(output, 'Wenxia/Views/MessageBubble.swift'), '\n' + 
   '\n' + fs.readFileSync(path.join(project, 'tests/ApplyCostProbe.swift'), 'utf8') +
   '\n' + fs.readFileSync(path.join(project, 'tests/WrapMotionProbe.swift'), 'utf8'));
 const bubblePath = path.join(output, 'Wenxia/Views/MessageBubble.swift');
-fs.writeFileSync(bubblePath, fs.readFileSync(bubblePath, 'utf8').replace(
-  'private func tick(at timestamp: CFTimeInterval) {',
+// 第 207 条（11-16，拆 MessageBubble.swift 之前）：找不到就报错，不再悄悄跳过——出字动画那段搬去别的文件后，
+// 这里要跟着改目标文件，否则 ticks 一直是 0，scene-reentry 等组的检查白白通过。
+const tickAnchor = 'private func tick(at timestamp: CFTimeInterval) {';
+const tickSource = fs.readFileSync(bubblePath, 'utf8');
+if (tickSource.split(tickAnchor).length - 1 !== 1) throw new Error('StreamingRenderProbe tick anchor not found exactly once');
+fs.writeFileSync(bubblePath, tickSource.replace(
+  tickAnchor,
   'private func tick(at timestamp: CFTimeInterval) {\n        StreamingRenderProbe.ticks += 1'));
 // 2026-10-03 工具卡：只在回归副本里给中断卡片加出现/消失记录，测试据此确认卡片真的在屏幕上。
 const chromePath = path.join(output, 'Wenxia/Views/MessageBubbleChrome.swift');
