@@ -7,16 +7,26 @@ const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const output = path.resolve(process.argv[2]);
 execFileSync(process.execPath, [path.join(project, 'scripts/prepare-presentation-regressions.mjs'), output], { stdio: 'inherit' });
 const originalChat = fs.readFileSync(path.join(output, 'Wenxia/Services/ChatStore.swift'), 'utf8');
+// 第 207 条第二轮（11-18）：ChatStore 有几段搬进了 ChatStore+*.swift。下面"有没有这个功能"的判断看全部 ChatStore 文件，
+// 往源码里插东西仍只改 ChatStore.swift。
+const servicesDir = path.join(output, 'Wenxia/Services');
+const allChat = [originalChat, ...fs.readdirSync(servicesDir)
+  .filter(name => name.startsWith('ChatStore+') && name.endsWith('.swift')).sort()
+  .map(name => fs.readFileSync(path.join(servicesDir, name), 'utf8'))].join('\n');
 // 第 68 条以后，设成"始终"的工具第一次用也先问：回归里的商店当作已经确认过，免得老测试卡在询问卡上；
 // 测"第一次先问"的测试自己清掉。旧源码（A/B 对照）没有这个字段就不加。
-const confirmTools = originalChat.includes('asksBeforeUsing(')
+const confirmTools = allChat.includes('asksBeforeUsing(')
   ? '\n        settings.confirmedAlwaysToolGroups = Set(AdvancedTools.PermissionGroup.allCases)' : '';
 // 第 146 条（11-02）：新装默认关长期记忆。回归里的商店照旧开着（这些测试一直按开着写的）；"默认关"另有测试查 AppSettings.defaults。
 const memoryOn = '\n        settings.persistentMemoryMode = .automatic';
 // 第 138 条（11-01）：定位保活读设置的接线，回归里的商店也接上；旧源码没有就不加。
-const connectBackgroundRun = originalChat.includes('func connectAnswerBackgroundRun(')
+const connectBackgroundRun = allChat.includes('func connectAnswerBackgroundRun(')
   ? '\n        connectAnswerBackgroundRun()' : '';
+// 第 181 条（11-18）：第 177 条起思考框开合记在 UserDefaults（所有测试共用、跨套件留着）；"手动收起"那几项一收，
+// 后面按"展开"写的测试（stop/order、pipeline 思考逐步出现）就跟着挂。每建一个回归商店先清掉，回到"从没点过 = 展开"。
+// 用原样的键名（不引用 ReasoningExpansionPreference），拆之前的旧源码做 A/B 也编得过。
 const initializer = `    init(regressionSessions: [ChatSession]) {
+        UserDefaults.standard.removeObject(forKey: "reasoning.expandsNewThinking")
         sessions = regressionSessions
         favoriteFolders = []
         settings = AppSettings.defaults
@@ -27,7 +37,7 @@ const initializer = `    init(regressionSessions: [ChatSession]) {
 
 `;
 let storeTests = fs.readFileSync(path.join(project, 'tests/StreamingStoreRegression.swift'), 'utf8');
-if (!originalChat.includes('func streamingMessagePresentation(')) {
+if (!allChat.includes('func streamingMessagePresentation(')) {
   storeTests = storeTests.replace(
     'let observer = unobserved.streamingMessagePresentation(for: assistant.id)\n        return observer.message?.text == "Already received"',
     'return unobserved.message(id: assistant.id)?.text == "Already received" // The baseline observes the whole store.');
@@ -39,7 +49,9 @@ fs.writeFileSync(path.join(output, 'Wenxia/Services/ChatStore.swift'),
 // 第 75 条：浏览器要先读技能才有工具。老的浏览器测试脚本直接调浏览器工具，回归副本里默认当作已经读过；
 // 测"要用再读、三轮收起"的那组（browserSkill）自己把 RegressionBrowserSkill.forced 清成 nil，走真的判断。
 // 第 81 条起读过哪些技能由 loadedSkills 一处算（浏览器、文件），强制只改浏览器那一项。
-const browserPath = path.join(output, 'Wenxia/Services/WebBrowserTool.swift');
+// 11-18 第 207 条第二轮：browserSkillLoaded 搬进 WebBrowserToolDefinitions.swift；没有这个文件（拆之前的旧源码做对照）就照旧找 WebBrowserTool.swift。
+const browserDefsPath = path.join(output, 'Wenxia/Services/WebBrowserToolDefinitions.swift');
+const browserPath = fs.existsSync(browserDefsPath) ? browserDefsPath : path.join(output, 'Wenxia/Services/WebBrowserTool.swift');
 const browserSource = fs.readFileSync(browserPath, 'utf8');
 const skillAnchor = '        return loaded\n    }\n\n    func browserSkillLoaded(currentAssistantID: UUID?) -> Bool {\n';
 const oldSkillAnchor = '    func browserSkillLoaded(currentAssistantID: UUID?) -> Bool {\n';
@@ -51,6 +63,9 @@ if (browserSource.includes(skillAnchor)) {
 } else if (browserSource.includes(oldSkillAnchor)) {
   fs.writeFileSync(browserPath, browserSource.replace(oldSkillAnchor,
     oldSkillAnchor + '        if let forced = RegressionBrowserSkill.forced { return forced }\n'));
+} else {
+  // 11-18：原来两处都找不到就悄悄跳过，browserSkill 那组会测成真的判断；改成直接报错。
+  throw new Error(`browserSkillLoaded 插点在 ${browserPath} 里找不到`);
 }
 const transportPath = path.join(output, 'Wenxia/Services/HTTPTransport.swift');
 // 11-12 第 179 条起流式请求先建 configuration（放宽超时）再建 URLSession；两种写法都接得上。

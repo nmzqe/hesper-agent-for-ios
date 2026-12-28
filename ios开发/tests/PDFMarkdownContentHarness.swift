@@ -3,6 +3,9 @@ import Foundation
 // Minimal mirrors required to compile the production ChatMessage.swift in
 // isolation. The app build uses the authoritative definitions in
 // AppSettings.swift; this harness intentionally exercises no encoding logic.
+// 2026-11-18 第 207 条第二轮：附件代码已从 ChatMessage.swift 搬到 ChatAttachment.swift、
+// TextAttachmentDecoder.swift，编码定义从 AppSettings.swift 搬到 TextEncodingSettings.swift。
+// 这个测试不在常规回归里；单独编译还要补上 PDFDocumentExtractor 等定义。
 enum TextEncodingParsingMode: String, Codable, Sendable { case automatic, manual }
 enum TextEncodingAutomaticScope: String, Codable, Sendable { case common, wide, broad, custom }
 

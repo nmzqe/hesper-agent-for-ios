@@ -6,8 +6,9 @@ import Foundation
 /// 第 173 条（11-11，去掉后台定位后）：拿掉定位保活和《后台保活说明》，两份协议写明"只提供软件、不提供互联网信息服务"，
 /// 隐私政策补 OpenAI 后台模式在服务商那边暂存回答，版本 2 → 3。
 /// 第 179 条（11-12）：OpenAI 后台模式去掉，隐私政策删掉那段（少了一项处理，不用重新同意），版本仍是 3。
-/// 第 202 条（11-15）：加了放协议网页版的网站（见下面 `LegalWebsite`），两份协议相应更新，
+/// 第 202 条（11-15）：当时准备设一个网站，两份协议改掉"未设立服务器""不提供互联网信息服务"，
 /// 隐私政策补本网站的访问日志（多了一项处理），版本 3 → 4。
+/// 第 222 条（11-17）：两份协议删掉网站和它的访问日志（少了一项处理，照第 179 条的先例不用重新同意），版本仍是 4。
 enum PrivacyConsent {
     static let versionKey = "privacyConsent.agreedVersion"
     static let dateKey = "privacyConsent.agreedAt"
@@ -54,14 +55,6 @@ enum PrivacyConsent {
             return text
         }
     }
-}
-
-/// 第 202 条（11-15）：协议网页版的网站，
-/// 只放《用户协议》《隐私政策》网页版。设置最下面"网页版协议"跳 Safari 打开。
-/// 网页由脚本从 App 包里的协议原文生成。
-enum LegalWebsite {
-    static let host = "example.com"
-    static let url = URL(string: "https://example.com/")!
 }
 
 /// 第 114 条：开源声明。清单和原文在 App 包 OpenSourceNotices/ 里（notices.json + 每项一个文件夹），

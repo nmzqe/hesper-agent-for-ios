@@ -14,6 +14,13 @@ struct ProviderDetailPage: View {
     @State private var isShowingProtocolSelection = false
     @State private var isShowingMemoryModeSelection = false
     @State private var draftSaveMessage: String?
+    @State private var isConfirmingDelete = false
+    // 第 225 条"测试模型"：结果只在配置没再改过时显示（快照 + Key 对得上）。
+    @State private var modelTestTask: Task<Void, Never>?
+    @State private var modelTestGeneration = UUID()
+    @State private var isTestingModel = false
+    @State private var modelTestResult: (snapshot: APIConfiguration, apiKey: String, outcome: ModelTestOutcome)?
+    @State private var isShowingModelTestDetails = false
     // Model discovery is deliberately owned by the detail view.  A request
     // may outlive the network round-trip after the user navigates away, so we
     // keep a cancellable handle and a generation token.  The token is the
@@ -47,12 +54,8 @@ struct ProviderDetailPage: View {
                     MissingProviderConfigurationNotice()
                 }
 
-                ProviderDetailHeroCard(
-                    configuration: configuration,
-                    providerName: providerName
-                )
-
-                if isDraft {
+                // 第 225 条：顶上那张大卡片去掉；提示框两行（"未完成配置" / "还差：……"），填完就不显示。
+                if isDraft, !draftMissingFields.isEmpty || draftSaveMessage != nil {
                     ConfigurationDraftNotice(
                         missingFields: draftMissingFields,
                         saveMessage: draftSaveMessage
@@ -67,10 +70,8 @@ struct ProviderDetailPage: View {
                     )
                 }
 
-                ProviderSettingsSection(
-                    title: "连接",
-                    footer: "请求格式只决定 App 如何组装请求和解析响应，不代表与相关厂商存在合作关系；这里只显示与当前用途相同的兼容格式。"
-                ) {
+                // 第 225 条：卡片下面那段说明去掉（选格式那一页已经写了"不代表官方连接或合作关系"）；"配置用途"那行去掉。
+                ProviderSettingsSection(title: "连接") {
                     VStack(spacing: 0) {
                         ProviderTextFieldRow(
                             title: "Base URL",
@@ -82,34 +83,15 @@ struct ProviderDetailPage: View {
 
                         ProviderCardDivider()
 
-                        ProviderConfigurationInfoRow(
-                            label: "配置用途",
-                            value: configuration.protocolMode.category.compactTitle,
-                            detail: configuration.protocolMode.category.subtitle,
-                            systemImage: configuration.protocolMode.category.systemImage,
-                            tint: configuration.protocolMode.category == .chat ? .blue : .purple
-                        )
-
-                        ProviderCardDivider()
-
+                        // 第 225 条：请求格式一行："请求格式 …… 未选择 >"。
                         Button {
                             isShowingProtocolSelection = true
                         } label: {
-                            ProviderConfigurationInfoRow(
-                                label: "请求格式",
+                            ProviderValueRow(
+                                title: "请求格式",
                                 value: configuration.hasSelectedRequestFormat
                                     ? configuration.protocolMode.officialTitle
-                                    : "未选择",
-                                detail: configuration.hasSelectedRequestFormat
-                                    ? configuration.protocolMode.formatDescription
-                                    : "选择接口使用的兼容请求格式",
-                                systemImage: configuration.hasSelectedRequestFormat
-                                    ? configuration.protocolMode.systemImage
-                                    : "questionmark",
-                                tint: configuration.hasSelectedRequestFormat
-                                    ? (configuration.protocolMode.category == .chat ? .blue : .purple)
-                                    : .gray,
-                                showsChevron: true
+                                    : "未选择"
                             )
                         }
                         .buttonStyle(.plain)
@@ -223,23 +205,28 @@ struct ProviderDetailPage: View {
                         .buttonStyle(.plain)
                         .disabled(isFetchingModels)
 
-                        ProviderCardDivider()
-
-                        Button {
-                            refreshExistingModels()
-                        } label: {
-                            ProviderActionRow(
-                                title: isRefreshingExistingModels ? "正在重新探测已有模型" : "重新探测已有模型",
-                                systemImage: "arrow.clockwise.circle",
-                                isWorking: isRefreshingExistingModels
-                            )
+                        // 第 225 条：测试模型（生图配置不测：测一次就要真的出一张图）。
+                        if !configuration.protocolMode.isImageGeneration {
+                            ProviderCardDivider()
+                            modelTestRow
                         }
-                        .buttonStyle(.plain)
-                        .disabled(
-                            isFetchingModels
-                                || isRefreshingExistingModels
-                                || ModelCatalog.models(for: configuration).isEmpty
-                        )
+
+                        // 第 225 条：没有已添加的模型时这行不显示（原来是灰着）。
+                        if !ModelCatalog.models(for: configuration).isEmpty {
+                            ProviderCardDivider()
+
+                            Button {
+                                refreshExistingModels()
+                            } label: {
+                                ProviderActionRow(
+                                    title: isRefreshingExistingModels ? "正在重新探测已有模型" : "重新探测已有模型",
+                                    systemImage: "arrow.clockwise.circle",
+                                    isWorking: isRefreshingExistingModels
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isFetchingModels || isRefreshingExistingModels)
+                        }
 
                         if let modelFetchMessage {
                             ProviderCardDivider()
@@ -376,26 +363,35 @@ struct ProviderDetailPage: View {
                     }
                 }
 
-                ProviderSettingsSection(title: "管理") {
-                    Button(role: .destructive) {
-                        deleteProvider()
+                // 第 225 条：最下面的"管理 / 删除模型配置"改成两个按钮：删除（先确认）| 保存。
+                // 没填完的草稿是"保存草稿"，填完了是"保存"；右上角的"保存"去掉。
+                HStack(spacing: 12) {
+                    Button {
+                        isConfirmingDelete = true
                     } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "trash")
-                                .frame(width: 26)
-
-                            Text("删除模型配置")
-                                .font(.body.weight(.medium))
-
-                            Spacer()
-                        }
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                        .contentShape(Rectangle())
+                        Text("删除")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+
+                    Button {
+                        saveAndLeave()
+                    } label: {
+                        Text(saveButtonTitle)
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(Color(.systemBackground))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(Color.accentColor, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isFetchingModels || isRefreshingExistingModels)
                 }
+                .padding(.top, 4)
             }
             .padding(.horizontal, 18)
             .padding(.top, 14)
@@ -404,19 +400,22 @@ struct ProviderDetailPage: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(isDraft ? "新建配置" : "编辑配置")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isDraft {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        saveDraft()
-                    }
-                    .disabled(
-                        !store.isConfigurationDraftComplete(configurationID)
-                            || isFetchingModels
-                            || isRefreshingExistingModels
-                    )
-                }
+        .confirmationDialog(
+            isDraft ? "删除这个草稿？" : "删除这个模型配置？",
+            isPresented: $isConfirmingDelete,
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                deleteProvider()
             }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("删除后不能恢复。")
+        }
+        .alert("测试失败", isPresented: $isShowingModelTestDetails) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(modelTestFailureDetails)
         }
         .onDisappear {
             // A dismissed detail page must never receive a late model-list
@@ -424,21 +423,21 @@ struct ProviderDetailPage: View {
             // so both an explicit save and a destructive delete invalidate the
             // in-flight task.
             cancelModelFetch()
+            cancelModelTest()
 
             if isDraft {
                 // Presenting a sheet/popover can temporarily hide the detail
-                // view. Keep the draft for those transient presentations, but
-                // only commit it when every required field is complete. This
-                // preserves the old “edit then go back” flow without ever
-                // writing a partial configuration.
+                // view. Keep the draft for those transient presentations.
                 guard !isShowingModelSelection,
                       !isShowingProtocolSelection,
                       !isShowingMemoryModeSelection else {
                     return
                 }
+                // 第 225 条：离开就保存。填完的直接存成配置；没填完的，动过就留成草稿
+                // （已经存在本机了），一个字都没填的丢掉。
                 if store.isConfigurationDraftComplete(configurationID) {
                     _ = store.commitConfigurationDraft(configurationID)
-                } else {
+                } else if store.configurationDrafts[configurationID]?.isKept != true {
                     store.discardConfigurationDraft(configurationID)
                 }
             } else {
@@ -598,22 +597,168 @@ struct ProviderDetailPage: View {
     }
 
     private func deleteProvider() {
+        cancelModelFetch()
+        cancelModelTest()
+        if isDraft {
+            store.discardConfigurationDraft(configurationID)
+            dismiss()
+            return
+        }
         if store.deleteConfiguration(configuration) {
             dismiss()
         }
     }
 
-    private func saveDraft() {
+    private var saveButtonTitle: String {
+        isDraft && !store.isConfigurationDraftComplete(configurationID) ? "保存草稿" : "保存"
+    }
+
+    /// 第 225 条：底部"保存 / 保存草稿"。正式配置改了就已经存好了，这里只是回到列表。
+    private func saveAndLeave() {
         cancelModelFetch()
+        cancelModelTest()
+        guard isDraft else {
+            dismiss()
+            return
+        }
+        guard store.isConfigurationDraftComplete(configurationID) else {
+            store.keepConfigurationDraft(configurationID)
+            draftSaveMessage = nil
+            dismiss()
+            return
+        }
         switch store.commitConfigurationDraft(configurationID) {
         case .saved:
             draftSaveMessage = nil
             dismiss()
-        case let .incomplete(fields):
-            draftSaveMessage = "还缺少：\(fields.joined(separator: "、"))。"
+        case .incomplete:
+            store.keepConfigurationDraft(configurationID)
+            dismiss()
         case let .failed(message):
             draftSaveMessage = message
         }
+    }
+
+    // MARK: 测试模型（第 225 条）
+
+    private var canTestModel: Bool {
+        if isDraft {
+            return draftMissingFields.isEmpty
+        }
+        return configuration.hasSelectedRequestFormat
+            && !configuration.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !configuration.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !store.apiKey(for: configuration).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 只有配置和 Key 都没再改过，上次测的结果才算数。
+    private var currentModelTestOutcome: ModelTestOutcome? {
+        guard let modelTestResult,
+              store.isConfigurationSnapshotCurrent(modelTestResult.snapshot, apiKey: modelTestResult.apiKey) else {
+            return nil
+        }
+        return modelTestResult.outcome
+    }
+
+    private var modelTestFailureDetails: String {
+        guard let outcome = currentModelTestOutcome, !outcome.succeeded else {
+            return ""
+        }
+        let details = outcome.details?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let code = outcome.statusCode.map { "HTTP \($0)" } ?? ""
+        let text = [code, details].filter { !$0.isEmpty }.joined(separator: "\n")
+        return text.isEmpty ? "服务没有返回具体原因。" : text
+    }
+
+    private var modelTestRow: some View {
+        HStack(spacing: 0) {
+            Button {
+                testModel()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "play.circle")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 26)
+
+                    Text("测试模型")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+
+                    Spacer(minLength: 8)
+
+                    if isTestingModel {
+                        ProgressView()
+                    } else if !canTestModel {
+                        Text("填完才能测")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else if let outcome = currentModelTestOutcome {
+                        HStack(spacing: 6) {
+                            Image(systemName: outcome.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            Text(
+                                outcome.succeeded
+                                    ? "成功"
+                                    : (outcome.statusCode.map { "失败 \($0)" } ?? "失败")
+                            )
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(outcome.succeeded ? Color.green : Color.red)
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, currentModelTestOutcome?.succeeded == false && !isTestingModel ? 6 : 16)
+                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canTestModel || isTestingModel)
+
+            if !isTestingModel, canTestModel, currentModelTestOutcome?.succeeded == false {
+                Button {
+                    isShowingModelTestDetails = true
+                } label: {
+                    Image(systemName: "info.circle")
+                        .font(.body)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 44, height: 60)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("查看报错")
+                .padding(.trailing, 4)
+            }
+        }
+    }
+
+    private func testModel() {
+        guard canTestModel, !isTestingModel else {
+            return
+        }
+        let snapshot = configuration
+        let keySnapshot = store.apiKey(for: snapshot)
+        let generation = UUID()
+        modelTestGeneration = generation
+        modelTestTask?.cancel()
+        isTestingModel = true
+        modelTestResult = nil
+
+        modelTestTask = Task { @MainActor in
+            let outcome = await store.testModel(snapshot)
+            guard !Task.isCancelled, modelTestGeneration == generation else {
+                return
+            }
+            modelTestTask = nil
+            isTestingModel = false
+            modelTestResult = (snapshot, keySnapshot, outcome)
+        }
+    }
+
+    private func cancelModelTest() {
+        modelTestGeneration = UUID()
+        modelTestTask?.cancel()
+        modelTestTask = nil
+        isTestingModel = false
     }
 
     private func cancelModelFetch() {
@@ -675,43 +820,49 @@ struct ProviderDetailPage: View {
     }
 }
 
+/// 第 225 条：两行，"未完成配置" / "还差：名称、Base URL、请求格式、模型、API Key"。
+/// 填完了只有保存失败时才出现（第二行是失败原因）。
 private struct ConfigurationDraftNotice: View {
     let missingFields: [String]
     let saveMessage: String?
 
-    private var message: String {
+    private var title: String {
+        missingFields.isEmpty ? "没有保存成功" : "未完成配置"
+    }
+
+    private var detail: String {
         if let saveMessage, !saveMessage.isEmpty {
             return saveMessage
         }
-        if missingFields.isEmpty {
-            return "配置已完整，点击右上角“保存”或直接返回即可加入配置列表。"
-        }
-        return "完成以下项目后才能保存：\(missingFields.joined(separator: "、"))。离开此页不会留下未完成配置。"
+        return "还差：\(missingFields.joined(separator: "、"))"
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: missingFields.isEmpty ? "checkmark.circle.fill" : "info.circle.fill")
+            Image(systemName: "info.circle.fill")
                 .font(.headline)
-                .foregroundStyle(missingFields.isEmpty ? Color.green : Color.accentColor)
+                .foregroundStyle(Color.accentColor)
 
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(15)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            (missingFields.isEmpty ? Color.green : Color.accentColor).opacity(0.09),
+            Color.accentColor.opacity(0.09),
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(
-                    (missingFields.isEmpty ? Color.green : Color.accentColor).opacity(0.18),
-                    lineWidth: 1
-                )
+                .stroke(Color.accentColor.opacity(0.18), lineWidth: 1)
         }
     }
 }
@@ -862,6 +1013,34 @@ private struct ProviderConfigurationInfoRow: View {
     }
 }
 
+/// 一行："标题 …… 值 >"（第 225 条的请求格式）。
+private struct ProviderValueRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.body)
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            Text(value)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
 private struct ProviderActionRow: View {
     let title: String
     let systemImage: String
@@ -891,51 +1070,6 @@ private struct ProviderActionRow: View {
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .contentShape(Rectangle())
-    }
-}
-
-private struct ProviderDetailHeroCard: View {
-    let configuration: APIConfiguration
-    let providerName: String
-
-    var body: some View {
-        HStack(spacing: 13) {
-            Image(systemName: ModelCatalog.providerIcon(for: providerName, configuration: configuration))
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 26)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(configuration.name.isEmpty ? providerName : configuration.name)
-                    .font(.headline.weight(.semibold))
-                    .lineLimit(1)
-
-                HStack(spacing: 6) {
-                    Text(configuration.protocolMode.category.compactTitle)
-                    Text("·")
-                    Text(
-                        configuration.hasSelectedRequestFormat
-                            ? configuration.protocolMode.officialTitle
-                            : "未选择请求格式"
-                    )
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-        }
-        .padding(15)
-        .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
-        .background(
-            Color(.secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 1)
-        }
     }
 }
 

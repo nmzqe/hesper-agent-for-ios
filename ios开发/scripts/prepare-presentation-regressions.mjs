@@ -115,8 +115,17 @@ if (sourceProject === project) {
   const polishAnchor = '    }\n\n    private func cell(\n';
   const polishSource = fs.readFileSync(polishPath, 'utf8');
   if (polishSource.split(polishAnchor).length - 1 !== 1) throw new Error('PolishGridProbe anchor not found exactly once');
-  fs.writeFileSync(polishPath, polishSource.replace(
-    polishAnchor, '        .background(PolishGridProbe())\n    }\n\n    private func cell(\n'));
+  let polishPatched = polishSource.replace(
+    polishAnchor, '        .background(PolishGridProbe())\n    }\n\n    private func cell(\n');
+  // 第 181 条（11-18）：10-21 第 50 条起表格默认交给 UIKitMarkdownTable 画，上面那个 SwiftUI 网格不出现，探针一次都没挂上，
+  // "table geometry is captured"6 条不过、"prepared table contains the actual grid height"6 条拿 0 去比白白通过。
+  // UIKit 那条路也挂上（量的是整张表的实际高度）。旧源码没有这条路就不挂。
+  const uikitAnchor = 'dynamicTypeSize: dynamicTypeSize, chunkRows: Self.uikitTableChunkRows)\n                    .frame(maxWidth: .infinity)\n';
+  const uikitCount = polishPatched.split(uikitAnchor).length - 1;
+  if (uikitCount > 1) throw new Error('PolishGridProbe UIKit anchor found more than once');
+  fs.writeFileSync(polishPath, uikitCount === 1
+    ? polishPatched.replace(uikitAnchor, uikitAnchor + '                    .background(PolishGridProbe())\n')
+    : polishPatched);
   // Observe the actual production transition without exposing test hooks in the app.
   const chatPath = path.join(output, 'Wenxia/Views/ChatView.swift');
   let chat = fs.readFileSync(chatPath, 'utf8');
@@ -165,6 +174,8 @@ const sources = ['Views/MessageBubble.swift', 'Views/RichMarkdownRenderer.swift'
   'Services/OpenAIClient.swift', 'Services/PresentationArchiveStore.swift', 'Services/ChatStore.swift',
   ...(sourceProject === project ? ['Services/CodeSyntaxHighlighter.swift', 'Services/ChatImagePresentationCache.swift',
     'Views/PreparedConversationList.swift', 'Views/MessageBubbleChrome.swift', 'Views/MarkdownInlineRenderer.swift', 'Views/PlainTextBlocks.swift', 'Views/MarkdownTableViews.swift',
+    'Views/RichMarkdownASTConverter.swift', 'Views/MathPlaceholderPreprocessor.swift',
+    'Services/ChatStore+ToolProcess.swift', 'Services/ChatStore+Cancellation.swift', 'Services/ChatStore+SessionPersistence.swift',
     'Services/DevelopmentDiagnostics.swift', 'Services/GeminiAPIClient.swift', 'Views/SettingsView.swift'] : [])];
 const manifest = Object.fromEntries(sources.map(name => [`Wenxia/${name}`,
   crypto.createHash('sha256').update(fs.readFileSync(path.join(sourceProject, 'Wenxia', name))).digest('hex')]));
