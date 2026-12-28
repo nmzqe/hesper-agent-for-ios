@@ -536,7 +536,7 @@ final class WebBrowserTakeoverController: UIViewController, UITextFieldDelegate 
         alert.addAction(UIAlertAction(title: "不打开", style: .cancel))
         alert.addAction(UIAlertAction(title: "打开", style: .default) { [weak self] _ in
             UIApplication.shared.open(url, options: [:]) { opened in
-                if !opened { self?.showNotice("手机上没有能打开它的 App") }
+                if !opened { self?.showNotice(DeviceWording.local("手机上没有能打开它的 App")) }
             }
         })
         presentOnTop(alert)

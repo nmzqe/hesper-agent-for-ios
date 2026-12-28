@@ -548,9 +548,7 @@ final class PersistenceStore {
 
     func loadFavoriteFolders() -> [FavoriteFolder] {
         prepareProviderSettingsIfNeeded()
-        return cachedFavoriteFolders.isEmpty
-            ? [FavoriteFolder(name: "默认收藏夹")]
-            : cachedFavoriteFolders
+        return FavoriteFolder.withDefaultFavorite(cachedFavoriteFolders)
     }
 
     @discardableResult
@@ -708,8 +706,9 @@ final class PersistenceStore {
         return cachedParameterSupport
     }
 
+    /// `onlyModel`：第 284 条，只改了一个模型时只存它的能力文件（见 `ProviderSettingsFileRepository.saveParameterSupport`）。
     @discardableResult
-    func saveParameterSupport(_ support: ModelParameterSupport) -> String? {
+    func saveParameterSupport(_ support: ModelParameterSupport, onlyModel: ModelKey? = nil) -> String? {
         #if DEBUG
         debugAppSettingsWriteCount += 1
         #endif
@@ -722,7 +721,7 @@ final class PersistenceStore {
             )
         }
         cachedParameterSupport = support
-        let result = providerSettingsRepository.saveParameterSupport(support)
+        let result = providerSettingsRepository.saveParameterSupport(support, onlyModel: onlyModel)
         return reportProviderStorageWarning(result.warningMessage)
     }
 

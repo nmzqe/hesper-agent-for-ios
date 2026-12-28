@@ -5,8 +5,8 @@
 <h1 align="center">Hesper</h1>
 
 <p align="center">
-  原生 iOS 的 AI 助手与 Agent 客户端，使用你自己配置的模型服务。<br>
-  A native iOS AI assistant and agent client that works with the model service you configure.
+  Hesper 是一款用 Swift 编写的轻量级原生 iOS Agent，支持接入你自己配置的模型服务。<br>
+  Hesper is a lightweight native iOS agent written in Swift. It connects to the model service you configure.
 </p>
 
 <p align="center">
@@ -50,7 +50,7 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
 
 - 基础对话、长期记忆、图片生成免费；Agent 模式为一次性内购。
 - 需要自备 API Key，模型调用费用由所选服务商收取。
-- 开源版放出的是已经稳定的版本，目前到 1.6（4）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
+- 开源版放出的是已经稳定的版本，目前到 1.7（2）；各版本的源码快照和更新说明见 [Releases](../../releases)。App Store 版的收入用于支持项目持续开发。
 
 [App Store：Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
@@ -75,6 +75,8 @@ App Store 上的 **Hesper Agent** 由本仓库作者用同一份代码构建并�
   <img src="文档/截图/widget-island.png" width="260" alt="SVG 3D 浮空小岛"> <img src="文档/截图/widget-gomoku.png" width="260" alt="五子棋小游戏"> <img src="文档/截图/svg-pelican.png" width="260" alt="SVG 鹈鹕骑自行车">
 
 - **文件处理**：读取、修改和生成 Excel、Word、PowerPoint、PDF、CSV 等十余种格式的文件，支持预览和导出。
+
+  **虚拟文件夹**：Hesper 在 App 内为每个对话提供一个虚拟文件夹。你可以从系统「文件」导入副本，让 Agent 按权限读取、编辑和生成文件，结果可以在 App 里预览或导出。Agent 的文件工具默认只访问当前对话的文件夹。你可以在设置中开启跨对话读写。
 
   <img src="文档/截图/file-excel-chat.png" width="260" alt="在对话里整理 Excel"> <img src="文档/截图/file-folder.png" width="260" alt="对话文件夹">
 
@@ -209,7 +211,7 @@ The app does not go through any server run by the developer: messages are sent o
 
 - Basic chat, long-term memory and image generation are free; Agent mode is a one-time in-app purchase.
 - You need your own API key; model usage is billed by the provider you choose.
-- Open-source releases are stable versions; the latest is 1.6 (build 4). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
+- Open-source releases are stable versions; the latest is 1.7 (build 2). Source snapshots and release notes for each version are listed under [Releases](../../releases). Revenue from the App Store edition funds continued development.
 
 [App Store: Hesper Agent](https://apps.apple.com/cn/app/id6830583336)
 
@@ -234,6 +236,8 @@ The app does not go through any server run by the developer: messages are sent o
   <img src="文档/截图/widget-island.png" width="260" alt="SVG 3D floating island"> <img src="文档/截图/widget-gomoku.png" width="260" alt="Gomoku mini-game"> <img src="文档/截图/svg-pelican.png" width="260" alt="SVG pelican riding a bicycle">
 
 - **Files**: reads, edits and creates files in more than ten formats, including Excel, Word, PowerPoint, PDF and CSV, with preview and export.
+
+  **Virtual folder**: Hesper creates a virtual folder inside the app for each conversation. You can import copies of files from the iOS Files app. Subject to your permissions, the agent can read, edit and create files, and you can preview or export the results in Hesper. By default, the agent's file tools can only access the current conversation's folder. You can enable cross-conversation read and write access in Settings.
 
   <img src="文档/截图/file-excel-chat.png" width="260" alt="Organizing an Excel file in a conversation"> <img src="文档/截图/file-folder.png" width="260" alt="Conversation folder">
 

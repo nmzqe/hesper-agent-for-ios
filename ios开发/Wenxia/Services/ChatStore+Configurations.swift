@@ -21,6 +21,14 @@ enum ConfigurationDraftCommitResult: Equatable, Sendable {
     case failed(String)
 }
 
+/// 第 276 条（取消"退回"）：模型配置页进来时记下的原样，
+/// 点顶上"取消"时照这个写回（配置 + API Key）。进来时是草稿就记整份草稿（新建、没存过的 `isKept` 是 false）。
+struct ConfigurationEditSnapshot: Sendable {
+    let configuration: APIConfiguration
+    let apiKey: String
+    let draft: ConfigurationDraft?
+}
+
 // MARK: - Configuration state
 
 extension ChatStore {
@@ -159,6 +167,7 @@ extension ChatStore {
         candidateSettings.activeConfigurationID = configuration.id
 
         var candidateSessions = sessions
+        var changedSessionID: UUID?
         if let index = selectedSessionBindingIndex {
             var session = candidateSessions[index]
             var conversationSettings = session.conversationSettings
@@ -168,6 +177,7 @@ extension ChatStore {
             session.previousResponseID = nil
             touchSession(&session)
             candidateSessions[index] = session
+            changedSessionID = session.id
         }
 
         let settingsResult = persistence.saveSettings(candidateSettings)
@@ -176,7 +186,9 @@ extension ChatStore {
         }
         settings = candidateSettings
         sessions = candidateSessions
-        _ = persistConversations()
+        if let changedSessionID {
+            persistChangedSession(id: changedSessionID)   // 第 297 条：只动了选中这一个对话
+        }
         apiKey = keychain.readAPIKey(for: configuration.id)
         ensureParameterProbe(for: settings.activeConfiguration)
         return true
@@ -442,7 +454,7 @@ extension ChatStore {
         touchSession(&session)
         candidateSessions[index] = session
         sessions = candidateSessions
-        _ = persistConversations()
+        persistChangedSession(id: session.id)   // 第 297 条：只动了选中这一个对话
         return true
     }
 
@@ -464,7 +476,7 @@ extension ChatStore {
         touchSession(&session)
         candidateSessions[index] = session
         sessions = candidateSessions
-        _ = persistConversations()
+        persistChangedSession(id: session.id)   // 第 297 条：只动了选中这一个对话
         return true
     }
 
@@ -494,7 +506,7 @@ extension ChatStore {
         session.conversationSettings = conversationSettings
         touchSession(&session)
         sessions[index] = session
-        _ = persistConversations()
+        persistChangedSession(id: session.id)   // 第 297 条：只动了选中这一个对话
     }
 
     func refreshSelectedConversationMetadataFromProvider() {
@@ -734,6 +746,59 @@ extension ChatStore {
 
     func configurationDraftAPIKey(for id: UUID) -> String {
         configurationDrafts[id]?.apiKey ?? ""
+    }
+
+    /// 第 276 条：模型配置页进来时记一份原样（见 `ConfigurationEditSnapshot`）。
+    func configurationEditSnapshot(for id: UUID) -> ConfigurationEditSnapshot? {
+        if let draft = configurationDrafts[id] {
+            return ConfigurationEditSnapshot(configuration: draft.configuration, apiKey: draft.apiKey, draft: draft)
+        }
+        guard let configuration = settings.configurations.first(where: { $0.id == id }) else {
+            return nil
+        }
+        return ConfigurationEditSnapshot(configuration: configuration, apiKey: apiKey(for: configuration), draft: nil)
+    }
+
+    /// 第 276 条：点"取消"，这次进来以后改的全部退回：新建、没存过的草稿丢掉；以前存过的草稿退回进来前的样子
+    /// （API Key 也写回钥匙串）；正式配置把配置原样写回、API Key 改回原来的。
+    /// 换请求格式时 `updateModelProtocolMode` 顺带改掉的对话设置不跟着退回。
+    @discardableResult
+    func revertConfigurationEdits(to snapshot: ConfigurationEditSnapshot) -> Bool {
+        let id = snapshot.configuration.id
+        if let original = snapshot.draft {
+            guard original.isKept else {
+                discardConfigurationDraft(id)
+                return true
+            }
+            guard configurationDrafts[id] != nil else {
+                return false
+            }
+            if configurationDraftAPIKey(for: id) != original.apiKey {
+                keychain.saveAPIKey(original.apiKey, for: id)
+            }
+            configurationDrafts[id] = original
+            persistConfigurationDrafts()
+            return true
+        }
+        guard let index = settings.configurations.firstIndex(where: { $0.id == id }) else {
+            return false
+        }
+        let previous = settings.configurations[index]
+        if previous != snapshot.configuration {
+            var candidate = settings
+            candidate.configurations[index] = snapshot.configuration
+            guard persistence.saveSettings(candidate).succeeded else {
+                return false
+            }
+            settings = candidate
+            if responsesContextSourceFieldsChanged(previous, snapshot.configuration) {
+                invalidateResponsesContextChains(boundTo: id)
+            }
+        }
+        if apiKey(for: snapshot.configuration) != snapshot.apiKey {
+            updateAPIKey(snapshot.apiKey, for: snapshot.configuration)
+        }
+        return true
     }
 
     /// Returns whether a configuration snapshot still describes the same

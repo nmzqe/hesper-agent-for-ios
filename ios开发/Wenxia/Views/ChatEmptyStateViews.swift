@@ -407,7 +407,7 @@ struct CorruptionDetailsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("部分内容可能因 App 保存时意外中断、手机存储异常或数据格式问题而无法读取。损坏记录已保留，不会自动删除或覆盖；其他内容仍可正常使用。")
+                    Text(DeviceWording.local("部分内容可能因 App 保存时意外中断、手机存储异常或数据格式问题而无法读取。损坏记录已保留，不会自动删除或覆盖；其他内容仍可正常使用。"))
                         .font(.body)
                         .foregroundStyle(theme.primaryText)
                         .fixedSize(horizontal: false, vertical: true)

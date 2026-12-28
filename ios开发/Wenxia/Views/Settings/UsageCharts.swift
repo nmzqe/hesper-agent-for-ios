@@ -466,6 +466,8 @@ enum UsageBreakdown {
 /// 每天用量：一列一周（周一在上），越深用得越多；一打开靠右（这周），往左滑看更早。点一格，下面写那天多少。
 struct UsageDailyGrid: View {
     let series: UsageSeries
+    /// 第 282 条：只画最近这么多周（用量统计页分帧补画，从右边最近的往左补）；默认全画。
+    var shownWeeks: Int = .max
     @Environment(\.appThemeStyle) private var theme
     @State private var selected: Date?
 
@@ -486,10 +488,12 @@ struct UsageDailyGrid: View {
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: gap) {
-                        ForEach(weeks.indices, id: \.self) { index in
+                        ForEach(weeks.indices.suffix(min(shownWeeks, weeks.count)), id: \.self) { index in
                             column(weeks[index], label: monthLabel(weeks, index))
                         }
                     }
+                    // 第 282 条：格子还没画时也撑住一列的高（7 格 + 下面月份那一行），补上格子时下面的不跳。
+                    .frame(minHeight: 7 * cell + 7 * gap + 12, alignment: .top)
                     .padding(.trailing, 14)
                 }
                 .defaultScrollAnchor(.trailing)

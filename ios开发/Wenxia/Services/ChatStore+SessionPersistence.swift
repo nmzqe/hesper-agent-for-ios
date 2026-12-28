@@ -25,6 +25,18 @@ extension ChatStore {
         return result.succeeded
     }
 
+    /// 第 297 条：
+    /// 对话设置里改的只是选中这一个对话（换模型、档位、开关），只存它，还是当场存（点完马上关 App 也不丢）。
+    /// 原来调 `persistConversations()`：对每个没变的对话都把全部消息算一遍校验值（对话多时很慢），
+    /// 点一下要等它算完界面才重画。这个对话还没落过盘（数据库里没有它）时照旧整个存一遍，顺序表一起写。
+    @discardableResult
+    func persistChangedSession(id: UUID) -> Bool {
+        guard persistedSessionUpdatedAt[id] != nil else {
+            return persistConversations()
+        }
+        return persistSession(id: id)
+    }
+
     func persistSessionAsync(id: UUID) async -> Bool {
         guard canPersistConversationState,
               let session = sessionSnapshotForPersistence(id: id)?.session else {
@@ -364,7 +376,7 @@ extension ChatStore {
     func persist() -> Bool {
         guard canPersistConversationState else { return false }
         let conversationsSucceeded = persistConversations()
-        persistence.saveFavoriteFolders(favoriteFolders)
+        persistence.saveFavoriteFolders(storedFavoriteFolders)
         persistence.saveSettings(settings)
         let selectedSessionSucceeded = isSessionDurable(selectedSessionID)
             && persistence.saveSelectedSessionID(selectedSessionID)
