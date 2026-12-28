@@ -724,22 +724,23 @@ struct ToolExecutor: Sendable {
         case ToolDefinition.runJavaScript.name:
             // 沙盒在主线程上建网页视图；小部件按对话存文件，所以带上会话 ID。
             // replaces（第 78 条③）可以是 call_id，也可以是 tool_ref：tool_ref 在这里换成那次调用的 call_id。
-            var replacing: String?
-            if let data = toolCall.argumentsJSON.data(using: .utf8),
-               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let raw = (object["replaces"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-                replacing = session.referenceLedger.targetUUID(for: raw, type: .tool)
-                    .flatMap { session.activeBranchToolInteraction(id: $0)?.callID } ?? raw
-            }
-            // 第 97 条：read_files 写了文件夹里的文件就先读进来（找不到、别的对话没打开权限时直接告诉模型）。
-            let reads = ConversationFileTool.readNames(of: toolCall)
-            do {
-                let inputs = try await ConversationFileTool.readInputs(reads, session: session, sessions: otherSessions,
-                                                                       otherFoldersAllowed: otherFoldersAllowed)
-                result = await JSToolExecutor.shared.execute(toolCall, sessionID: session.id, replacing: replacing,
-                                                             attachesSnapshot: canSeeToolImages, inputFiles: inputs)
-            } catch {
-                result = ConversationFileTool.failureResult(toolCall, error: error)
+            // 第 183 条（11-14）：replaces 指到没画出东西的那次（失败了），顺着那次自己的 replaces 找到真正要换的那张；
+            // edit_of + edits：在上一版的 code / html 上只改几处再跑，不用整段重写（见 `JSEditResolver`）。
+            let prepared = await JSEditResolver.prepare(toolCall, session: session)
+            switch prepared {
+            case let .failure(failure):
+                result = failure
+            case let .ready(effectiveCall, replacing):
+                // 第 97 条：read_files 写了文件夹里的文件就先读进来（找不到、别的对话没打开权限时直接告诉模型）。
+                let reads = ConversationFileTool.readNames(of: effectiveCall)
+                do {
+                    let inputs = try await ConversationFileTool.readInputs(reads, session: session, sessions: otherSessions,
+                                                                           otherFoldersAllowed: otherFoldersAllowed)
+                    result = await JSToolExecutor.shared.execute(effectiveCall, sessionID: session.id, replacing: replacing,
+                                                                 attachesSnapshot: canSeeToolImages, inputFiles: inputs)
+                } catch {
+                    result = ConversationFileTool.failureResult(toolCall, error: error)
+                }
             }
         case ToolDefinition.loadBrowserSkill.name:
             // 第 75 条：这次调用记在回答里，下一次请求起就带上浏览器工具（ChatSession.browserSkillLoaded）；

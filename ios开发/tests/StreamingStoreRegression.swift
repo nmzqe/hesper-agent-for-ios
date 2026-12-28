@@ -275,6 +275,15 @@ extension ChatStore {
         sessions.first(where: { $0.id == id })
     }
 
+    /// 第 183 条（11-13）：自动标题生成好了（不等回答）、开 App 时补上存着没用上的。
+    func regressionFinishAutomaticTitle(sessionID: UUID, title: String?) {
+        finishAutomaticTitleGeneration(sessionID: sessionID, title: title)
+    }
+
+    func regressionCommitPendingTitle(sessionID: UUID) -> Bool {
+        commitPendingAutomaticTitleIfReady(for: sessionID)
+    }
+
     /// 第 73 条：按开 App 的办法准备对话（只有最上面的空对话、输入框没字才接着用；新对话用最后一次请求的设置）。
     func regressionPrepareLaunch(storedSelectedSessionID: UUID?) -> Bool {
         prepareLaunchSession(storedSelectedSessionID: storedSelectedSessionID, fallbackConfiguration: settings.activeConfiguration)

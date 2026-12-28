@@ -176,7 +176,6 @@ ChatStore
 | iOS 辅助脚本 | `<项目根目录>/ios开发/scripts/run-ios-sim.sh` |
 | iOS 真机安装脚本 | `<项目根目录>/ios开发/scripts/install-ios-device.sh` |
 
-iOS 工程不依赖安卓工具链，两边互不影响。
 
 ## 打开和运行
 
@@ -420,6 +419,7 @@ DashScope 额外按请求格式分开：
 - `qwen3.5-omni-plus` 当前属于 Chat Completions 兼容方式模型，不伪装成 DashScope 多模态生成格式的型号；`qwen-omni-turbo` 则保留多模态端点资料。
 - 图片附件、模型列表模态字段和上下文资料都不能自动改变请求格式或端点。
 
+Debug 运行时，应用只接受按配置 UUID 显式绑定的开发 Key。变量名格式为 `WENXIA_API_KEY_<CONFIGURATION_UUID_WITH_UNDERSCORES>`；配置名称、模型名称、Base URL 和 `QWEN_API_KEY` 等服务商通用变量都不会触发自动导入。写入前会保留已有 Keychain 值；同一 UUID 的多个来源出现不同值时直接跳过。模拟器配合 `scripts/run-ios-sim.sh` 可以在 Mac 用户目录的几个固定配置文件中查找同名 UUID 绑定；真机不能直接读取这些 Mac 文件，因此默认仍以设备 Keychain 或设置页手动输入为准。该机制只存在于 Debug。
 
 ## 注意事项
 

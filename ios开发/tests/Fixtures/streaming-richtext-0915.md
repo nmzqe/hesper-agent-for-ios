@@ -90,8 +90,8 @@
 - 自动链接：<https://example.org>
 - 锚点链接：[跳转到第 5 节](#表格类型测试)
 - 锚点链接：[回到目录](#目录)
-- 内部文档链接：[打开 README.md](./README.md)
-- 文件下载链接：[下载示例文件](./demo.zip)
+- 内部文档链接：[打开 README.md](README.md)
+- 文件下载链接：[下载示例文件](demo.zip)
 - 引用式链接：[OpenAI 文档][openai-docs]
 
 ### 2.2 引用式链接定义
