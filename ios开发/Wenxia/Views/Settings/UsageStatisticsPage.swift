@@ -94,7 +94,7 @@ struct UsageStatisticsPage: View {
                     .listRowBackground(Color.clear)
             }
 
-            // 思考单独一行开关，删除放在右上角菜单里。
+            // "算上思考"单独一行开关（原来放在右上角，点不动）。
             Section {
                 Toggle("算上思考", isOn: $includesReasoning)
             }

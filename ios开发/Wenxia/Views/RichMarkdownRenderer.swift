@@ -25,6 +25,8 @@ indirect enum RichMarkdownBlock: Hashable, Sendable, Codable {
     case table(RichMarkdownTable)
     case htmlBlock(String)
     case thematicBreak
+    /// 第 320 条：AI 写在回答里的画图引用 `![标题](widget:编号)`，显示成那张图的卡片（`WidgetReference`）。
+    case widget(callID: String, title: String)
 }
 
 struct RichMarkdownListItem: Hashable, Sendable, Codable {

@@ -180,6 +180,10 @@ struct ASTConverter {
             if case let .math(math) = inline, math.isDisplay {
                 flushPending()
                 result.append(.mathBlock(math))
+            } else if case let .image(source?, _, alt) = inline, let callID = WidgetReference.callID(fromSource: source) {
+                // 第 320 条：画图引用自成一块（和上面的公式块一样把段落切开）。
+                flushPending()
+                result.append(.widget(callID: callID, title: alt.plainTextFallback))
             } else {
                 pending.append(inline)
             }

@@ -1322,12 +1322,17 @@ final class ProviderSettingsFileRepository {
 
         var warnings: [String] = []
         var succeeded = true
+        let desired = desiredProvider(from: configuration, existing: existing)
+        // 第 310 条：和上次存好的一模一样就直接用上次的，不再把每个模型文件编码、读出来比一遍
+        // （原来每存一次设置，所有配置都要过一遍；切模型配置时在主线程上）。
+        if let existing, desired == existing {
+            return (existing, true, nil)
+        }
         do {
             let providerDirectories = try storageDirectories(
                 for: configuration.id,
                 in: directories.providers
             )
-            let desired = desiredProvider(from: configuration, existing: existing)
             var storedModels: [UUID: ModelEnvelope] = [:]
             var storedOrder: [UUID] = []
 

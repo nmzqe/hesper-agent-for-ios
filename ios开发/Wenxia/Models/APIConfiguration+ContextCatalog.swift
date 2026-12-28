@@ -789,28 +789,34 @@ extension APIConfiguration {
         ContextCatalogPattern(prefix: "longcat-2-5", contextWindowTokens: 1_048_576, outputTokenLimit: 262_144)
     ]
 
-    static func explicitContextWindow(from model: String) -> Int? {
-        let unitPatterns: [(pattern: String, multiplier: Double)] = [
+    // 第 310 条：这几条正则固定不变，只建一次重复用（原来每算一次上下文长度就新建一遍，选模型弹窗每次画都要算）。
+    nonisolated(unsafe) private static let explicitContextUnitRegexes: [(regex: NSRegularExpression, multiplier: Double)] = {
+        let patterns: [(pattern: String, multiplier: Double)] = [
             (#"(?i)\b(\d+(?:\.\d+)?)\s*m(?:illion)?(?:[-_ ]?(?:tokens?|context|ctx|window))?\b"#, 1_000_000),
             (#"(?i)\b(\d+(?:\.\d+)?)\s*k(?:[-_ ]?(?:tokens?|context|ctx|window))?\b"#, 1_000),
             (#"(?i)\b(\d+(?:\.\d+)?)[-_ ]?m(?:illion)?(?:[-_ ]?(?:tokens?|context|ctx|window))?\b"#, 1_000_000),
             (#"(?i)\b(\d+(?:\.\d+)?)[-_ ]?k(?:[-_ ]?(?:tokens?|context|ctx|window))?\b"#, 1_000)
         ]
+        return patterns.compactMap { entry in
+            (try? NSRegularExpression(pattern: entry.pattern)).map { (regex: $0, multiplier: entry.multiplier) }
+        }
+    }()
 
-        for entry in unitPatterns {
-            guard let value = firstNumberMatching(entry.pattern, in: model) else {
+    nonisolated(unsafe) private static let explicitContextIntegerRegexes: [NSRegularExpression] = [
+        #"(?i)\b(?:context|ctx|window|tokens?)[-_ ]*(\d{4,7})\b"#,
+        #"(?i)\b(\d{4,7})[-_ ]*(?:context|ctx|window|tokens?)\b"#
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
+    static func explicitContextWindow(from model: String) -> Int? {
+        for entry in explicitContextUnitRegexes {
+            guard let value = firstNumberMatching(entry.regex, in: model) else {
                 continue
             }
             return Int(value * entry.multiplier)
         }
 
-        let integerPatterns = [
-            #"(?i)\b(?:context|ctx|window|tokens?)[-_ ]*(\d{4,7})\b"#,
-            #"(?i)\b(\d{4,7})[-_ ]*(?:context|ctx|window|tokens?)\b"#
-        ]
-
-        for pattern in integerPatterns {
-            guard let value = firstNumberMatching(pattern, in: model) else {
+        for regex in explicitContextIntegerRegexes {
+            guard let value = firstNumberMatching(regex, in: model) else {
                 continue
             }
             let integer = Int(value)
@@ -822,10 +828,7 @@ extension APIConfiguration {
         return nil
     }
 
-    private static func firstNumberMatching(_ pattern: String, in text: String) -> Double? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else {
-            return nil
-        }
+    private static func firstNumberMatching(_ regex: NSRegularExpression, in text: String) -> Double? {
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
         guard let match = regex.firstMatch(in: text, range: range),
               match.numberOfRanges > 1,

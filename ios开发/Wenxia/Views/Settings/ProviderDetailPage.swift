@@ -808,6 +808,11 @@ struct ProviderDetailPage: View {
             if keyPath == \.model {
                 updated = store.configurationSelectingModel(updated.model, in: configuration)
             }
+            // 第 310 条：输入框一获得焦点 SwiftUI 就把同样的值写回来。值没变就什么都不做：
+            // 不写盘、不刷新聊天页，网址没变也不清掉探测结果重新探测。
+            guard updated != configuration else {
+                return
+            }
             let didUpdate = store.updateConfiguration(updated)
             if didUpdate, keyPath == \.baseURL || keyPath == \.protocolMode || keyPath == \.model {
                 let committed = store.configurationSelectingModel(updated.model, in: updated)
@@ -825,6 +830,9 @@ struct ProviderDetailPage: View {
         } set: { newValue in
             var updated = configuration
             updated.contextWindowTokens = newValue <= 0 ? 0 : updated.clampedManualContextWindow(newValue)
+            guard updated != configuration else {
+                return
+            }
             _ = store.updateConfiguration(updated)
         }
     }
@@ -835,6 +843,9 @@ struct ProviderDetailPage: View {
         } set: { newValue in
             var updated = configuration
             updated.imageSettings[keyPath: keyPath] = newValue
+            guard updated != configuration else {
+                return
+            }
             _ = store.updateConfiguration(updated)
         }
     }
@@ -845,6 +856,9 @@ struct ProviderDetailPage: View {
         } set: { newValue in
             var updated = configuration
             updated.imageSettings.count = newValue
+            guard updated != configuration else {
+                return
+            }
             _ = store.updateConfiguration(updated)
         }
     }
