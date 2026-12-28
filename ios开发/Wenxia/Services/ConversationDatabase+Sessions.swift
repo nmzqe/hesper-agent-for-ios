@@ -38,7 +38,7 @@ extension ConversationDatabase {
         #endif
 
         let sql = """
-                SELECT id, title, metadata_payload, lightweight_context, updated_at, revision
+                SELECT id, title, metadata_payload, '' AS lightweight_context, updated_at, revision
                 FROM sessions
                 ORDER BY sort_order ASC, updated_at DESC, id ASC;
                 """
@@ -211,6 +211,11 @@ extension ConversationDatabase {
             guard committed else { return false }
             for sessionID in deletedSessionIDs {
                 removeAttachmentDirectoryLocked(for: sessionID)
+                // 第 249 条③：删掉的对话不再留着上次存的样子（同一个编号不会再用，这里只是不占内存）。
+                encodedRows[sessionID] = nil
+                encodedRowsOrder.removeAll { $0 == sessionID }
+                committedSessions[sessionID] = nil
+                committedSessionsOrder.removeAll { $0 == sessionID }
             }
             return true
         }
@@ -296,50 +301,14 @@ extension ConversationDatabase {
         }
     }
 
+    /// 第 249 条（11-22，长对话压力测试查出）：原来每次存对话都把每条消息全文、思考全文、工具结果全文用正则换空白，
+    /// 再各留 500 / 240 / 320 字拼成一大段，写进 `sessions.lightweight_context` 和 `lightweight_contexts` 两三份；
+    /// 对话越长越慢、每轮整份重写好几遍，但 App 里没有任何地方读它（`loadLightweightContext` 没人调用，会话列表没用这一列）。
+    /// 发给模型的压缩摘要、压缩后的工具目录在 `ModelContext` 里现拼，和这个无关。现在不再生成：返回空串，
+    /// `upsertLightweightContextLocked` 遇到空串不写；表和列留着，不改表结构，旧数据不动（下次存这个对话时 sessions 那一列会写成空串）。
     func lightweightContext(session: ChatSession) -> String {
-        var lines: [String] = []
-        lines.reserveCapacity(session.messages.count + session.toolInteractions.count + 1)
-        let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !title.isEmpty { lines.append("会话：\(title)") }
-
-        for message in session.messages {
-            let role: String
-            switch message.role {
-            case .user: role = "用户"
-            case .assistant: role = "助手"
-            case .system: role = "系统"
-            }
-            let text = message.text
-                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let reasoning = message.reasoningText
-                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty {
-                lines.append("\(role)：\(compact(text, limit: 500))")
-            }
-            if !reasoning.isEmpty && message.role == .assistant {
-                lines.append("助手思路：\(compact(reasoning, limit: 240))")
-            }
-        }
-
-        for interaction in session.activeBranchToolInteractions {
-            let output = interaction.output
-                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let status: String
-            switch interaction.status {
-            case .completed:
-                status = "成功"
-            case .failed:
-                status = "失败"
-            case .notExecuted:
-                status = "未执行"
-            }
-            let summary = output.isEmpty ? interaction.outputPreview : output
-            lines.append("工具\(status) \(interaction.name)：\(compact(summary, limit: 320))")
-        }
-        return lines.joined(separator: "\n")
+        _ = session
+        return ""
     }
 }
 

@@ -97,13 +97,9 @@ enum DrawBudgetLog {
         os_log("draw budget over: %{public}@ %ld MB", log: log, type: .default, scope, megabytes)
     }
 
-    /// 清了图的块要求重画以后没画上，退回占位重建。
-    static func redrawFailed(_ count: Int) {
-        os_log("draw budget: %ld cleared blocks did not redraw, rebuilt", log: log, type: .error, count)
-    }
-
-    static func clearingDisabled() {
-        os_log("draw budget: clearing disabled, using placeholders only", log: log, type: .error)
+    /// 清了图的块要求重画、等了 `waited` 秒还没画上，推倒重建；下一次多等一档（第 249 条起不再关掉清图）。
+    static func redrawFailed(_ count: Int, waited: Double) {
+        os_log("draw budget: %ld cleared blocks did not redraw within %.1fs, rebuilt", log: log, type: .error, count, waited)
     }
 }
 
@@ -389,8 +385,16 @@ struct ChatReadingAnchorMarker: UIViewRepresentable {
         weak var controller: ChatScrollController?
     }
 
+    #if DEBUG
+    /// 第 249 条问题二（11-23）：只数数——现在活着几个记号（弱引用，放掉了自己会少）。不改任何行为。
+    static let regressionAlive = NSHashTable<Marker>.weakObjects()
+    #endif
+
     func makeUIView(context: Context) -> Marker {
         let view = Marker()
+        #if DEBUG
+        Self.regressionAlive.add(view)
+        #endif
         view.isUserInteractionEnabled = false
         updateUIView(view, context: context)
         return view

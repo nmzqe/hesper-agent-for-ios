@@ -108,6 +108,35 @@ extension ConversationDatabase {
         await asyncOnQueue { self.loadSession(id: id) }
     }
 
+    func committedSessionAsync(id: UUID, shadowLabel: String) async -> ChatSession? {
+        await asyncOnQueue { self.committedSession(id: id, shadowLabel: shadowLabel) }
+    }
+
+    /// 第 249 条②：存完读回（见 `committedSessionLocked`）。`shadowLabel` 只给开发版影子实验记录用。
+    func committedSession(id: UUID, shadowLabel: String) -> ChatSession? {
+        syncOnQueue {
+            guard ready, let database else { return nil }
+            #if DEBUG
+            let started = DispatchTime.now().uptimeNanoseconds
+            #endif
+            let result = self.committedSessionLocked(id: id, database: database)
+            #if DEBUG
+            // 影子：在同一个队列块里再整段读一遍比，中间插不进别的写。旧 = 整段读一次；新 = 上面这次（含挂附件）。
+            if PersistenceShadow.isEnabled {
+                let newNanos = DispatchTime.now().uptimeNanoseconds - started
+                let readStarted = DispatchTime.now().uptimeNanoseconds
+                let full = self.loadSessionLocked(id: id, database: database)
+                let readNanos = DispatchTime.now().uptimeNanoseconds - readStarted
+                PersistenceShadow.record(shadowLabel, fastHit: result.cached, mismatch: result.session != full,
+                                         oldNanos: readNanos, newNanos: newNanos,
+                                         detail: result.session.flatMap { fast in full.map { PersistenceShadow.difference(fast, $0) } }
+                                            ?? "一边为空：新 \(result.session == nil ? "空" : "有")，整段读 \(full == nil ? "空" : "有")")
+            }
+            #endif
+            return result.session
+        }
+    }
+
     func saveSessionAsync(_ session: ChatSession) async -> Bool {
         await asyncOnQueue { self.saveSession(session) }
     }
@@ -785,6 +814,10 @@ extension ConversationDatabase {
         case let .found(loaded):
             session = loaded
         case .notFound:
+            #if DEBUG
+            // 第 249 条⑤：恢复时对话那行读不到、要靠生成记录里的底稿——记一次，看这份底稿到底有没有被用上。
+            PersistenceShadow.record("skeletonUsed", fastHit: skeletonPayload != nil, mismatch: false)
+            #endif
             if let skeletonPayload,
                let skeleton = tryDecodeSession(skeletonPayload),
                skeleton.id == sessionID {
@@ -999,6 +1032,10 @@ extension ConversationDatabase {
         case let .found(loaded):
             session = loaded
         case .notFound:
+            #if DEBUG
+            // 第 249 条⑤：恢复时对话那行读不到、要靠生成记录里的底稿——记一次，看这份底稿到底有没有被用上。
+            PersistenceShadow.record("skeletonUsed", fastHit: skeletonPayload != nil, mismatch: false)
+            #endif
             if let skeletonPayload,
                let skeleton = tryDecodeSession(skeletonPayload),
                skeleton.id == sessionID {

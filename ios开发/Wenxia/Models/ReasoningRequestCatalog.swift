@@ -361,11 +361,12 @@ enum ReasoningRequestCatalog {
     ]
     private static let profiles: [ReasoningRequestProfile] = [
         // 第 113 条（10-30 按 OpenAI 官方模型页）：Astra、Sol 没有 none；Terra、Luna 有。
+        // 第 261 条（11-24 同一处）：gpt-6.2-astra、gpt-6.2-sol 也是 low～max、不收 none。
         .init(
             providerName: "OpenAI GPT-6 Astra / Sol Responses",
             baseURLs: openAIResponsesURLs,
             protocolMode: .responses,
-            modelRules: [.exact("gpt-6-astra"), .exact("gpt-6.1-sol")],
+            modelRules: [.exact("gpt-6.2-astra"), .exact("gpt-6.2-sol"), .exact("gpt-6-astra"), .exact("gpt-6.1-sol")],
             strategy: .openAIResponsesEffort,
             verifiedEfforts: [.low, .medium, .high, .xhigh, .max]
         ),
@@ -373,7 +374,7 @@ enum ReasoningRequestCatalog {
             providerName: "OpenAI GPT-6 Astra / Sol Chat",
             baseURLs: openAIChatURLs,
             protocolMode: .chatCompletions,
-            modelRules: [.exact("gpt-6-astra"), .exact("gpt-6.1-sol")],
+            modelRules: [.exact("gpt-6.2-astra"), .exact("gpt-6.2-sol"), .exact("gpt-6-astra"), .exact("gpt-6.1-sol")],
             strategy: .openAIChatEffort,
             verifiedEfforts: [.low, .medium, .high, .xhigh, .max]
         ),
@@ -452,7 +453,7 @@ enum ReasoningRequestCatalog {
             providerName: "Anthropic Claude Fable 5",
             baseURLs: ["https://api.anthropic.com", "https://api.anthropic.com/v1", "https://api.anthropic.com/v1/messages"],
             protocolMode: .anthropicMessages,
-            modelRules: [.exact("claude-fable-5"), .exact("claude-fable-5-1")],
+            modelRules: [.exact("claude-fable-5"), .exact("claude-fable-5-1"), .exact("claude-fable-5-2")],
             strategy: .anthropicAdaptiveEffort,
             verifiedEfforts: [.low, .medium, .high, .xhigh, .max]
         ),
@@ -460,7 +461,7 @@ enum ReasoningRequestCatalog {
             providerName: "Anthropic Claude Mythos 5",
             baseURLs: ["https://api.anthropic.com", "https://api.anthropic.com/v1", "https://api.anthropic.com/v1/messages"],
             protocolMode: .anthropicMessages,
-            modelRules: [.exact("claude-mythos-5"), .exact("claude-mythos-5-1")],
+            modelRules: [.exact("claude-mythos-5"), .exact("claude-mythos-5-1"), .exact("claude-mythos-5-2")],
             strategy: .anthropicAdaptiveEffort,
             verifiedEfforts: [.low, .medium, .high, .xhigh, .max]
         ),
@@ -653,6 +654,16 @@ enum ReasoningRequestCatalog {
             verifiedEfforts: [.none, .auto],
             effortWireValues: [.auto: "minimal"]
         ),
+        // 第 261 条（11-24 按 MiniMax 官方 Anthropic 接口页）：M3.1-Flash 思考强制开（disabled 会 400），
+        // `output_config.effort` low / medium / high / xhigh / max，不填是 max。别的格式没查，先只写这一个。
+        .init(
+            providerName: "MiniMax M3.1 Flash Anthropic",
+            baseURLs: ["https://api.minimaxi.com/anthropic", "https://api.minimaxi.com/anthropic/v1/messages", "https://api.minimax.io/anthropic", "https://api.minimax.io/anthropic/v1/messages"],
+            protocolMode: .anthropicMessages,
+            modelRules: [.exact("minimax-m3.1-flash")],
+            strategy: .anthropicAdaptiveEffort,
+            verifiedEfforts: [.low, .medium, .high, .xhigh, .max]
+        ),
         .init(
             providerName: "MiniMax M3 Anthropic",
             baseURLs: ["https://api.minimaxi.com/anthropic", "https://api.minimaxi.com/anthropic/v1/messages", "https://api.minimax.io/anthropic", "https://api.minimax.io/anthropic/v1/messages"],
@@ -662,13 +673,22 @@ enum ReasoningRequestCatalog {
             verifiedEfforts: [.none, .auto]
         ),
         // 第 113 条（10-30 按 Gemini 官方 Thinking 页）：这几个思考都关不掉，档位按官方表。
+        // 第 261 条（11-24 同一页）：Gemini 4 Carbon 是 low / medium / high；Neon、Hydrogen 多一档 xhigh（接口值 XHIGH）；Gemini 4 都没有 minimal。
         .init(
-            providerName: "Gemini 4 Argon / 3.8 Flash / 3.1 Pro",
+            providerName: "Gemini 4 Argon / Carbon / 3.8 Flash / 3.1 Pro",
             baseURLs: geminiURLs,
             protocolMode: .geminiGenerateContent,
-            modelRules: [.exact("gemini-4-argon"), .exact("gemini-3.8-flash"), .exact("gemini-3.1-pro-preview")],
+            modelRules: [.exact("gemini-4-argon"), .exact("gemini-4-carbon"), .exact("gemini-3.8-flash"), .exact("gemini-3.1-pro-preview")],
             strategy: .geminiThinkingLevel,
             verifiedEfforts: [.low, .medium, .high]
+        ),
+        .init(
+            providerName: "Gemini 4 Neon / Hydrogen",
+            baseURLs: geminiURLs,
+            protocolMode: .geminiGenerateContent,
+            modelRules: [.exact("gemini-4-neon"), .exact("gemini-4-hydrogen")],
+            strategy: .geminiThinkingLevel,
+            verifiedEfforts: [.low, .medium, .high, .xhigh]
         ),
         .init(
             providerName: "Gemini 3.5 Flash-Lite / 3 Flash",
@@ -702,11 +722,12 @@ enum ReasoningRequestCatalog {
             strategy: .geminiThinkingBudget,
             verifiedEfforts: [.none, .auto]
         ),
+        // 第 261 条（11-24 按 xAI 官方推理页）：grok-4.7 和 4.6 一样 `reasoning_effort` low / medium / high / xhigh，默认 high，关不掉。
         .init(
             providerName: "xAI Grok 4.6 Responses",
             baseURLs: ["https://api.x.ai", "https://api.x.ai/v1", "https://api.x.ai/v1/responses"],
             protocolMode: .responses,
-            modelRules: [.exact("grok-4.6")],
+            modelRules: [.exact("grok-4.7"), .exact("grok-4.6")],
             strategy: .openAIResponsesEffort,
             verifiedEfforts: [.low, .medium, .high, .xhigh]
         ),
@@ -714,7 +735,7 @@ enum ReasoningRequestCatalog {
             providerName: "xAI Grok 4.6 Chat",
             baseURLs: ["https://api.x.ai", "https://api.x.ai/v1", "https://api.x.ai/v1/chat/completions"],
             protocolMode: .chatCompletions,
-            modelRules: [.exact("grok-4.6")],
+            modelRules: [.exact("grok-4.7"), .exact("grok-4.6")],
             strategy: .openAIChatEffort,
             verifiedEfforts: [.low, .medium, .high, .xhigh]
         ),

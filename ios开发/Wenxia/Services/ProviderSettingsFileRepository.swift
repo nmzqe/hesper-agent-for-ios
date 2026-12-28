@@ -77,6 +77,8 @@ final class ProviderSettingsFileRepository {
         var browserSkippedAskCategories: [BrowserActionCategory]?
         /// 可选：确认过"始终"的工具组（第 68 条）；旧的 settings.json 没有，读出来为空（设成"始终"的第一次用先问）。
         var confirmedAlwaysToolGroups: [AdvancedTools.PermissionGroup]?
+        /// 可选：Agent 模式"完全权限"（第 255 条）；旧的 settings.json 没有，读出来为空时是关。
+        var fullAgentPermission: Bool?
         /// 可选：首页显示什么（第 64 条）；旧的 settings.json 没有，用默认（两个小组件都开）。
         var homeScreen: HomeScreenSettings?
 
@@ -115,6 +117,7 @@ final class ProviderSettingsFileRepository {
             allConversationFilesAccessible = settings.allConversationFilesAccessible
             browserSkippedAskCategories = settings.browserSkippedAskCategories.sorted { $0.rawValue < $1.rawValue }
             confirmedAlwaysToolGroups = settings.confirmedAlwaysToolGroups.sorted { $0.rawValue < $1.rawValue }
+            fullAgentPermission = settings.fullAgentPermission
             homeScreen = settings.homeScreen
         }
 
@@ -159,6 +162,7 @@ final class ProviderSettingsFileRepository {
                 alarmsPermission: alarmsPermission ?? .ask,
                 allConversationFilesAccessible: allConversationFilesAccessible ?? false,
                 confirmedAlwaysToolGroups: Set(confirmedAlwaysToolGroups ?? []),
+                fullAgentPermission: fullAgentPermission ?? false,
                 homeScreen: homeScreen ?? .defaults
             )
         }

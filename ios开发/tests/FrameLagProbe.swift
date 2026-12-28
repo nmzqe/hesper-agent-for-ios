@@ -16,14 +16,19 @@ enum FrameLagProbe {
 
     private final class Sampler: NSObject {
         var samples: [(t: Double, dist: CGFloat, contentH: CGFloat, offset: CGFloat)] = []
+        /// 第 262 条（11-25）：每帧屏幕上已经出到的正文字数，用来把"行变矮"对到正在出哪一段字。
+        var shown: [(t: Double, count: Int)] = []
+        var shownCount: (() -> Int?)?
         private weak var list: UICollectionView?
         private var link: CADisplayLink?
 
         @objc private func tick(_ link: CADisplayLink) {
             guard let list, list.bounds.height > 0 else { return }
             let bottom = list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom
-            samples.append((CACurrentMediaTime(), bottom - list.contentOffset.y,
+            let now = CACurrentMediaTime()
+            samples.append((now, bottom - list.contentOffset.y,
                 list.contentSize.height, list.contentOffset.y))
+            if let count = shownCount?() { shown.append((now, count)) }
         }
 
         func start(_ list: UICollectionView) {
@@ -47,8 +52,15 @@ enum FrameLagProbe {
         let name: String
         let gapMS: Int
         let thinkRepeat: Int
+        /// 第 263 条（11-25）：正文每包几个字、隔多久一包、只放前多少字（0 = 全部）。原来六个场景都是 24 字 / 16ms（约 1500 字/秒）。
+        var chunk = 24
+        var delayMS = 16
+        var limit = 0
         static let matrix: [Scenario] = [
             Scenario(name: "plain", gapMS: 0, thinkRepeat: 0),
+            // 约 300 字/秒（DeepSeek 快的时候）、约 60 字/秒（慢模型）。
+            Scenario(name: "fast300", gapMS: 0, thinkRepeat: 0, chunk: 6, delayMS: 20),
+            Scenario(name: "slow60", gapMS: 0, thinkRepeat: 0, chunk: 3, delayMS: 50, limit: 3_000),
             Scenario(name: "think2s-gap0", gapMS: 0, thinkRepeat: 60),
             Scenario(name: "think2s-gap200", gapMS: 200, thinkRepeat: 60),
             Scenario(name: "think2s-gap400", gapMS: 400, thinkRepeat: 60),
@@ -80,7 +92,7 @@ enum FrameLagProbe {
 
     private static func run(scenario: Scenario) async -> [String: Any] {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return [:] }
-        let source = streamingScreenshotSource
+        let source = scenario.limit > 0 ? String(streamingScreenshotSource.prefix(scenario.limit)) : streamingScreenshotSource
         let characters = Array(source)
         var packets: [StreamingReplayURLProtocol.Packet] = []
         if scenario.thinkRepeat > 0 {
@@ -98,10 +110,10 @@ enum FrameLagProbe {
                 packets.append(.init(delayMS: scenario.gapMS, data: Data(": heartbeat\r\n\r\n".utf8)))
             }
         }
-        for index in stride(from: 0, to: characters.count, by: 24) {
+        for index in stride(from: 0, to: characters.count, by: scenario.chunk) {
             packets.append(StreamingPipelineRegression.packet(
-                ["content": String(characters[index..<min(index + 24, characters.count)])],
-                delay: 16
+                ["content": String(characters[index..<min(index + scenario.chunk, characters.count)])],
+                delay: scenario.delayMS
             ))
         }
         packets.append(.init(delayMS: 300, data: Data("data: [DONE]\n\n".utf8)))
@@ -136,6 +148,11 @@ enum FrameLagProbe {
         PreparedConversationList.Coordinator.shrinkDecisions = []
         PreparedConversationList.Coordinator.followDownWrites = []
         let sampler = Sampler()
+        let assistantID = assistant.id
+        sampler.shownCount = {
+            StreamingRevealProgress.shown(messageID: assistantID, answerSourceID: assistantID, reasoning: "",
+                                          reasoningSourceID: assistantID, reasoningStart: 0).text?.count
+        }
         sampler.start(list.collection)
         let task = await store.regressionStartManagedStream(assistantID: assistant.id)
         await task.value
@@ -296,6 +313,19 @@ enum FrameLagProbe {
             "events": rows,
         ]
         report["worstSurge400MS"] = ["points": surge.points, "atMS": surge.atMS]
+        // 第 262 条：流式中这一行每次变矮时，屏幕上正出到哪：前 60 个字 + "⟂" + 后 20 个字（字是测试样本，不是用户数据）。
+        let shownSamples = sampler.shown
+        var shrinkContext: [[String: Any]] = []
+        for row in rows where (row["row"] as? String) == "streaming" && (row["stepPoints"] as? Double ?? 0) < -0.5
+            && (row["tMS"] as? Double ?? 0) <= streamEndedAt * 1000 {
+            let t = (row["tMS"] as! Double) / 1000
+            guard let count = shownSamples.last(where: { $0.t <= t })?.count ?? shownSamples.first?.count else { continue }
+            let clamped = min(count, characters.count)
+            let before = String(characters[max(0, clamped - 60)..<clamped])
+            let after = String(characters[clamped..<min(characters.count, clamped + 20)])
+            shrinkContext.append(["tMS": row["tMS"]!, "step": row["stepPoints"]!, "shown": count, "context": before + "⟂" + after])
+        }
+        report["shrinkContext"] = shrinkContext
         return report
     }
 

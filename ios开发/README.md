@@ -1,6 +1,5 @@
 # Hesper iOS（开发版）
 
-> **本目录入口**：交付状态与近期批次索引看根 README.md；SSE／呈现／滚动的当前技术约定看 [流式显示技术约定.md](../文档/流式显示技术约定.md#当前技术约定)。
 这是 Hesper（曾用名开发测试、问匣）的 iOS 开发版客户端，使用 SwiftUI 开发。功能设计和协议行为是安卓版本对齐的主要参考。当前工程 Bundle ID 是 `local.wenxia.app`，Xcode 安装显示名和 App 内主标题都是“开发测试”。
 
 当前图片历史策略（2026-11-02 第 154 条起）：所有图（用户发的、回答里的、工具拿到的）都有 `img_` 短编号，跟对话存、不归零；消息末尾带"[附图编号（按顺序）：…]"，工具结果带 `image_ref`。没被压缩的消息里的图，请求格式/模型确认支持图片时一直带真实图片；压缩掉的列在 `[压缩前的图片]`（编号和来源），模型用 `view_earlier_image` 按编号取。`[历史图片]`、`read_image`、图片轻量摘要已删。在那之前的图片历史策略（2026-10-24 第 76 条起；10-31 核对）：没被压缩的消息里的图，当前请求格式/模型确认支持图片时一直带真实图片；压缩掉的普通图片和 PDF 派生图不在上下文里，列在 `[压缩前的图片]`，模型用 `view_earlier_image` 按序号取（2026-08-30～10-23 是“最近 3 个已完成轮次”的窗口）；不向模型发送 `[历史图片]`、`image_ref` 或轻量图片摘要，也不开放 `read_image`。原图、PDF 原文件、派生图和 `img_###` 本地账本仍保留，仅供本地显示与恢复；当前轮新上传图片不受影响。
@@ -257,7 +256,7 @@ cd "<项目根目录>/ios开发"
 DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" ./scripts/run-ios-sim.sh
 ```
 
-脚本默认使用 `iPhone 17 Pro Max`。如需指定模拟器：
+用 `DEVICE_NAME` 指定模拟器：
 
 ```bash
 DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer" \

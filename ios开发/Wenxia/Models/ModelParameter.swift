@@ -23,7 +23,7 @@ enum ModelParameter: String, Codable, CaseIterable, Identifiable, Sendable {
         case .maxTokens: return "最大输出长度"
         case .frequencyPenalty: return "Frequency Penalty"
         case .presencePenalty: return "Presence Penalty"
-        case .reasoningEffort: return "推理强度"
+        case .reasoningEffort: return "思考强度"
         }
     }
 

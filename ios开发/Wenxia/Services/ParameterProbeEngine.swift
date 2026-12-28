@@ -185,7 +185,7 @@ actor ParameterProbeEngine {
                 supported.insert(.reasoningEffort)
             } else if !reasoningEffortLevels.isEmpty,
                       reasoningEffortLevels.values.allSatisfy({ $0 == .unsupported }) {
-                unsupported[.reasoningEffort] = "当前模型不支持已知的推理强度档位"
+                unsupported[.reasoningEffort] = "当前模型不支持已知的思考强度档位"
             }
         }
 
