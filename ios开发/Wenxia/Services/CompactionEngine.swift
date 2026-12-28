@@ -181,13 +181,16 @@ struct CompactionEngine: Sendable {
         return growths.isEmpty ? 0 : growths.reduce(0, +) / growths.count
     }
 
-    /// 一条回答那次请求的真实上下文数。没给思考数的（比如 Anthropic 带思考）：输入是真的，回答正文粗算。
+    /// 一条回答那次请求的真实上下文数（写完时记的 `contextTokenCount`）；老回答没记的：只请求一次的输入是真的，回答正文粗算。
     /// 第 148 条：这个模型选了本机估算就一律没有（全部粗算）。
     static func realContextTokens(_ message: ChatMessage, configuration: APIConfiguration) -> Int? {
         guard configuration.contextTokenSource == .server,
               message.role == .assistant, !message.isStreaming else { return nil }
         if let context = message.contextTokenCount { return context }
-        guard let input = message.inputTokenCount else { return nil }
+        // 第 306 条：调过工具的回答一轮请求了好几次，存的输入是几次加起来的（算花了多少），不是上下文。
+        // 以前没给思考数的回答没记上下文、拿它顶，右上角大好几倍、还乱压缩；现在写完都记，只有老回答走到这里，不再用它。
+        guard let input = message.inputTokenCount,
+              !message.processSegments.contains(where: { $0.kind == .toolActivity }) else { return nil }
         return input + ContextTokenEstimator.tokens(message.text, configuration: configuration)
     }
 

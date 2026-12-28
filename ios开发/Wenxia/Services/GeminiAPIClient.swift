@@ -60,7 +60,6 @@ struct GeminiAPIClient: Sendable {
             reasoningText: reasoning,
             responseID: nil,
             usage: usage,
-            hasReasoningContent: !reasoning.isEmpty || (decoded.usageMetadata?.thoughtsTokenCount ?? 0) > 0,
             toolCalls: toolCalls
         )
         result.imageDataURL = imageDataURL

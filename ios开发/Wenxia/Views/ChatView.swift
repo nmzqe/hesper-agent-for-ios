@@ -154,6 +154,7 @@ struct ChatView: View {
                 messageViewportWidth = width
             }
             .task(id: preparationKey) { await prepareSelectedConversation() }
+            .task(id: versionCacheKey) { await prepareVersionCache() }
             .onChange(of: shouldRenderConversationContent, initial: true) { _, active in
                 conversationPresentation.activity.setActive(active)
                 if !active {
@@ -431,6 +432,34 @@ struct ChatView: View {
 
     private var preparationKey: PreparationKey {
         PreparationKey(sessionID: store.selectedSessionID, environment: preparationEnvironment)
+    }
+
+    /// 第 305 条：版本缓存跟着这几样重新准备：哪个对话、它显示出来没有、要准备哪几个版本、排版环境。
+    private struct VersionCacheKey: Hashable {
+        let sessionID: UUID?
+        let presented: Bool
+        let versions: [UUID]
+        let environment: String
+    }
+
+    private var versionCacheKey: VersionCacheKey {
+        let session = store.selectedSession
+        return VersionCacheKey(sessionID: session?.id, presented: session != nil && presentedSessionID == session?.id,
+                               versions: session.map(RichTextPresentationPreparation.neighborVersionIDs) ?? [],
+                               environment: preparationEnvironment)
+    }
+
+    /// 第 305 条：版本缓存。对话显示出来以后（加载画面后面的事不抢），手没在滑的时候，
+    /// 把最后一条回答左右两个版本整篇解析好、块高量好，切过去直接用。
+    private func prepareVersionCache() async {
+        guard let session = store.selectedSession, presentedSessionID == session.id else { return }
+        let presentation = conversationPresentation
+        let width = max(1, min(860, messageViewportWidth - MessageBubble.rowSideMargin * 2))
+        await RichTextPresentationPreparation.prepareNeighborVersions(session,
+            width: MessageBubble.assistantBodyWidth(rowWidth: width, showsAvatar: theme.showsAssistantAvatar),
+            typeSize: typeSize, direction: layoutDirection, legibility: legibility,
+            locale: locale, colorScheme: colorScheme, scale: displayScale,
+            waitForIdle: { await presentation.waitForIdle() })
     }
 
     private var preparationEnvironment: String {

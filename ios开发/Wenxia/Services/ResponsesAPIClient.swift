@@ -40,7 +40,6 @@ struct ResponsesAPIClient: Sendable {
             text: text,
             responseID: decoded.id,
             usage: decoded.usage?.clientUsage,
-            hasReasoningContent: false,
             toolCalls: decoded.toolCalls
         )
     }
