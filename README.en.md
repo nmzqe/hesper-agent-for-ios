@@ -301,7 +301,7 @@ Product and technical documents are in [`文档/`](文档/) (in Chinese): [Produ
 ## Contributing
 
 - Questions, bug reports and suggestions are welcome in Issues.
-- Pull requests are not merged. This project is built the way I picture it, and many details reflect my own ideas and taste, which I'd like to keep. I also work on it alone and don't have time to review pull requests. Ideas and suggestions are welcome in Issues.
+- Pull requests are not accepted, and they are turned off in this repository. I work on this alone and don't have the time to review them. It's also a bit of idealism: I want Hesper to follow my own ideas and keep its own character. Ideas and bug reports are welcome in Issues.
 
 ## License
 
